@@ -3,7 +3,7 @@
 +++ b/fw89.json
 @@ -11 +11 @@
 -  "sdk": { "min": "0.74" },
-+  "sdk": { "min": "1.0" },
++  "sdk": { "min": "1.1" },
 --- a/src/app.c
 +++ b/src/app.c
 @@ -61,2 +61,2 @@
@@ -584,13 +584,13 @@
 +++ b/src/library.c
 @@ -13 +13 @@
 -	if (fw89_fs_app_path("agave", name, path, sizeof(path)))
-+	if (fw89_app_get_file_path("agave", name, path, sizeof(path)))
++	if (fw89_app_get_path(name, path, sizeof(path)))
 @@ -15 +15 @@
 -	int fd = fw89_fs_open(path, NULL, NULL);
 +	int fd = fw89_file_open_read(path);
 @@ -72 +72 @@
 -	int err = fw89_fs_app_path("agave", name, path, sizeof(path));
-+	int err = fw89_app_get_file_path("agave", name, path, sizeof(path));
++	int err = fw89_app_get_path(name, path, sizeof(path));
 @@ -85 +85 @@
 -			err = fw89_fs_replace(path, data, size);
 +			err = fw89_file_replace(path, data, size);
@@ -729,10 +729,10 @@
 @@ -48,2 +48,2 @@
 -	if (!fw89_fs_app_path("agave", "sites", path, sizeof(path))) {
 -		int fd = fw89_fs_open(path, NULL, NULL);
-+	if (!fw89_app_get_file_path("agave", "sites", path, sizeof(path))) {
++	if (!fw89_app_get_path("sites", path, sizeof(path))) {
 +		int fd = fw89_file_open_read(path);
 @@ -74,2 +74,2 @@
 -	if (!fw89_fs_app_path("agave", "sites", path, sizeof(path)) &&
 -	        !fw89_fs_replace(path, &state->disk, sizeof(state->disk)))
-+	if (!fw89_app_get_file_path("agave", "sites", path, sizeof(path)) &&
++	if (!fw89_app_get_path("sites", path, sizeof(path)) &&
 +	        !fw89_file_replace(path, &state->disk, sizeof(state->disk)))

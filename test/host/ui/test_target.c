@@ -65,7 +65,7 @@ static void old_number(unsigned key, const char *number) {
 	for (unsigned i = 0; i < 33; i++)
 		v = (uint8_t)(v * 31u + e[i]);
 	e[33] = v;
-	char name[] = "speeddial.0";
+	char name[] = "speeddial/0";
 	name[10] = (char)('0' + key);
 	write_file(name, e, sizeof(e));
 }
@@ -87,7 +87,7 @@ static void speed(void) {
 	/* A number stays in the old format: older firmware reads it. */
 	t = target("tel:5550100", "");
 	CHECK(!speed_write(4, &t));
-	CHECK(size_of("speeddial.4") == 34 && key_is(4, "tel:5550100"));
+	CHECK(size_of("speeddial/4") == 34 && key_is(4, "tel:5550100"));
 	t = target("tel:12a", "");
 	CHECK(speed_write(4, &t) == -EINVAL);
 	t = target("tel:", "");
@@ -112,18 +112,18 @@ static void speed(void) {
 	CHECK(!speed_write(5, &t) && key_is(5, path));
 
 	/* A cut in the middle of a replace: the whole .tmp is the file, a part of one is not. */
-	CHECK(!rename(in("speeddial.5"), "swap.tmp"));
-	CHECK(!rename("swap.tmp", in("speeddial.5.tmp")));
-	CHECK(key_is(5, path) && size_of("speeddial.5.tmp") < 0);
+	CHECK(!rename(in("speeddial/5"), "swap.tmp"));
+	CHECK(!rename("swap.tmp", in("speeddial/5.tmp")));
+	CHECK(key_is(5, path) && size_of("speeddial/5.tmp") < 0);
 	char part[40] = "FWT1";
-	CHECK(!unlink(in("speeddial.5")));
-	write_file("speeddial.5.tmp", part, sizeof(part));
+	CHECK(!unlink(in("speeddial/5")));
+	write_file("speeddial/5.tmp", part, sizeof(part));
 	CHECK(key_is(5, ""));
 
 	/* Damage is an error, not another target. */
 	t = target("set:sound", "Sound");
 	CHECK(!speed_write(6, &t));
-	int fd = open(in("speeddial.6"), O_WRONLY);
+	int fd = open(in("speeddial/6"), O_WRONLY);
 	CHECK(pwrite(fd, "z", 1, 14) == 1);
 	close(fd);
 	CHECK(speed_read(6, &t) < 0 && !t.id[0]);
@@ -164,7 +164,7 @@ static void menu(void) {
 	CHECK(set(FW89_MENU_OTHER, "app:music", "") == -EINVAL);
 	CHECK(set(FW89_PLACES, "app:music", "") == -EINVAL);
 	CHECK(set(1, "tel:112", "") == -EINVAL);
-	CHECK(size_of("mainmenu.layout") < 0);
+	CHECK(size_of("mainmenu/layout") < 0);
 
 	CHECK(!set(8, "app:alarm", "Alarm clock") && !set(1, "", ""));
 	menu_store_forget(); /* a restart */
@@ -184,7 +184,7 @@ static void menu(void) {
 	CHECK(place_is(0, "app:contacts", false) && place_is(8, "app:contacts", true));
 
 	/* A damaged file: the defaults, and it can be written again. */
-	write_file("mainmenu.layout", "FWT1damaged", 11);
+	write_file("mainmenu/layout", "FWT1damaged", 11);
 	menu_store_forget();
 	CHECK(place_is(8, "", false) && place_is(1, "app:developer", false));
 	CHECK(!set(2, "set:display/theme", "Theme"));
@@ -193,13 +193,13 @@ static void menu(void) {
 
 	/* A save that fails changes nothing. */
 	if (getuid()) {
-		CHECK(!chmod(dir, 0500));
+		CHECK(!chmod(in("mainmenu"), 0500));
 		CHECK(set(3, "app:notes", "Notes") < 0 && place_is(3, "app:camera", false));
-		CHECK(!chmod(dir, 0700));
+		CHECK(!chmod(in("mainmenu"), 0700));
 	}
 
 	CHECK(!reset_menu() && place_is(2, "app:agave", false));
-	CHECK(size_of("mainmenu.layout") < 0 && !reset_menu());
+	CHECK(size_of("mainmenu/layout") < 0 && !reset_menu());
 	menu_store_forget();
 }
 
@@ -210,7 +210,7 @@ static void softkeys(void) {
 	CHECK(place_is(LEFT, "app:music", false) && place_is(RIGHT, "app:phonemenu", false));
 	switcher_key = true;
 	CHECK(place_is(LEFT, "app:music", false) && place_is(RIGHT, "app:files", false));
-	CHECK(set(LEFT, "tel:112", "") == -EINVAL && size_of("mainmenu.layout") < 0);
+	CHECK(set(LEFT, "tel:112", "") == -EINVAL && size_of("mainmenu/layout") < 0);
 
 	CHECK(!set(LEFT, "java:/data/Java/duel.jar", "Duel") && !set(RIGHT, "", ""));
 	CHECK(!set(8, "app:alarm", "Alarm clock"));
@@ -224,19 +224,23 @@ static void softkeys(void) {
 	CHECK(!set(8, "app:alarm", "Alarm clock") && !reset_softkeys());
 	menu_store_forget();
 	CHECK(place_is(LEFT, "app:music", false) && place_is(RIGHT, "app:files", false));
-	CHECK(place_is(8, "app:alarm", true) && !reset_menu() && size_of("mainmenu.layout") < 0);
+	CHECK(place_is(8, "app:alarm", true) && !reset_menu() && size_of("mainmenu/layout") < 0);
 
-	write_file("mainmenu.layout", "FWT1damaged", 11);
+	write_file("mainmenu/layout", "FWT1damaged", 11);
 	menu_store_forget();
 	CHECK(place_is(LEFT, "app:music", false) && place_is(RIGHT, "app:files", false));
 	CHECK(!set(LEFT, "set:sound", "Sound"));
 	menu_store_forget();
 	CHECK(place_is(LEFT, "set:sound", true));
-	CHECK(!menu_store_reset(0, FW89_PLACES) && size_of("mainmenu.layout") < 0);
+	CHECK(!menu_store_reset(0, FW89_PLACES) && size_of("mainmenu/layout") < 0);
 	menu_store_forget();
 }
 
 /* Reading at every start leaves a drive without FW89's folder as it is. */
+enum fw89_card_state fw89_card_get_state(void) {
+	return FW89_CARD_NONE;
+}
+
 static void no_folder(void) {
 	char none[sizeof(dir) + 8];
 	struct stat st;
@@ -253,8 +257,10 @@ int main(int argc, char *argv[]) {
 	snprintf(dir, sizeof(dir), "%s", argv[1]);
 	mkdir(dir, 0700);
 	sdk_port_set_dirs(dir, dir);
-	static const char *const files[] = {"speeddial.2", "speeddial.3", "speeddial.4", "speeddial.5",
-	        "speeddial.5.tmp", "speeddial.6", "speeddial.7", "mainmenu.layout"};
+	mkdir(in("speeddial"), 0700);
+	mkdir(in("mainmenu"), 0700);
+	static const char *const files[] = {"speeddial/2", "speeddial/3", "speeddial/4", "speeddial/5",
+	        "speeddial/5.tmp", "speeddial/6", "speeddial/7", "mainmenu/layout"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++)
 		unlink(in(files[i]));
 	speed();

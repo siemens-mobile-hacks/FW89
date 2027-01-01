@@ -310,7 +310,7 @@ screen does when it is pressed and when it is held.
   dialog and the locked keypad have no hold.
 - **In a call** the volume keys set its volume, and END and Send are the call's, whatever is set.
 - **On a dark screen** the first press only lights it, but for END and keys set to volume or playback.
-- The changed ones only are in `keys.layout` beside the [main menu's file](#main-menu), in its format.
+- The changed ones only are in `keys/layout` beside the [main menu's file](#main-menu), in its format.
   Settings → Reset settings brings the defaults back too.
 
 ### XTask
@@ -396,7 +396,7 @@ phone, also in the 3×3 menu.
   menu. A new app of the image needs no entry of its own
   (`collect_other`, `ui/appmgr/appmgr.c`). Installed packages and Java programs that the image has
   no place for are listed in Apps, whether they are in the menu or not.
-- **Storage:** `/data/fw89var/apps/mainmenu.layout` holds only the places the user changed, the idle
+- **Storage:** `/data/fw89var/apps/mainmenu/layout` holds only the places the user changed, the idle
   screen's softkeys as places 12 and 13 with them, so a new default reaches the others with an update.
   It is checked and replaced whole: a damaged file gives the defaults. *Reset menu* and *Reset
   softkeys* leave each other's places alone; Settings → Reset settings resets both.
@@ -544,7 +544,7 @@ where it works. A long press after another digit leaves the typed number alone.
 Settings → Keyboard → [Shortcuts](#shortcuts) → Speed dial lists the keys with icon and name. Press a digit or choose its row: *Edit* for a
 number, *Change* (the picker) and *Clear*, which asks first. Numbers are digits with an optional
 leading +, up to 32 characters, and show their contact's name. Each key has its own checked file,
-`/data/fw89var/apps/speeddial.N`; a number is stored in a form older firmware reads too, any other
+`/data/fw89var/apps/speeddial/N`; a number is stored in a form older firmware reads too, any other
 target in a second one. Reset settings clears the keys of apps and pages and keeps the numbers.
 
 ### Call lists
@@ -562,7 +562,7 @@ opened for, also when a call moves the list meanwhile; if its number called agai
 new entry.
 
 A list holds 20 numbers. A number that calls again moves to the top instead of taking a second row.
-Each list is a checked file of its own in `/data/fw89var/apps/calls.N` (`ui/sdk/call_log.c`),
+Each list is a checked file of its own in `/data/fw89var/apps/calls/N` (`ui/sdk/call_log.c`),
 replaced once when a call ends, so a missed call is there after a restart too. A number that couldn't be called
 for lack of a network, or because the SIM was still being read, is a dialled one too, to call it again; one that
 fixed dialling refused isn't. A call to a number of the SIM's fixed dialling, an emergency call and one that the SIM menu makes are listed like others; a
@@ -582,7 +582,7 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
 | `contact-add` | A number from the dialler or a message: *New contact* or *Add to a contact* | |
 | `contacts-file` | Import and export: the question (for a `.vcf` opened in Files), an import's progress, then what was added, what was there already and what could not be read | While it imports: *Cancel* adds nothing; END leaves it going |
 
-- **Storage:** `/data/fw89var/apps/contacts.vcf`, one vCard 3.0 file sorted by name, at most 1000
+- **Storage:** `/data/fw89var/apps/contacts/vcf`, one vCard 3.0 file sorted by name, at most 1000
   contacts, replaced whole on every change. Its last line holds the number of cards and a CRC. A
   damaged file is never written over: it is renamed to `contacts.damaged-N.vcf`, an error says so,
   and importing it brings back what is readable. Until Contacts opens and does that, names are not
@@ -826,8 +826,8 @@ There are no locked notes. Calendar and the date calculator cover 1900 through 2
 calendar holds 64 events. When it is full, a new one offers to delete those that are over (events that repeat
 stay), and nothing is deleted without that answer. A damaged calendar
 file opens with the events that can be read; the old file stays beside it as
-`calendar.events-v2.damaged1` (to `9`), and a dialog says so. The file of an FW89 without reminders,
-`calendar.events-v1`, is read once and stays; its events get the reminder of a new one, from the first
+`calendar/events-v2.damaged1` (to `9`), and a dialog says so. The file of an FW89 without reminders,
+`calendar/events-v1`, is read once and stays; its events get the reminder of a new one, from the first
 time Calendar opens.
 
 In Notes, event titles and message bodies, press **Send** to open editing tools.
@@ -1872,15 +1872,15 @@ locked:
 - **With an empty battery** the phone goes off again without a sound; the alarm is told as
   [missed](#missed) at the next start.
 
-The alarms are in one checked file (`alarm.list`), replaced as a whole. A damaged one is kept as
-`alarm.list.bad`, and the list starts empty. Stopping a repeating alarm in the minute it was due
+The alarms are in one checked file (`alarm/list`), replaced as a whole. A damaged one is kept as
+`alarm/list.bad`, and the list starts empty. Stopping a repeating alarm in the minute it was due
 stores that minute there, so a phone restarted within it doesn't ring again; one that was still
 ringing at the restart does.
 
 ### Missed
 
 A missed call, alarm or reminder is a notice that stays until OK. What wasn't read yet is kept in one
-small checked file (`missed.unseen`, `ui/sdk/missed.c`) and told again at every start until it is, as the
+small checked file (`missed/unseen`, `ui/sdk/missed.c`) and told again at every start until it is, as the
 stock keeps a mark beside each missed call that wasn't seen. All calls are one notice; alarms and
 reminders come one after the other. The file has room for 16 of them; the last notice says how many more
 there were, and what is missed while it is up comes after it. It is written when something is missed and when a notice is closed, before the next frame
@@ -1889,7 +1889,7 @@ keeps what it missed there for the next normal start.
 
 **Without power.** An alarm or a reminder that was due while the battery was empty or out is told as
 missed at the next start, up to three days back (a weekend), of a repeating one the last time only.
-`alarm.told` holds the minute up to which everything rang, showed or was told. It is written after
+`alarm/told` holds the minute up to which everything rang, showed or was told. It is written after
 something was due, or when an alarm or appointment is entered whose time that day is past, not while
 the phone just runs. What the clock is set over is not missed. If the clock itself was lost with the battery, the
 phone looks back when the network or the user has set it.
@@ -1921,8 +1921,8 @@ the title, the appointment's day and time (or *Birthday* with the date of birth)
   on; one that nobody answered is told at the next normal start.
 
 `ui/sdk/reminder.c` does this, beside the alarms and with their clock and RTC alarm. Calendar hands its
-appointments over with `fw89_reminders_set` (`calendar.reminders`); the birthdays are looked up in the
-contacts. `calendar.reminded` holds what is snoozed or waits. After a power cut, the UI recovers a
+appointments over with `fw89_reminders_set` (`calendar/reminders`); the birthdays are looked up in the
+contacts. `calendar/reminded` holds what is snoozed or waits. After a power cut, the UI recovers a
 complete temporary copy of either file. New appointment lists end with a record count so an interrupted
 write cannot look like a shorter list. Older saved lists still load. Neither names nor titles go into the log.
 Tests: `test/ui/reminder.walk`, `test/host/ui/test_reminder_time.c`, `test_alarm_restart.c`,
@@ -1959,7 +1959,7 @@ and sums stay in pieces.
 - The left softkey or green Send opens a confirmation showing the destination
   and, for multipart texts, the number of SMS. Each part can incur a charge. Cancel keeps
   the draft. If transmission is disabled, the warning leaves the composer open. Back keeps
-  the draft. It is written to the phone's memory (`messages.draft`) when the composer or Messages is
+  the draft. It is written to the phone's memory (`messages/draft`) when the composer or Messages is
   left, with what is typed in an open editor, and only if it changed; it is there after a restart and
   goes when it is sent or emptied. Reply and Send again ask before replacing a draft.
 - Phone messages appear newest first. Opening a received message marks it read. Centre or Options

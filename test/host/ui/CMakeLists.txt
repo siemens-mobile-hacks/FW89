@@ -82,6 +82,14 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_editor.c" editor)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_camera.c" camera camera_model)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_disk.c" disk files j2me)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
+# The apps with files of their own, as CMakeLists.txt's fw89_app names them (fw89_app_get_path).
+foreach(src files/browser messages/messages notes/notes organizer/calculator organizer/calendar viewer/viewer)
+	string(REGEX REPLACE "^(organizer/|)([a-z]+).*" "\\2" id ${src})
+	set_source_files_properties("${FW89_ROOT}/apps/${src}.c" PROPERTIES
+		COMPILE_DEFINITIONS "FW89_BUILTIN_APP=\"${id}\"")
+endforeach()
+set_source_files_properties("${FW89_ROOT}/sdk/templates/launcher/src/main.c" PROPERTIES
+	COMPILE_DEFINITIONS "FW89_BUILTIN_APP=\"sample_launcher\"")
 # Stubs for an image whose archives package carries the archive readers (D131).
 list(FILTER sdk_srcs EXCLUDE REGEX "/archive_none\\.c$")
 
@@ -821,7 +829,7 @@ foreach(board el71 s75)
 	# A full calendar.
 	add_test(NAME ui.calendar_file.${board} COMMAND "${Python3_EXECUTABLE}"
 		"${FW89_ROOT}/test/host/ui/calendar_file.py"
-		"${CMAKE_CURRENT_BINARY_DIR}/calendar-${board}/calendar.events-v2")
+		"${CMAKE_CURRENT_BINARY_DIR}/calendar-${board}/calendar/events-v2")
 	add_test(NAME ui.calendar.${board} COMMAND ${oname} --walk "${FW89_ROOT}/test/ui/calendar.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/calendar-${board}" --data-kept --prefix calendar-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -848,7 +856,7 @@ foreach(board el71 s75)
 	# Items missed while the notice that counts the rest is up, with a restart in between.
 	set(dir "${CMAKE_CURRENT_BINARY_DIR}/missed-more-${board}")
 	add_test(NAME ui.missed_more_file.${board} COMMAND "${Python3_EXECUTABLE}"
-		"${CMAKE_CURRENT_SOURCE_DIR}/missed_file.py" "${dir}/missed.unseen")
+		"${CMAKE_CURRENT_SOURCE_DIR}/missed_file.py" "${dir}/missed/unseen")
 	foreach(walk missed-more-set missed-more missed-more-after missed-read)
 		string(REPLACE "-" "_" name ${walk})
 		if(walk STREQUAL "missed-read")

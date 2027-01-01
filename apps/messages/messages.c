@@ -229,7 +229,7 @@ static uint32_t digest(const struct draft *d) {
 }
 
 static bool draft_path(char *path, size_t len) {
-	return fw89_app_get_file_path("messages", "draft", path, len) == 0;
+	return fw89_app_get_path("draft", path, len) == 0;
 }
 
 static bool draft_whole(const char *path, void *ctx) {

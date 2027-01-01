@@ -88,6 +88,7 @@ static bool complete(const char *tmp, void *ctx) {
 	close(fd);
 	return good;
 }
+/* In the phone's memory, as their reminders are: those ring without the card too. */
 /* The events of an FW89 without reminders, whose file stays; damaged ones are left out. */
 static int load_v1(void) {
 	char old[sizeof(path)];

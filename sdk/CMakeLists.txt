@@ -122,9 +122,11 @@ foreach(template console ui-app package)
 	list(APPEND example_outputs ${outputs})
 endforeach()
 # Programs of the emulator tests (test/emu/programs_test.py).
-foreach(prog fault spin huge leak hot)
+foreach(prog fault spin huge leak hot folders paths)
 	fw89_sdk_example(${prog} ${prog}.c DIR "${FW89_ROOT}/test/emu/programs")
 endforeach()
+fw89_sdk_example(folderlib folderlib.c LIBRARY DIR "${FW89_ROOT}/test/emu/programs")
+fw89_sdk_example(folders2 folders2.c DIR "${FW89_ROOT}/test/emu/programs" LIBS folderlib)
 add_custom_target(fw89_sdk_examples ALL DEPENDS ${example_outputs})
 
 # An app of apps/ as a UI-app package (FW89_PACKAGED_APPS, D131): OUT/packages/<name>.elf, built
@@ -561,6 +563,7 @@ fw89_tls_roots(FW89_TLS_ROOTS_C)
 add_library(fw89_sdk_impl STATIC
 	"${exports_c}"
 	src/api_table.c
+	src/app_path.c
 	src/audio.c
 	src/pcm.c
 	src/cell.c

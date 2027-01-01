@@ -25,20 +25,22 @@ void nano_update(struct game *g) {
 		return;
 	struct fw89_bluetooth_status bt;
 	fw89_bluetooth_get_status(&bt);
-	if (scan && bt.state == FW89_BT_READY)
+	if (scan && bt.state == FW89_BLUETOOTH_READY)
 		fw89_bluetooth_start_search();
+	static struct fw89_bluetooth_device found[8];
+	int count = fw89_bluetooth_get_found_devices(found, 8);
 	nj_bt_local local = {0};
-	if (bt.state == FW89_BT_READY || bt.state == FW89_BT_SCANNING) {
+	if (bt.state == FW89_BLUETOOTH_READY || bt.state == FW89_BLUETOOTH_SEARCHING) {
 		address(local.address, bt.address);
 		fw89_bluetooth_get_name(local.name, sizeof(local.name));
 		local.discoverable = fw89_bluetooth_is_visible() ? 0x9e8b33 : 0x9e8b00;
 	}
 	pthread_mutex_lock(&g->mutex);
 	g->local = local;
-	g->peers = bt.count > 8 ? 8 : bt.count;
+	g->peers = count < 0 ? 0 : count > 8 ? 8 : count;
 	for (int i = 0; i < g->peers; i++) {
-		address(g->peer[i].address, bt.devices[i].address);
-		strcpy(g->peer[i].name, bt.devices[i].name);
+		address(g->peer[i].address, found[i].address);
+		strcpy(g->peer[i].name, found[i].name);
 	}
 	pthread_mutex_unlock(&g->mutex);
 }

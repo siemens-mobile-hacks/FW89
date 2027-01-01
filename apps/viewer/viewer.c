@@ -202,7 +202,7 @@ static void bookmark(struct viewer *v, bool save) {
 		key = (key ^ *p) * 16777619u;
 	char path[128], name[24];
 	snprintf(name, sizeof(name), "position%u", (unsigned)(key % 32));
-	if (fw89_app_get_file_path("viewer", name, path, sizeof(path)))
+	if (fw89_app_get_path(name, path, sizeof(path)))
 		return;
 	struct bookmark b = {0};
 	int fd = fw89_file_open_read(path);
@@ -405,7 +405,7 @@ static void forget_edit(struct viewer *v) {
    one left by a power loss is written over. */
 static bool new_record(struct edit *e) {
 	for (unsigned i = 0; i < 2; i++) {
-		if (fw89_app_get_file_path("viewer", i ? "undo1" : "undo0", e->pending, sizeof(e->pending)))
+		if (fw89_app_get_path(i ? "undo1" : "undo0", e->pending, sizeof(e->pending)))
 			break;
 		if (!strcmp(e->pending, e->undo))
 			continue;

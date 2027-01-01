@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 307
+#define FW89_API_COUNT 308
 
 struct fw89_api {
 	unsigned version; /* FW89_SDK_VERSION */
@@ -322,6 +322,7 @@ struct fw89_api {
 	int (*fw89_timer_start_foreground)(fw89_app *app, unsigned interval_ms, fw89_timer_callback callback, void *context);
 	int (*fw89_app_listen)(fw89_app *app, fw89_timer_callback callback, void *context);
 	void (*fw89_app_post)(int id);
+	int (*fw89_app_resolve_path)(const char *name, char *buf, size_t len);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -636,4 +637,5 @@ struct fw89_api {
 		fw89_timer_start_foreground, \
 		fw89_app_listen, \
 		fw89_app_post, \
+		fw89_app_resolve_path, \
 	}

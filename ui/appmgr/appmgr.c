@@ -4,6 +4,7 @@
  * and their screen stacks, the home (idle) screen, the main menu, the app switcher, END short and
  * long, the keypad lock, volume keys and the system dialogs.
  */
+#include <fw89/system/fs.h>
 #include <fw89/system/clock.h>
 #include <fw89/system/bluetooth.h>
 #include <fw89/system/ui.h>
@@ -1194,7 +1195,7 @@ static const char *pinned_note(char *out, size_t cap) {
 	char path[128], name[24];
 	unsigned char id;
 	const char *none = ui_tr("extras.nopin");
-	if (fw89_app_get_file_path("notes", "pin", path, sizeof(path)))
+	if (fw89_app_path_of("notes", "pin", path, sizeof(path)))
 		return none;
 	int fd = fw89_file_open_read(path);
 	if (fd < 0)
@@ -1204,7 +1205,7 @@ static const char *pinned_note(char *out, size_t cap) {
 	if (!ok || id >= 128)
 		return none;
 	snprintf(name, sizeof(name), "%u.txt", id);
-	if (fw89_app_get_file_path("notes", name, path, sizeof(path)))
+	if (fw89_app_path_of("notes", name, path, sizeof(path)))
 		return none;
 	FILE *in = fopen(path, "rb");
 	if (!in)

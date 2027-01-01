@@ -29,6 +29,10 @@ static int32_t legacy;
 const char *sdk_port_apps_dir(void) {
 	return work;
 }
+const char *sdk_port_card_apps_dir(void);
+const char *sdk_port_card_apps_dir(void) {
+	return NULL;
+}
 
 int fw89_system_setting_get(enum fw89_system_setting id, int32_t *value) {
 	CHECK(id == FW89_SYSTEM_SETTING_LEGACY_TAG_ENCODING);
@@ -52,7 +56,7 @@ int fsync(int fd) {
 		ssize_t n = readlink(link, to, sizeof(to) - 1);
 		to[n > 0 ? n : 0] = 0;
 		const char *end = strrchr(to, '/');
-		CHECK(!end || strcmp(end, "/contacts.vcf"));
+		CHECK(!end || strcmp(end, "/vcf"));
 	}
 	return 0;
 }
@@ -382,7 +386,7 @@ static void cuts(void) {
 	clean();
 	add("One", "1111111");
 	add("Two", "2222222");
-	snprintf(path, sizeof(path), "%s", file("contacts.vcf"));
+	snprintf(path, sizeof(path), "%s", file("contacts/vcf"));
 	snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
 	size_t n = read_file(path, data, sizeof(data));
 	CHECK(n > 100 && n < sizeof(data));
@@ -501,7 +505,7 @@ static void damage_kept(void) {
 	static char good[1024];
 	clean();
 	add("Anna", "1111111");
-	const char *path = file("contacts.vcf");
+	const char *path = file("contacts/vcf");
 	size_t n = read_file(path, good, sizeof(good));
 	FILE *f = fopen(path, "w");
 	for (unsigned i = 0; f && i < 500; i++)
@@ -532,7 +536,7 @@ static void replaced(void) {
 	struct fw89_contact c;
 	clean();
 	add("Old", "1111111");
-	const char *path = file("contacts.vcf");
+	const char *path = file("contacts/vcf");
 	size_t n = read_file(path, data, sizeof(data));
 	uint32_t second = add("Older", "2222222");
 	uint32_t before = fw89_contact_generation();
@@ -618,8 +622,8 @@ static void write_photos(const char *path, unsigned cards_in, unsigned lines) {
 
 static bool only_file(const char *data, size_t n) {
 	static char now[4096];
-	return access(file("contacts.vcf.tmp"), F_OK) &&
-	       read_file(file("contacts.vcf"), now, sizeof(now)) == n && !memcmp(now, data, n);
+	return access(file("contacts/vcf.tmp"), F_OK) &&
+	       read_file(file("contacts/vcf"), now, sizeof(now)) == n && !memcmp(now, data, n);
 }
 
 /* A big file with pictures: in small pieces, read once, and all or nothing. */
@@ -630,7 +634,7 @@ static void steps(void) {
 	struct stat st;
 	clean();
 	uint32_t anna = add("Anna", "100");
-	size_t n = read_file(file("contacts.vcf"), data, sizeof(data));
+	size_t n = read_file(file("contacts/vcf"), data, sizeof(data));
 	char path[260];
 	snprintf(path, sizeof(path), "%s", file("photos.vcf"));
 	write_photos(path, 300, 200);
@@ -664,7 +668,7 @@ static void steps(void) {
 	for (unsigned stage = 0; stage < 40; stage++) {
 		clean();
 		add("Anna", "100");
-		n = read_file(file("contacts.vcf"), data, sizeof(data));
+		n = read_file(file("contacts/vcf"), data, sizeof(data));
 		write_photos(path, 30, 20);
 		j = fw89_contact_import_start(path);
 		for (unsigned i = 0; j && i <= stage; i++)
@@ -673,12 +677,12 @@ static void steps(void) {
 		if (stage % 4 == 0) {
 			fw89_contact_import_cancel(j);
 		} else if (stage % 4 == 3) {
-			write_file(file("contacts.vcf"), data, n - 1);
+			write_file(file("contacts/vcf"), data, n - 1);
 			while ((rc = fw89_contact_import_step(j, 1, &in)) > 0)
 				;
 			CHECK(rc < 0);
-			CHECK(access(file("contacts.vcf.tmp"), F_OK));
-			CHECK(read_file(file("contacts.vcf"), data, sizeof(data)) == n - 1);
+			CHECK(access(file("contacts/vcf.tmp"), F_OK));
+			CHECK(read_file(file("contacts/vcf"), data, sizeof(data)) == n - 1);
 			continue;
 		} else {
 			if (stage % 4 == 1)

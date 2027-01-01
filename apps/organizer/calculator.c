@@ -26,7 +26,7 @@ static const enum calc_op advanced[] = {CALC_ADD, CALC_SUB, CALC_MUL, CALC_DIV, 
         CALC_MS, CALC_MR, CALC_MPLUS, CALC_MC};
 
 static bool preferences_path(char out[128]) {
-	return !fw89_app_get_file_path("calculator", "prefs", out, 128);
+	return !fw89_app_get_path("prefs", out, 128);
 }
 
 /* The line's end is written last. One that can't be read is kept. */

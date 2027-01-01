@@ -14,6 +14,10 @@ it and, through the terminal (its debug command mirrors its output to the consol
   - leak's blocks are freed when it ends: the heap is back where it was;
   - the terminal runs an .elf by an absolute path, from its working directory ("hello.elf",
     "./hello.elf") and opens counter.elf, a UI app, as an app;
+  - paths, a console program, and folders, a UI app, get a folder of their own, from any of their
+    threads, run from RAM and installed; a library's is its package's; Notes, one of FW89's
+    apps, moves what older firmware kept beside its folder into it. With --card the folders are
+    on the memory card, and Notes, which has files in the phone, stays there;
   - Files opens hello.elf in the terminal and counter.elf as an app, which counts with Centre,
     is unloaded when closed and opens again; Install is in an .elf's options.
 No assertion, no unclaimed fault and no "program: ... did not reach its own code" in the run.
@@ -43,7 +47,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 from emu import PhoneClock, PhoneDeadline, phone_sleep  # noqa: E402
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 HEAP = re.compile(r'fw89: free heap \d+ used \d+ free (\d+) largest \d+')
-PROGRAMS = ('hello', 'counter', 'fault', 'spin', 'huge', 'leak')
+PROGRAMS = ('hello', 'counter', 'fault', 'spin', 'huge', 'leak', 'folders', 'paths')
+APPS = '/data/fw89var/apps'
 HEAP_SLACK = 32 * 1024
 STATUS_BAR = {320: 22, 176: 14}  # by screen height (EL71, S75/S68)
 
@@ -63,11 +68,14 @@ def main():
     p.add_argument('--board', required=True, choices=('el71', 's75', 'c81', 's68', 'c81'))
     p.add_argument('--name', help='emulator instance (default: programs-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--card', action='store_true',
+                   help='with a memory card, which then has the folders; only those are tested')
     p.add_argument('--update-goldens', action='store_true',
                    help="save counter's screen as the golden instead of comparing it")
     a = p.parse_args()
+    apps = '/card/fw89var/apps' if a.card else APPS
     board, name = a.board, a.name or f'programs-{a.board}'
-    out = ROOT / 'build/check' / f'programs-{board}'
+    out = ROOT / 'build/check' / f'programs-{board}{"-card" if a.card else ""}'
     out.mkdir(parents=True, exist_ok=True)
     log_path = ROOT / 'build/run' / name / 'serial.log'
     failures = []
@@ -131,18 +139,61 @@ def main():
             if not src.exists():
                 sys.exit(f'FAIL {board}: programs: no {src}')
             shutil.copyfile(src, data / 'bin' / f'{prog}.elf')
+        run([PY, 'tools/sdk/fw89pkg.py', 'pkg', '--name', 'folderpack', '--version', '1.0',
+             '-o', data / 'bin/folderpack.pkg89',
+             examples / 'folders2.elf', examples / 'folderlib.so'], check=True)
+        (data / 'fw89var/apps').mkdir(parents=True)
+        (data / 'fw89var/apps/notes.0.txt').write_text('old note')
         flash = out / 'flash.bin'
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--data-dir', data,
                 '--no-samples', '--out', flash]).returncode != 0:
             sys.exit(f'FAIL {board}: programs: the flash failed (is FW89_FULLFLASH_'
                      f'{board.upper()} set?)')
-        emu('start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial')
+        card = []
+        if a.card:
+            image = out / 'card.img'
+            image.unlink(missing_ok=True)
+            run(['mkfs.vfat', '-C', image, 64 * 1024], check=True)
+            card = ['--sdcard', image]
+        emu('start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial', *card)
         try:
             emu('serial', name, '--expect', 'input: END released', '--timeout', '150')
             phone_sleep(name, 3)
             begin = mark()
             emu('serial', name, '--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
             check(send('fw89 terminal mirror', r'terminal: OK', 15), 'the terminal mirrors')
+
+            def app_folders():
+                def folders(app, start, library=None):
+                    """What folders printed: each path in APP's folder, written and read back."""
+                    ok = wait(rf'folders: ui {apps}/{app}/state kept 4$', start) and \
+                        wait(rf'folders: thread {apps}/{app}/a/b/thread kept 4$', start)
+                    if library:
+                        ok = ok and wait(rf'folders: library {apps}/{library}/lib 0$', start)
+                    emu('key', name, keys['soft_right'])
+                    phone_sleep(name, 1)
+                    return ok
+                ok, start = term('/data/bin/paths.elf', rf'paths: {apps}/paths/sub/file 0$')
+                check(ok and wait(r'paths: outside -22$', start), 'a console program has its folder only')
+                start = mark()
+                send('fw89 files open /data/bin/folders.elf', r'files: (OK|FAIL)')
+                check(folders('folders', start), "an app in RAM has its folder, also from a thread")
+                for package, line in (('folders.elf', 'folders'), ('folderpack.pkg89', 'folders2')):
+                    term(f'install /data/bin/{package}', r'terminal\| .* installed', 60)
+                    start = mark()
+                    send(f'fw89 files open /app/bin/{line}.elf', r'files: (OK|FAIL)')
+                    check(folders(line, start, 'folderpack' if line == 'folders2' else None),
+                          f'installed {line} has its folder')
+                send('fw89 files open /app/bin/notes.elf', r'files: (OK|FAIL)')
+                phone_sleep(name, 1)
+                emu('key', name, keys['soft_right'])
+                check(send(f'fw89 fs ls {APPS}/notes', r'0\.txt', 5), "Notes moved the old note to its folder")
+
+            if a.card:
+                app_folders()
+                check(not any('PANIC' in line for line in since(begin)), 'no crash')
+                print(f'{"FAIL" if failures else "PASS"} {board}: programs: folders on the card', flush=True)
+                sys.exit(1 if failures else 0)
 
             ok, _ = term('/data/bin/hello.elf alice bob', r'terminal\| hello, bob')
             check(ok, 'hello greets its arguments')
@@ -200,6 +251,8 @@ def main():
             # 1 MiB was allocated: the heap is back to where it was, give or take the services'.
             check(ok and heap1 >= heap0 - HEAP_SLACK,
                   f'leak\'s blocks are freed: heap free {heap0} before, {heap1} after')
+
+            app_folders()
 
             start = mark()
             send('fw89 files open /data/bin/hello.elf', r'files: (OK|FAIL)')

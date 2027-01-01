@@ -363,7 +363,7 @@ def case_stock(phone, _):
     command(phone, 'ui-pause', rb'ui-pause: OK' + NL)
     shell(phone, 'rm /data/fw89var/settings/system')
     if b"ui: the stock's alarm taken over" in phone.log():  # the base's own
-        shell(phone, 'rm /data/fw89var/apps/alarm.list')
+        shell(phone, 'rm /data/fw89var/apps/alarm/list')
     start = len(phone.log())
     emu.monitor(phone.name, 'system_reset')
     m = need(phone, rb"clock: the stock's time zone (\d+), ([\w ]+), taken over: 0" + NL, start, 'no time zone', 120)

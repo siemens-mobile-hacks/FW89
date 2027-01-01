@@ -38,6 +38,8 @@
 #include <fw89/system/jars.h>
 #include <ui/core.h>
 
+#include "sdk_port.h"
+
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t room[2]; /* 0: enough */
 static int fail_write, fail_unlink, fail_rename;
@@ -390,8 +392,8 @@ static void tree(void) {
 	        {"/data/Trips/kept.txt", "kept"}, {"/card/note.txt", "new note"},
 	        {"/data/note.txt", "old note"}, {"/data/What?.txt", "x"},
 	        {"/data/Big/old.txt", "old"}};
-	char cmd[1100], p[1024];
-	snprintf(cmd, sizeof(cmd), "rm -rf '%s/data' '%s/card'", root(), root());
+	char cmd[3200], p[1024];
+	snprintf(cmd, sizeof(cmd), "rm -rf '%s/data' '%s/card' '%s/own'", root(), root(), root());
 	if (system(cmd) != 0)
 		return;
 	__real_mkdir(root(), 0755);
@@ -406,6 +408,10 @@ static void tree(void) {
 	if (f && ftruncate(fileno(f), 40 << 10) == 0)
 		fclose(f);
 	room[0] = room[1] = 0;
+	/* Beside the drives, whose pictures show what is on them. */
+	static char own[1024];
+	snprintf(own, sizeof(own), "%s/own", root());
+	sdk_port_set_dirs(own, own);
 }
 
 static void many(void) {

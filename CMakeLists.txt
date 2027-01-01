@@ -231,6 +231,7 @@ function(fw89_app name)
 	endif()
 	add_library(fw89_app_${name} STATIC ${sources} ${A_UNPARSED_ARGUMENTS})
 	target_link_libraries(fw89_app_${name} PRIVATE fw89_sdk)
+	target_compile_definitions(fw89_app_${name} PRIVATE FW89_BUILTIN_APP="${name}")
 	set_property(GLOBAL APPEND PROPERTY FW89_APPS ${name})
 endfunction()
 

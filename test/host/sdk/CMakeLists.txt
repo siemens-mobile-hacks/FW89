@@ -9,6 +9,7 @@ set(SDK_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Werror)
 set(SDK_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
 
 add_executable(test_sdk test_sdk.c
+	"${FW89_ROOT}/sdk/src/app_path.c"
 	"${FW89_ROOT}/sdk/src/audio.c"
 	"${FW89_ROOT}/sdk/src/pcm.c"
 	"${FW89_ROOT}/sdk/src/fs.c"

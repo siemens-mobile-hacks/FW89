@@ -81,8 +81,15 @@ struct bus *sdk_port_bus(void);
 /* Host tests: where fw89/settings.h and fw89/fs.h keep their files (default FW89_VAR_SETTINGS and
    FW89_FOLDER_APPS). The strings must stay valid. */
 void sdk_port_set_dirs(const char *settings_dir, const char *apps_dir);
+/* The apps' folder on the card, which sdk_port_set_dirs turns off. */
+void sdk_port_set_card_dir(const char *apps_dir);
+/* NULL without a mounted card. */
+const char *sdk_port_card_apps_dir(void);
 const char *sdk_port_settings_dir(void);
 const char *sdk_port_apps_dir(void);
+
+/* fw89_app_path_of for what is only read: makes no folder (the idle screen reads at every start). */
+int sdk_app_path_to_read(const char *app_id, const char *name, char *buf, size_t len);
 /* The commit this image was built from, and the day in *DATE (ui/sdk/build.c). */
 const char *sdk_port_build(const char **date);
 

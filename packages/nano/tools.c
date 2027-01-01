@@ -31,21 +31,21 @@ static void describe(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static char value[48];
 	if (i == TOOL_SELECT) {
 		if (!g->count) {
-			r->sub = "No matches";
+			r->second_line = "No matches";
 			return;
 		}
 		nj_u4 offset = g->offsets[g->index], v = 0;
 		nj_vm_cheat_read(g->parked, offset, (nj_u1 *)&v, 4);
 		snprintf(value, sizeof(value), "%u/%u @%x = %d", (unsigned)g->index + 1, (unsigned)g->count,
 		        (unsigned)offset, (int)v);
-		r->sub = value;
+		r->second_line = value;
 		r->second_line_scrolls = true;
 	} else if (i == TOOL_WRITE || i == TOOL_FREEZE || i == TOOL_CODE)
-		r->sub = "May corrupt the game";
+		r->second_line = "May corrupt the game";
 	else if (i == TOOL_FIND)
-		r->sub = "32-bit, first 1024";
+		r->second_line = "32-bit, first 1024";
 	else if (i == TOOL_BASELINE)
-		r->sub = g->baseline ? "Replace snapshot" : "For change searches";
+		r->second_line = g->baseline ? "Replace snapshot" : "For change searches";
 }
 static void build_tools(fw89_screen *s) {
 	struct game *g = fw89_screen_data(s);
@@ -125,9 +125,8 @@ static void choose_tool(fw89_screen *s, unsigned i) {
 		g->tool = i;
 		struct fw89_editor_definition def = {.title = labels[i],
 		        .text = "",
-		        .ext = "",
-		        .max = 48,
-		        .digits = true,
+		        .max_characters = 48,
+		        .start_with_digits = true,
 		        .done = submit};
 		fw89_editor_push(fw89_screen_app(s), &def, g);
 		return;

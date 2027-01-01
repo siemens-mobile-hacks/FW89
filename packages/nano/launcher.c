@@ -211,50 +211,50 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->second_line_scrolls = true;
 	switch (i) {
 		case 0:
-			r->sub = *l->path ? strrchr(l->path, '/') + 1 : "Select a JAR";
+			r->second_line = *l->path ? strrchr(l->path, '/') + 1 : "Select a JAR";
 			break;
 		case 1:
-			r->sub = "Phone or memory card";
+			r->second_line = "Phone or memory card";
 			break;
 		case 2:
-			r->sub = nj_device_at(l->device)->name;
+			r->second_line = nj_device_at(l->device)->name;
 			break;
 		case 3:
 			snprintf(value, sizeof(value), "%d KiB", heaps[l->heap]);
-			r->sub = value;
+			r->second_line = value;
 			break;
 		case 4:
 			snprintf(value, sizeof(value), "%d fps", rates[l->fps]);
-			r->sub = rates[l->fps] ? value : "Adaptive";
+			r->second_line = rates[l->fps] ? value : "Adaptive";
 			break;
 		case 5:
 			snprintf(value, sizeof(value), "%d%%", speeds[l->speed]);
-			r->sub = value;
+			r->second_line = value;
 			break;
 		case 6:
 			snprintf(value, sizeof(value), "%d", l->midlet + 1);
-			r->sub = value;
+			r->second_line = value;
 			break;
 		case 7:
-			r->sub = *l->font ? strrchr(l->font, '/') + 1 : "Built-in";
+			r->second_line = *l->font ? strrchr(l->font, '/') + 1 : "Built-in";
 			break;
 		case 8:
-			r->sub = l->cheats ? "Tools and cheats.txt" : "Off";
+			r->second_line = l->cheats ? "Tools and cheats.txt" : "Off";
 			break;
 		case 9:
-			r->sub = "Last save for this JAR";
+			r->second_line = "Last save for this JAR";
 			break;
 		case 11:
-			r->sub = l->network ? "TCP and HTTP(S)" : "Off";
+			r->second_line = l->network ? "TCP and HTTP(S)" : "Off";
 			break;
 		case 12:
-			r->sub = l->bluetooth ? "Discovery" : "Off";
+			r->second_line = l->bluetooth ? "Discovery" : "Off";
 			break;
 		case 13:
-			r->sub = sizes[l->resolution].name;
+			r->second_line = sizes[l->resolution].name;
 			break;
 		case 10:
-			r->sub = "Send for tools, hold End to exit";
+			r->second_line = "Send for tools, hold End to exit";
 			break;
 	}
 }
@@ -262,8 +262,8 @@ static void activate(fw89_screen *s, unsigned i) {
 	struct launcher *l = fw89_screen_data(s);
 	fw89_app *app = fw89_screen_app(s);
 	if (i == 1 || ((i == 0 || i == 9) && !*l->path) || (i == 7 && !*l->font)) {
-		static const struct fw89_folder_picker picker = {.title = "Choose file", .done = choose};
-		fw89_file_pick(app, &picker, i == 7 ? l->font : l->path);
+		static const struct fw89_file_picker picker = {.title = "Choose file", .chosen = choose};
+		fw89_file_picker_push(app, &picker, i == 7 ? l->font : l->path);
 		return;
 	}
 	switch (i) {
@@ -353,6 +353,6 @@ const struct fw89_app_definition nano_app = {.id = "nano",
         .pause = suspend,
         .resume = resume,
         .destroy = destroy};
-FW89_REQUIRES("core", "0.103");
+FW89_REQUIRES("core", "1.1");
 FW89_APP("nano", FW89_APP_VERSION, nano_app);
 FW89_TITLE("Nano J2ME");

@@ -734,6 +734,7 @@ emu_tests() {
 	# D111: .elf programs and apps run from RAM: arguments, stdin, Ctrl-C, faults that end only the
 	# program, out of memory, freed leaks, and a UI app from Files.
 	emu_test programs 'el71 s75' '^(ok|FAIL|PASS)' test/emu/programs_test.py --no-build
+	emu_test programs-card 'el71 s75' '^(ok|FAIL|PASS)' test/emu/programs_test.py --no-build --card
 	# D111 step 4: installed packages: install from the terminal and Files, run from the PATH and
 	# the hot window, uninstall from the terminal, Files and Settings → Apps, a power cut while
 	# installing, and the relink after a new core.

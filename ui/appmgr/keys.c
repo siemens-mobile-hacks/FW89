@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The keys of Settings, Keys: their names and defaults on this phone, and what the user chose. Only
- * the changed ones are in the file, FW89_FOLDER_APPS/keys.layout, a record's place being the role
+ * the changed ones are in the file, FW89_FOLDER_APPS/keys/layout, a record's place being the role
  * times two, plus one for a hold.
  */
 #include <errno.h>
@@ -176,9 +176,9 @@ static void load(void) {
 		return;
 	loaded = true;
 	unread = 0;
-	/* As menu_store.c: fw89_app_get_file_path() would make the folder. */
-	snprintf(path, sizeof(path), "%s/keys.layout", sdk_port_apps_dir());
-	int no_memory = 0, err = target_file_read(path, loaded_one, &no_memory);
+	int no_memory = 0, err = sdk_app_path_to_read("keys", "layout", path, sizeof(path));
+	if (!err)
+		err = target_file_read(path, loaded_one, &no_memory);
 	if (!err)
 		err = no_memory;
 	if (err && err != -ENOENT)

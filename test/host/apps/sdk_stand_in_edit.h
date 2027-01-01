@@ -14,6 +14,10 @@ static const char *work; /* stands for FW89_FOLDER_APPS */
 const char *sdk_port_apps_dir(void) {
 	return work;
 }
+const char *sdk_port_card_apps_dir(void);
+const char *sdk_port_card_apps_dir(void) {
+	return NULL;
+}
 
 static bool (*editor_done)(fw89_screen *s, const char *text, const char **why, void *context);
 static int (*editor_count)(const char *text, unsigned *used, unsigned *limit, void *context);

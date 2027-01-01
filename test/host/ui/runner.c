@@ -694,9 +694,9 @@ static int standin_start(void) {
 
 /* "--data": the settings' and the apps' files are in the output directory, none at first. */
 static void data_start(const char *dir) {
-	static const char *const files[] = {"alarm.list", "app-camera", "app-sounds",
-	        "calculator.prefs", "calendar.events-v2", "calendar.reminded", "calendar.reminders",
-	        "contacts.vcf", "keys.layout", "messages.draft", "missed.unseen", "shell.home"};
+	static const char *const files[] = {"alarm/list", "app-camera", "app-sounds",
+	        "calculator/prefs", "calendar/events-v2", "calendar/reminded", "calendar/reminders",
+	        "contacts/vcf", "keys/layout", "messages/draft", "missed/unseen", "shell/home"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
 		char path[512];
 		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
@@ -1309,15 +1309,15 @@ int main(int argc, char *argv[]) {
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "contacts")) {
 			static char dir[320], file[360];
 			snprintf(dir, sizeof(dir), "%s/%scontacts", out, prefix);
-			snprintf(file, sizeof(file), "%s/contacts.vcf", dir);
+			snprintf(file, sizeof(file), "%s/contacts/vcf", dir);
 			mkdir(dir, 0777);
 			remove(file);
-			snprintf(file, sizeof(file), "%s/messages.draft", dir);
+			snprintf(file, sizeof(file), "%s/messages/draft", dir);
 			remove(file);
-			snprintf(file, sizeof(file), "%s/missed.unseen", dir);
+			snprintf(file, sizeof(file), "%s/missed/unseen", dir);
 			remove(file);
 			for (int i = 0; i < 3; i++) {
-				snprintf(file, sizeof(file), "%s/calls.%d", dir, i);
+				snprintf(file, sizeof(file), "%s/calls/%d", dir, i);
 				remove(file);
 			}
 			sdk_port_set_dirs(dir, dir);
