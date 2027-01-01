@@ -73,7 +73,8 @@ int main(void) {
 	CHECK_INT(eelite_copy(9, &b), -ENOENT);
 	CHECK(!held);
 
-	refuse = true; /* before the storage is up */
+	refuse = true; /* before the storage is up, or the flash doesn't answer */
+	CHECK_INT(eelite_copy(9, &b), -EAGAIN);
 	CHECK_INT(eelite_copy(4, &b), 0);
 	CHECK(b.data[0] == 0x40 && !held);
 	return failures != 0;

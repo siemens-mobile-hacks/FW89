@@ -6,8 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <platform/flashmap.h>
-
 #include "eeprom_region.h"
 
 struct copy {
@@ -46,10 +44,7 @@ int eelite_copy(uint32_t id, struct eelite_block *b) {
 			return 0;
 		}
 	}
-	/* Refused before the storage is up and at the switch-off: nothing writes then. */
-	const bool held = flashmap_apps_hold(true);
-	const int ret = load(id, b);
-	if (held)
-		flashmap_apps_hold(false);
-	return ret;
+	const bool held = eeprom_hold();
+
+	return eeprom_release(held, load(id, b));
 }

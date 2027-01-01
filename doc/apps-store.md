@@ -450,8 +450,9 @@ Files shows `/app/packages` as the drive Apps, a row for each package, and `/app
 
 **Reading a file gives a package that installs again,** on this phone or another. It is made from
 the records as it is read (`lib/appstore/src/emit.c`): any range on its own, the store held for at
-most 16 KiB at a time, nothing built in RAM. A move or relink meanwhile gives the same bytes; an
-update gives `-EIO`. The result differs from the original module in form only: one section per
+most 16 KiB at a time, nothing built in RAM. Its modules are copied as they are linked at their
+place, so after a move, a relink or an update meanwhile every further read gives `-EIO` and the copy
+has to start again. The result differs from the original module in form only: one section per
 region, branches inside a region already linked, pointers into the module relative to their region's
 section, no debug sections, and a `.pkg89` stored without compression. Each member's CRC-32
 follows its bytes (a data descriptor; the manifest's is in its header) and is summed while they are

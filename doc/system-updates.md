@@ -128,11 +128,22 @@ python3 tools/appstore/release.py build/sgold path/FW89-REV_SGOLD.upd89 \
 The build's packages.txt is the complete default set for each platform. The
 factory image and release builder use the same host linker. Each managed record
 has a receipt derived from its input, independent of its linked address.
-Reinstalling a file locally does not bestow managed ownership. Uninstalling a
-managed package records its name in `fw89var/updates/omitted` after success.
-Explicit installation clears that name. A subsequent update respects
-that choice and propagates it to replacement IDs. User data lives outside the
+Reinstalling a file locally does not bestow managed ownership. User data lives outside the
 records being retired.
+
+Uninstalling records the name of every managed package that went in
+`fw89var/updates/omitted`, the users of a library included. If the job stops
+half way, it records those of which nothing is left. The next update completes
+the others. When the name can't be saved, the package stays uninstalled and the
+log says so, but the next update installs it again. Explicit installation clears
+the name of that package alone. Others that went with it stay out until the user
+installs them too.
+
+An update respects these choices and propagates them to replacement IDs. It also
+leaves out a package that isn't installed and requires an omitted one that isn't
+there, directly or through others. An installed package is not left out: if its
+new version requires a package that is missing, the Store refuses the app update
+and offers only the firmware. Installing the missing package resolves this.
 
 Record each change once in [updates.toml](../tools/appstore/updates.toml). Keep
 the history. For example, retiring `oldcalc` and replacing `reader` with `viewer`

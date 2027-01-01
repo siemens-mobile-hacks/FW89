@@ -30,24 +30,27 @@ void fw89_surface_destroy(struct fw89_surface *s) {
 	}
 }
 
-/* Clips x, y, w, h to the surface; false if nothing is left. *sx, *sy: what was cut off. */
-static bool clip(const struct fw89_surface *s, int *x, int *y, int *w, int *h, int *sx, int *sy) {
-	*sx = *x < 0 ? -*x : 0;
-	*sy = *y < 0 ? -*y : 0;
-	*x += *sx;
-	*y += *sy;
-	*w -= *sx;
-	*h -= *sy;
-	if (*x + *w > s->width)
-		*w = s->width - *x;
-	if (*y + *h > s->height)
-		*h = s->height - *y;
-	return *w > 0 && *h > 0;
+/* Clips *len from *at to a surface's size, without a sum that overflows; false if nothing is left.
+ * CUT gets what was cut off before it. */
+static bool clip(int size, int *at, int *len, int *cut) {
+	*cut = 0;
+	if (*len <= 0 || *at >= size)
+		return false;
+	if (*at < 0) {
+		*len += *at;
+		if (*len <= 0)
+			return false;
+		*cut = -*at;
+		*at = 0;
+	}
+	if (*len > size - *at)
+		*len = size - *at;
+	return true;
 }
 
 void fw89_surface_fill_rectangle(struct fw89_surface *s, int x, int y, int w, int h, uint16_t color) {
 	int sx, sy;
-	if (!clip(s, &x, &y, &w, &h, &sx, &sy))
+	if (!clip(s->width, &x, &w, &sx) || !clip(s->height, &y, &h, &sy))
 		return;
 	for (int j = 0; j < h; j++) {
 		uint16_t *p = s->pixels + (size_t)(y + j) * (size_t)s->stride + x;
@@ -59,7 +62,7 @@ void fw89_surface_fill_rectangle(struct fw89_surface *s, int x, int y, int w, in
 void fw89_surface_draw_pixels(
         struct fw89_surface *s, int x, int y, const uint16_t *src, int w, int h, int stride) {
 	int sx, sy;
-	if (!clip(s, &x, &y, &w, &h, &sx, &sy))
+	if (!clip(s->width, &x, &w, &sx) || !clip(s->height, &y, &h, &sy))
 		return;
 	for (int j = 0; j < h; j++)
 		memcpy(s->pixels + (size_t)(y + j) * (size_t)s->stride + x,

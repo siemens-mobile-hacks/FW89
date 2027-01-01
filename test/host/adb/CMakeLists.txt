@@ -18,6 +18,16 @@ target_compile_options(adb_test_peer PRIVATE -Wall -Wextra -Werror)
 target_include_directories(adb_test_peer PRIVATE ${ADB} ${FW89_ROOT}/platform/include
 	${FW89_ROOT}/services/storaged/include ${FW89_ROOT}/lib/bus/include)
 target_link_libraries(adb_test_peer PRIVATE fw89_mbedtls fw89_lz4)
+add_test(NAME adb-raw COMMAND ${FW89_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/raw.py
+	$<TARGET_FILE:adb_test_peer>)
+set_tests_properties(adb-raw PROPERTIES TIMEOUT 120)
+add_executable(adb_usb_restart usb_restart.c ${ADB}/protocol.c ${ADB}/transport.c)
+target_compile_definitions(adb_usb_restart PRIVATE _GNU_SOURCE FW89_ADB_USB FW89_DIAGNOSTICS)
+target_compile_options(adb_usb_restart PRIVATE -g -Wall -Wextra -Werror -fsanitize=address,undefined)
+target_link_options(adb_usb_restart PRIVATE -fsanitize=address,undefined)
+target_include_directories(adb_usb_restart PRIVATE ${ADB} ${FW89_ROOT}/platform/include
+	${FW89_ROOT}/services/storaged/include ${FW89_ROOT}/lib/bus/include ${FW89_ROOT}/lib/usb/include)
+add_test(NAME adb-usb-restart COMMAND adb_usb_restart)
 find_library(SLIRP_LIBRARY NAMES libslirp.so.0)
 if(SLIRP_LIBRARY)
 	add_test(NAME adb-internet COMMAND ${FW89_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/internet.py)

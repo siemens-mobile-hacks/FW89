@@ -77,7 +77,8 @@ static bool usb_client(bool active) {
 		generation = usb_session_id();
 	}
 	u.busy = false;
-	adb_usb_poll(&(struct adb_io){&u, usb_input, usb_output, false, adb_model()});
+	if (!adb_usb_poll(&(struct adb_io){&u, usb_input, usb_output, false, adb_model()}))
+		u.pos = u.len = 0;
 	return u.busy;
 }
 

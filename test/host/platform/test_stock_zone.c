@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include <board.h>
+#include <platform/flashmap.h>
 
 #include "../lib/check.h"
 #include "eelite.h"
@@ -15,12 +16,14 @@
 static uint8_t block[16], block_version;
 static uint32_t block_len;
 static int block_ret;
+static bool flash_held;
 
 static int fake_read(const uint8_t *region, uint32_t size, uint32_t id, uint8_t *buf, uint32_t max,
         uint32_t *len, uint8_t *version) {
 	(void)region;
 	(void)size;
 	CHECK_INT(id, 5353);
+	CHECK(flash_held);
 	if (block_ret < 0)
 		return block_ret;
 	if (block_len > max)
@@ -29,6 +32,12 @@ static int fake_read(const uint8_t *region, uint32_t size, uint32_t id, uint8_t 
 	*len = block_len;
 	*version = block_version;
 	return 0;
+}
+
+bool flashmap_apps_hold(bool on) {
+	CHECK(flash_held != on);
+	flash_held = on;
+	return true;
 }
 
 #define eefull_read fake_read
@@ -82,6 +91,7 @@ int main(void) {
 	CHECK_INT(rtc_stock_zone(&region, &quarters), -ENOSPC);
 	block_ret = -ENOENT;
 	CHECK_INT(rtc_stock_zone(&region, &quarters), -ENOENT);
+	CHECK(!flash_held);
 	check_dump();
 	return check_result("test_stock_zone");
 }

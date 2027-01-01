@@ -73,6 +73,13 @@ int audio_route_srt_gain_set(uint8_t gain) { muted += gain == 0x39; return 0; }
 int audio_route_srt_mono_set(uint8_t mono) { (void)mono; return 0; }
 int audio_route_srt_ringer(unsigned int note) { rings += note == 440; return 0; }
 
+static int no_thread;
+int __real_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg);
+int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg);
+int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg) {
+	return no_thread ? no_thread : __real_pthread_create(t, a, fn, arg);
+}
+
 static void wait_end(void) {
 	for (unsigned int i = 0; i < 3000 && tones_active(NULL); i++)
 		usleep(1000);
@@ -88,6 +95,12 @@ int main(void) {
 	/* The numbers count the tones that sound. */
 	assert(!tones_stock(1, &data, &size) && data == table + 12 && size == 24);
 	assert(tones_stock(2, &data, &size) == -ENOENT);
+
+	/* No memory for the tone's thread: no tone, and the next one tries again. */
+	no_thread = EAGAIN;
+	assert(tones_play(NULL, &t) == -EAGAIN && !tones_active(NULL) && !dsp.opens);
+	assert(!tones_play(NULL, NULL));
+	no_thread = 0;
 
 	route = (struct audio_tone){.param = {6491, 16384}, .rate = 8000, .volume = 75};
 	assert(!tones_play(NULL, &t) && dsp.output == AUDIO_SPEAKER && dsp.step == 9);

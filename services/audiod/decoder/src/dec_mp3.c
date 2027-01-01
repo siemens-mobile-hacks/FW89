@@ -154,6 +154,14 @@ static void helix_limit(struct mp3 *s) {
 	MP3SetDownmix(s->mem, s->mono_rate != 0);
 	MP3SetMaxBands(s->mem, (int)((32u * s->mono_rate + s->rate - 1) / s->rate));
 }
+
+/* A new decoder, or a copy of from; NULL without memory. */
+static void *helix_new(void *from) {
+	helix_fast_begin();
+	void *mem = from ? MP3CopyDecoder(from) : MP3InitDecoder();
+	helix_fast_end();
+	return mem;
+}
 #endif
 
 static int mp3_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
@@ -200,7 +208,7 @@ static int mp3_open(void *state, const struct dec_reader *rd, const struct dec_p
 
 #ifdef FW89_HELIX
 	if (s->helix) {
-		s->mem = MP3InitDecoder();
+		s->mem = helix_new(NULL);
 		if (!s->mem)
 			return DEC_ERR_NOMEM;
 		if (s->dsp)
@@ -269,7 +277,7 @@ static long next_frame(struct mp3 *s) {
 	if (s->helix) {
 		/* Opened while the track before still had the fast memory (a gapless queue). */
 		if (!s->dsp && !helix_is_fast(s->mem) && helix_fast_free()) {
-			void *moved = MP3CopyDecoder(s->mem);
+			void *moved = helix_new(s->mem);
 			if (moved) {
 				MP3FreeDecoder(s->mem);
 				s->mem = moved;
@@ -437,7 +445,7 @@ static long mp3_seek(void *state, uint32_t ms) {
 	if (s->helix) {
 		/* Freed first: the fast memory takes one decoder. Helix refuses a NULL one. */
 		MP3FreeDecoder(s->mem);
-		s->mem = MP3InitDecoder();
+		s->mem = helix_new(NULL);
 		if (!s->mem)
 			return DEC_ERR_NOMEM;
 		helix_limit(s);

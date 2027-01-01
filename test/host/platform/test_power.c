@@ -21,10 +21,29 @@
 #define OBSOLETE 0xFFFFFF00u
 
 static uint8_t part[BLOCK * 4];
+static bool flash_held;
 
-#define DEVICE_ECC_PTR(addr) part
+bool flashmap_apps_hold(bool on) {
+	CHECK(flash_held != on);
+	flash_held = on;
+	return true;
+}
+
+/* A write in the partition's bank is under way whenever nobody holds the flash. */
+static const uint8_t *read_part(uint32_t addr) {
+	static uint8_t status[sizeof(part)];
+
+	(void)addr;
+	if (flash_held)
+		return part;
+	for (size_t i = 0; i < sizeof(status); i += 2)
+		status[i] = 0x80;
+	return status;
+}
+
+#define DEVICE_ECC_PTR(addr) read_part(addr)
 #include "../../../platform/board/device_ecc.c"
-#define IDENTITY_PTR(addr) part
+#define IDENTITY_PTR(addr) read_part(addr)
 static struct fw89_board bluemoon_phone; /* used once it has a controller */
 
 static const struct fw89_board *identity_board(void) {
@@ -253,6 +272,7 @@ static void test_identity(void) {
 	uid--;
 	put_address("\x02\x11\x22\x33\x44\x56");
 	CHECK(platform_usb_serial(other) && strcmp(serial, other));
+	CHECK(!flash_held);
 }
 
 static void test_calibration(void) {

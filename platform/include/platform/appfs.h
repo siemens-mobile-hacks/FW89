@@ -34,7 +34,8 @@ struct appfs_ops {
 	 * uninstall keeps it (the caller fails with EBUSY and doesn't release it). */
 	bool (*hold)(bool on);
 	/* LEN bytes from OFF of a made file (data NULL), the store not held: the count, 0 at its
-	 * end, or -errno (EIO when the file has changed). *STATE starts NULL; RELEASE frees it. */
+	 * end, or -errno (EIO when the file was moved or changed since the first read, and from then
+	 * on). *STATE starts NULL; RELEASE frees it. */
 	int (*read)(const char *path, void **state, uint32_t off, void *buf, uint32_t len);
 	void (*release)(void *state);
 	/* The apps area's bytes, and those free (statfs). */

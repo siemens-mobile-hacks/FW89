@@ -40,12 +40,56 @@ static bool skip(struct release *r, struct release_state *state, const char *nam
 	return false;
 }
 
+static bool depends(const char *deps, const char *name) {
+	size_t n = strlen(name);
+	for (const char *dep = deps; dep; dep = strchr(dep, ',')) {
+		dep += *dep == ',';
+		if (!strncmp(dep, name, n) && (!dep[n] || dep[n] == ',' || dep[n] == '>'))
+			return true;
+	}
+	return false;
+}
+
+/* Whether the phone has BUNDLE or one that it replaces. */
+static bool present(const struct release *r, const struct appstore *s, const char *bundle) {
+	bool found = appstore_has_package(s, bundle);
+	for (unsigned i = 0; i < r->nrules && !found; i++)
+		found = !strcmp(r->rules[i].to, bundle) && appstore_has_package(s, r->rules[i].from);
+	return found;
+}
+
+/* The items that stay out: the packages the user removed, and those that aren't there and need
+ * one of them, directly or through others. A package that is there stays in: select_items fails
+ * when its new version needs one that was removed. */
+static void leave_out(struct release *r, struct appstore *s, struct release_state *state,
+        bool out[APPSTORE_MAX]) {
+	for (unsigned i = 0; i < r->count; i++)
+		out[i] = skip(r, state, r->items[i].part.bundle);
+	for (bool again = true; again;) {
+		again = false;
+		for (unsigned i = 0; i < r->count; i++) {
+			const struct release_item *item = &r->items[i];
+			bool lacks = false;
+			for (unsigned j = 0; j < r->count && !out[i] && !lacks; j++)
+				lacks = out[j] && depends(item->deps, r->items[j].part.name) &&
+				        !appstore_find(s, r->items[j].part.name);
+			if (!lacks || present(r, s, item->part.bundle))
+				continue;
+			for (unsigned j = 0; j < r->count; j++)
+				out[j] |= !strcmp(r->items[j].part.bundle, item->part.bundle);
+			again = true;
+		}
+	}
+}
+
 static int select_items(struct release *r, struct appstore *s, struct release_state *state) {
 	const char *sdk = r->firmware ? r->sdk : s->e.core_version;
+	bool out[APPSTORE_MAX];
+	leave_out(r, s, state, out);
 	for (unsigned i = 0; i < r->count; i++) {
 		struct release_item *item = &r->items[i];
 		struct appstore_part *p = &item->part;
-		if (skip(r, state, p->bundle))
+		if (out[i])
 			continue;
 		bool keep = false;
 		int old = -1;
@@ -258,4 +302,30 @@ int release_finish(struct release *r, struct appstore *s) {
 	if (!ret)
 		ret = appstore_relink(s);
 	return ret;
+}
+
+unsigned release_bundles(const struct appstore *s, char (*out)[APPSTORE_NAME_MAX + 1]) {
+	unsigned n = 0;
+	for (unsigned i = 0; i < s->n; i++) {
+		unsigned k = 0;
+		if (!s->live[i] || !s->rec[i].managed)
+			continue;
+		while (k < n && strcmp(out[k], s->rec[i].bundle))
+			k++;
+		if (k == n)
+			strcpy(out[n++], s->rec[i].bundle);
+	}
+	return n;
+}
+
+unsigned release_gone(const struct appstore *s, char (*bundles)[APPSTORE_NAME_MAX + 1], unsigned n) {
+	unsigned gone = 0;
+	for (unsigned k = 0; k < n; k++) {
+		bool left = false;
+		for (unsigned i = 0; i < s->n && !left; i++)
+			left = s->live[i] && s->rec[i].managed && !strcmp(s->rec[i].bundle, bundles[k]);
+		if (!left)
+			memmove(bundles[gone++], bundles[k], sizeof(*bundles));
+	}
+	return gone;
 }

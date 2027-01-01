@@ -562,7 +562,7 @@ int cpu_max_set(enum cpu_level max) {
 	if (ok)
 		log_change(was, "cap", true);
 #ifdef CPU_SGOLD_DIVIDER
-	if (ran && max == CPU_LEVEL_208M && was.run != CPU_LEVEL_208M) {
+	if (ran && cpu_policy_run(&g_policy) == CPU_LEVEL_208M && was.run != CPU_LEVEL_208M) {
 		struct hal_clock_bus at;
 		hal_clock_run_bus(NULL, &at);
 		log_bus("208 MHz checked, at switch", &at);

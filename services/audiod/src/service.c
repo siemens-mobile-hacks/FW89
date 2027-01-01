@@ -729,8 +729,11 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			if (req->h.type == AUDIOD_REQ_CAPTURE_STOP) {
 				player_capture_stop(s->pl, c);
 			} else {
+				struct audiod_status st;
+
 				interrupt_message(s);
-				if (!audiod_monitor_mix())
+				player_status(s->pl, &st);
+				if (!audiod_monitor_mix() || st.format == TAGS_FMT_MIDI)
 					player_stop(s->pl);
 				err = player_capture(s->pl, c);
 			}
@@ -753,6 +756,7 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			reply->flags |= s->call_speaker ? AUDIOD_FLAG_CALL_SPEAKER : 0;
 			reply->flags |= s->call_muted ? AUDIOD_FLAG_CALL_MUTED : 0;
 			reply->flags |= player_refused(s) ? AUDIOD_FLAG_BUSY : 0;
+			reply->flags |= player_capturing(s->pl) ? AUDIOD_FLAG_NO_MIDI : 0;
 			*with_status = true;
 			return 0;
 		case AUDIOD_REQ_FOCUS:

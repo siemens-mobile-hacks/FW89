@@ -15,12 +15,12 @@
 #include <nuttx/fs/fs.h>
 #include <nuttx/mutex.h>
 #include <nuttx/mm/iob.h>
-#include <nuttx/net/dns.h>
 #include <nuttx/net/ioctl.h>
 #include <net/route.h>
 #include <nuttx/net/tun.h>
 
 #include <platform/bluetooth.h>
+#include <platform/net.h>
 #include <platform/pan_net.h>
 
 struct tap_link {
@@ -28,7 +28,6 @@ struct tap_link {
 	char ifname[IFNAMSIZ];
 	unsigned routes;
 	uint32_t gateway;
-	struct sockaddr_in previous, resolver;
 	bool up, dns_set, watching;
 };
 
@@ -88,25 +87,10 @@ static int route(struct tap_link *l, unsigned half, bool add) {
 	return ioctl(l->ctl, add ? SIOCADDRT : SIOCDELRT, (unsigned long)(uintptr_t)&rt) < 0 ? -errno : 0;
 }
 
-/* FW89 configures a single IPv4 resolver slot. */
-static int remember(void *arg, struct sockaddr *sa, socklen_t len) {
-	if (sa->sa_family == AF_INET && len >= sizeof(struct sockaddr_in))
-		memcpy(arg, sa, sizeof(struct sockaddr_in));
-	return 0;
-}
-
 static void link_close(struct tap_link *l) {
-	if (l->dns_set) {
-		struct sockaddr_in current = {0};
-		dns_foreach_nameserver(remember, &current);
-		if (current.sin_addr.s_addr == l->resolver.sin_addr.s_addr && current.sin_port == l->resolver.sin_port) {
-			if (l->previous.sin_family == AF_INET)
-				dns_add_nameserver((const struct sockaddr *)&l->previous, sizeof(l->previous));
-			else
-				dns_del_nameserver((const struct sockaddr *)&l->resolver, sizeof(l->resolver));
-		}
-		l->dns_set = false;
-	}
+	if (l->dns_set)
+		platform_dns_link_close();
+	l->dns_set = false;
 	while (l->routes)
 		route(l, --l->routes, false);
 	if (l->up) {
@@ -172,13 +156,7 @@ static int link_open(struct tap_link *l, const uint8_t mac[6], const struct pan_
 		if (rc < 0)
 			goto fail;
 	}
-	rc = dns_foreach_nameserver(remember, &l->previous);
-	if (rc < 0)
-		goto fail;
-	l->resolver.sin_family = AF_INET;
-	l->resolver.sin_addr.s_addr = htonl(lease->dns);
-	l->resolver.sin_port = htons(53);
-	rc = dns_add_nameserver((const struct sockaddr *)&l->resolver, sizeof(l->resolver));
+	rc = platform_dns_link_open(htonl(lease->dns));
 	if (rc < 0)
 		goto fail;
 	l->dns_set = true;

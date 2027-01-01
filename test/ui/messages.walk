@@ -220,6 +220,13 @@ status registration=registered operator=Beeline provider=
 sms waiting:0,0,0,0
 expect home
 shot voicemail-gone
+# After a restart the SIM still has it: the icon alone, without a notice.
+sms sim-waiting:1,0,0,0
+expect home
+shot voicemail
+sms sim-waiting:0,0,0,0
+expect home
+shot voicemail-gone
 
 # A message that fails after Messages was left is told once, one that failed before the start never.
 sms interrupted

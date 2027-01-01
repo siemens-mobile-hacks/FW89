@@ -142,7 +142,7 @@ uint32_t fw89_media_view_get_ids(enum fw89_media_view view, uint32_t parent, uin
 int fw89_media_get_song(uint32_t id, struct fw89_media_song *out);
 /* view: FW89_MEDIA_VIEW_ARTISTS, _ALBUMS, _GENRES, _FOLDERS or _PLAYLISTS. */
 int fw89_media_get_group(enum fw89_media_view view, uint32_t id, struct fw89_media_group *out);
-/* The song's absolute path; its length, or a negative errno. */
+/* The song's absolute path in buf: 0, or a negative errno (-ENOSPC when len is too small). */
 int fw89_media_get_song_path(uint32_t id, char *buf, size_t len);
 /* The song at an absolute path, or FW89_MEDIA_NONE when it isn't in the library. */
 uint32_t fw89_media_find_song_by_path(const char *path);

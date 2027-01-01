@@ -233,8 +233,17 @@ static void fill(uint8_t *slot, const uint8_t *sca, size_t sca_len, const uint8_
 	memcpy(slot + 4 + sca_len, tpdu, len < room ? len : room);
 }
 
-/* SMS-DELIVER on the wire has no slot padding. Refuse only what is cut off: the service centre
- * takes that as final. Octets after the text are kept as far as the slot goes. */
+/* TP-UDL of a text that says more than the n octets that are there: what they hold. In a header that
+ * is cut off itself nothing is text. */
+static uint8_t cut_length(const uint8_t *ud, size_t n, uint8_t dcs, bool udhi) {
+	if (!n || (udhi && ud[0] >= n))
+		return 0;
+	return (uint8_t)(siegsm_sms_coding(dcs) == SIEGSM_SMS_GSM7 ? n * 8 / 7 : n);
+}
+
+/* Refuse only what ends inside a mandatory element: the service centre takes that as final. Octets
+ * after the text are kept as far as the slot goes. A text that is cut off is stored with the length
+ * it has, as the slot's padding would be read as the rest of it. */
 int sms_dat_deliver(uint8_t *slot, const uint8_t *sca, size_t sca_len, const uint8_t *tpdu,
         size_t len, struct telephony_sms *msg, struct sms_parts *parts) {
 	if (!sca || !sca_len || sca_len > 12 || !tpdu || len < 3)
@@ -253,10 +262,12 @@ int sms_dat_deliver(uint8_t *slot, const uint8_t *sca, size_t sca_len, const uin
 	if ((tpdu[0] & 3) != 0)
 		return -ENOTSUP;
 	uint8_t udl = tpdu[pid + 9];
-	size_t bytes = siegsm_sms_coding(tpdu[pid + 1]) == SIEGSM_SMS_GSM7 ? (udl * 7 + 7) / 8 : udl;
-	if (bytes > len - pid - 10)
-		return -EINVAL;
+	size_t there = len - pid - 10;
+	size_t bytes = siegsm_sms_coding(tpdu[pid + 1]) == SIEGSM_SMS_GSM7 ? (udl * 7u + 7) / 8 : udl;
 	fill(slot, sca, sca_len, tpdu, len);
+	if (bytes > there)
+		slot[4 + sca_len + pid + 9] =
+		        cut_length(tpdu + pid + 10, there, tpdu[pid + 1], tpdu[0] & 0x40);
 	int rc = sms_dat_decode(slot, msg, parts);
 	return !rc && tpdu[pid] == PID_TYPE_0 ? SMS_DAT_DROP : rc;
 }

@@ -473,6 +473,14 @@ static unsigned sdp_cid(const struct link *l) {
 	return l->request->mode == BT_JOIN ? CID + 1 : CID;
 }
 
+static void remote_refused(struct link *l) {
+	l->opening = 0;
+	if (++l->remote_tries < REMOTE_TRIES)
+		l->remote_at = (tick() + 100 + micros() % 900) | 1;
+	else
+		puts("bluetooth: the sender has no remote control");
+}
+
 static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, size_t n) {
 	uint8_t rsp[10] = {0};
 	if (n < 4)
@@ -565,6 +573,8 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			remote_closed();
 			l->remote_tail = l->remote_head;
 			*c = (struct channel){0};
+			if (l->opening == REMOTE_SLOT)
+				remote_refused(l);
 			return signal_send(l, 7, id, p, n);
 		}
 		if (i == FILE_SLOT) {
@@ -647,14 +657,6 @@ static int open_remote(struct link *l) {
 	return l->channels[REMOTE_SLOT].remote ? 0 : open_service(l, REMOTE_SLOT);
 }
 
-static void remote_refused(struct link *l) {
-	l->opening = 0;
-	if (++l->remote_tries < REMOTE_TRIES)
-		l->remote_at = (tick() + 100 + micros() % 900) | 1;
-	else
-		puts("bluetooth: the sender has no remote control");
-}
-
 static int accept_service(struct link *l, unsigned id, const uint8_t *p, size_t n) {
 	unsigned i = l->opening;
 	if (!i || n != 8 || id != 20 + i)
@@ -705,7 +707,14 @@ static int signal_one(struct link *l, uint8_t code, uint8_t id, const uint8_t *p
 	}
 	switch (code) {
 	case 1:
-		return -EPROTONOSUPPORT;
+		if (id != 10 + REMOTE_SLOT)
+			return -EPROTONOSUPPORT;
+		/* The remote control's channel is gone: the peer closed it before it read its configuration. */
+		if (l->opening == REMOTE_SLOT && l->channels[REMOTE_SLOT].remote) {
+			l->channels[REMOTE_SLOT] = (struct channel){0};
+			remote_refused(l);
+		}
+		return 0;
 	case 3:
 		if (n != 8 || id != 1 || l->phase != CHANNEL)
 			return protocol_error(__LINE__);

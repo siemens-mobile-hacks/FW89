@@ -203,34 +203,68 @@ static void adopt_all(const char *id, const char *folder, struct work *w) {
 	}
 }
 
-/* Whether DIR has an entry, or with ID one of its old files. */
-static bool holds_files(const char *dir, const char *id) {
-	size_t n = id ? strlen(id) : 0;
+/* Whether PATH is a file or a folder with something in it. */
+static bool in_use(const char *path) {
+	struct stat st;
 	bool found = false;
-	DIR *d = opendir(dir);
+	if (stat(path, &st))
+		return false;
+	if (!S_ISDIR(st.st_mode))
+		return true;
+	DIR *d = opendir(path);
 	const struct dirent *e;
 	while (d && !found && (e = readdir(d)))
-		found = id ? !strncmp(e->d_name, id, n) && e->d_name[n] == '.' && e->d_name[n + 1]
-		           : strcmp(e->d_name, ".") && strcmp(e->d_name, "..");
+		found = strcmp(e->d_name, ".") && strcmp(e->d_name, "..");
 	if (d)
 		closedir(d);
 	return found;
 }
 
-/* The card for an app that has files there or none at all, else the phone's memory. */
-static const char *home_of(const char *id, struct work *w, bool make) {
+/* The card for a large file, unless the first part of NAME is in the phone's memory alone. */
+static const char *home_of(const char *id, const char *name, struct work *w) {
 	const char *phone = sdk_port_apps_dir(), *card = sdk_port_card_apps_dir();
-	if (!card || snprintf(w->now, sizeof(w->now), "%s/%s", card, id) >= (int)sizeof(w->now))
+	int n = (int)strcspn(name, "/");
+	if (!card || snprintf(w->now, sizeof(w->now), "%s/%s/%.*s", card, id, n, name) >= (int)sizeof(w->now) ||
+	        snprintf(w->old, sizeof(w->old), "%s/%s/%.*s", phone, id, n, name) >= (int)sizeof(w->old))
 		return phone;
-	if (holds_files(w->now, NULL))
+	if (n && in_use(w->now))
 		return card;
-	snprintf(w->old, sizeof(w->old), "%s/%s", phone, id);
-	if (holds_files(w->old, NULL) || holds_files(phone, id))
-		return phone;
-	return sdk_port_card_is_mounted() && (!make || !make_folder(w->now)) ? card : phone;
+	if (n) {
+		if (in_use(w->old))
+			return phone;
+		w->old[strlen(phone) + 1 + strlen(id)] = '.';
+		if (in_use(w->old))
+			return phone;
+	}
+	w->now[strlen(card) + 1 + strlen(id)] = 0;
+	return sdk_port_card_is_mounted() && !make_folder(w->now) ? card : phone;
 }
 
-enum place { PHONE, PHONE_TO_READ, HOME, HOME_TO_READ };
+#define SMALL_MAX 65536
+
+/* SDK 1.1 kept small files on a memory card too: the one for PATH in the phone moves there, unless
+   the phone has its own. */
+static void take_over(const char *path, const char *id, const char *name, struct work *w) {
+	const char *card = sdk_port_card_apps_dir();
+	struct stat st;
+	if (!card || snprintf(w->now, sizeof(w->now), "%s.~fw", path) >= (int)sizeof(w->now) ||
+	        !stat(path, &st) || errno != ENOENT || !stat(w->now, &st) ||
+	        snprintf(w->now, sizeof(w->now), "%s/%s/%s", card, id, name) >= (int)sizeof(w->now))
+		return;
+	int fd = fw89_file_open_read(w->now);
+	if (fd < 0)
+		return;
+	void *data = NULL;
+	bool whole = !fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size <= SMALL_MAX &&
+	             (data = malloc(st.st_size + 1)) && read(fd, data, st.st_size + 1) == st.st_size;
+	close(fd);
+	if (whole && !fw89_file_replace(path, data, st.st_size))
+		unlink(w->now);
+	free(data);
+}
+
+/* PHONE: FW89's own data and packages built with SDK 1.0. */
+enum place { PHONE, SMALL, SMALL_TO_READ, LARGE };
 
 static int path_with(struct work *w, const char *id, const char *name, char *buf, size_t len,
         enum place place) {
@@ -238,9 +272,8 @@ static int path_with(struct work *w, const char *id, const char *name, char *buf
 	                                                                          : check_name(name, w);
 	if (err)
 		return err;
-	const char *root = place == HOME || place == HOME_TO_READ ? home_of(id, w, place == HOME)
-	                                                          : sdk_port_apps_dir();
-	bool make = place == PHONE || place == HOME, on_phone = root == sdk_port_apps_dir();
+	const char *root = place == LARGE ? home_of(id, name, w) : sdk_port_apps_dir();
+	bool make = place != SMALL_TO_READ, on_phone = root == sdk_port_apps_dir();
 	size_t slash = strlen(root) + 1 + strlen(id);
 	int n = snprintf(buf, len, "%s/%s%s%s", root, id, *name ? "/" : "", name);
 	if (n < 0 || (size_t)n >= len || n >= SAFEFILE_PATH_MAX) {
@@ -261,6 +294,8 @@ static int path_with(struct work *w, const char *id, const char *name, char *buf
 	}
 	if (*name && on_phone)
 		adopt(buf, slash, w);
+	if (!folder && (place == SMALL || place == SMALL_TO_READ))
+		take_over(buf, id, name, w);
 	if (!make)
 		return 0;
 	char *end = folder ? NULL : strrchr(buf, '/');
@@ -291,15 +326,15 @@ static int app_path(const char *id, const char *name, char *buf, size_t len,
 }
 
 int fw89_app_path_of(const char *app_id, const char *name, char *buf, size_t len) {
-	return app_path(app_id, name, buf, len, HOME);
+	return app_path(app_id, name, buf, len, SMALL);
+}
+
+int fw89_app_large_path_of(const char *app_id, const char *name, char *buf, size_t len) {
+	return app_path(app_id, name, buf, len, LARGE);
 }
 
 int fw89_app_path_to_read_of(const char *app_id, const char *name, char *buf, size_t len) {
-	return app_path(app_id, name, buf, len, HOME_TO_READ);
-}
-
-int sdk_app_path_to_read(const char *app_id, const char *name, char *buf, size_t len) {
-	return app_path(app_id, name, buf, len, PHONE_TO_READ);
+	return app_path(app_id, name, buf, len, SMALL_TO_READ);
 }
 
 int fw89_app_get_file_path(const char *app_id, const char *name, char *buf, size_t len) {

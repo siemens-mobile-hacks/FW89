@@ -132,9 +132,11 @@ void hal_irq_restore(hal_irqstate_t s) { (void)s; }
 void hal_mutex_init(hal_mutex_t *m) { (void)m; }
 void hal_mutex_lock(hal_mutex_t *m) { (void)m; }
 void hal_mutex_unlock(hal_mutex_t *m) { (void)m; }
+static unsigned logged;
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	va_list ap;
 	(void)level;
+	logged++;
 	va_start(ap, fmt);
 	vprintf(fmt, ap);
 	va_end(ap);
@@ -255,6 +257,21 @@ int main(void) {
 	assert(!hal_sgold_light_levels(0x40, HAL_SGOLD_LIGHT_PWM_MAX + 1) && hal_sgold_light_levels(0, 0));
 	assert(!reg[0x12] && !reg[0x13]);
 #endif
+
+	/* The motor off in a crash or hang report: no line, since the log may be held. Afterwards the PMIC's
+	 * failures are said again. */
+	assert(hal_vibra_write(50));
+	logged = 0;
+	refuse[0x47] = 1;
+	hal_vibra_panic_off();
+	assert(!refuse[0x47] && !logged);
+	assert(hal_sgold_light(false) && !reg[0x47]); /* the last write takes effect with the next transfer */
+	logged = 0;
+	refuse[0x47] = -1;
+	hal_vibra_panic_off();
+	assert(!logged && !hal_vibra_write(50) && logged == 1);
+	refuse[0x47] = 0;
+	assert(hal_vibra_write(0));
 
 	/* The stocks' crash click, whoever holds the bus, and after refusals. */
 	refuse[0x46] = 2;
