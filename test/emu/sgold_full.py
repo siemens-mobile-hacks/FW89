@@ -32,7 +32,7 @@ SCREENS = {
     'home': '1751ce1e3121be999d756279454e642f7408d7ac1aa9a7c30c0851dd4cb109a5',
     'menu': '927940d470476048b827ac3b0d5e6ba35f960f1b2696caf4aff6d4b2d1f24cc8',
     'music': '402ef06d347977ee7210230416a3a97535f9613d33fa632fd33ccd0bbeebcea6',
-    'files': '112149f8434239075339457d5e62472dffbd834a453021902501bea80a2a8124',
+    'files': '6189ff135e24cb41b4b0b748cf199e76d8037857e1c8aff8ea70bcf4afea5c58',
     'apps': '8fc5d03db0a7280673eeb46258e0e5f9787e3552f03a29c7b280889db6c6233d',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
     'settings': 'e6392406900d270c65f617d55f37adb5b6a23f542cf770bfc5ab6f8383de0b7b',
@@ -61,10 +61,10 @@ RAM_SCREENS = {
 KEYS = {'terminal': 'kp_multiply up up up kp_enter', 'apps': '7', 'music': '8', 'files': '0',
         'settings': 'kp_divide'}
 # Skip the clock, date, the blinking terminal cursor and Phone's free space, which changes with
-# the logs written.
+# the logs written, and how much of Apps the packages take.
 RECORD = False
 REGIONS = {'home': (0, 94, 132, 176), 'terminal': (0, 0, 132, 15), 'settings': (0, 16, 132, 110),
-           'files': (0, 64, 132, 176), 'end-menu': (0, 100, 132, 176)}
+           'files': (0, 64, 132, 142), 'end-menu': (0, 100, 132, 176)}
 
 
 def but_exit(flash):

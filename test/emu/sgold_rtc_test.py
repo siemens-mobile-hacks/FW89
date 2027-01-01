@@ -30,7 +30,7 @@ from tools.sgold.full import package  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import emu  # noqa: E402
 
-RTC = r'rtc: 32 kHz clock (started|running), time (\S+) (\d+)'
+RTC = r'rtc: 32 kHz clock (started|running), time (\S+) (\d+)(?=\s)'
 UI_UP = 'fw89_main: ui 0|PANIC|Assertion failed'
 JAN_2030 = 1893456000
 DAY = 86400
