@@ -181,7 +181,134 @@ static int read_deflated(const struct zip *z, const struct zip_member *m, uint8_
 	return st == TINFL_STATUS_DONE && done == m->usize && crc == m->crc ? 0 : -EBADMSG;
 }
 
+/* Direct downloads have no central directory until the end. Speculatively
+ * inflate local entries into a bounded cache and check CRC as bytes arrive.
+ * Only reuse a result if the final directory describes the very same bytes. */
+struct checked_entry {
+	uint32_t at, csize, usize, crc, method;
+	uint8_t *data;
+	struct checked_entry *next;
+};
+
+struct zip_preview {
+	struct checked_entry *entries;
+	tinfl_decompressor inflater;
+	uint32_t offset, used, produced, crc, budget;
+	bool active, stopped;
+};
+
+struct zip_preview *zip_preview_begin(uint32_t budget) {
+	struct zip_preview *p = calloc(1, sizeof(*p));
+	if (p)
+		p->budget = budget;
+	return p;
+}
+
+void zip_preview_free(struct zip_preview *p) {
+	if (!p)
+		return;
+	while (p->entries) {
+		struct checked_entry *e = p->entries;
+		p->entries = e->next;
+		free(e->data);
+		free(e);
+	}
+	free(p);
+}
+
+static bool preview_header(struct zip_preview *p, const uint8_t *h, uint32_t size) {
+	uint32_t head = 30 + rd16(h + 26) + rd16(h + 28);
+	uint32_t method = rd16(h + 8), packed = rd32(h + 18), raw = rd32(h + 22);
+	if (rd32(h) != 0x04034b50 || (rd16(h + 6) & 9) || (method && method != 8) ||
+	        (!method && packed != raw) || head > size || packed > size - head ||
+	        raw > PKG_MAX || p->budget < sizeof(struct checked_entry) ||
+	        (method && raw > p->budget - sizeof(struct checked_entry)))
+		return false;
+	struct checked_entry *e = calloc(1, sizeof(*e));
+	if (!e)
+		return false;
+	if (method) {
+		e->data = malloc(raw ? raw : 1);
+		if (!e->data) {
+			free(e);
+			return false;
+		}
+		p->budget -= raw;
+		tinfl_init(&p->inflater);
+	}
+	p->budget -= sizeof(*e);
+	e->at = p->offset + head;
+	e->method = method;
+	e->csize = packed;
+	e->usize = raw;
+	e->crc = rd32(h + 14);
+	e->next = p->entries;
+	p->entries = e;
+	p->used = p->produced = p->crc = 0;
+	p->active = true;
+	return true;
+}
+
+int zip_preview_write(struct zip_preview *p, const uint8_t *data, uint32_t size, uint32_t have) {
+	while (p && !p->stopped) {
+		if (!p->active) {
+			if (have - p->offset < 30)
+				break;
+			if (!preview_header(p, data + p->offset, size - p->offset)) {
+				p->stopped = true; /* directory, data descriptor or no more workspace */
+				break;
+			}
+		}
+		struct checked_entry *e = p->entries;
+		uint32_t pos = e->at + p->used;
+		if (have < pos || (have == pos && p->used < e->csize))
+			break;
+		uint32_t end = e->at + e->csize;
+		size_t n = (have < end ? have : end) - pos;
+		const uint8_t *src = data + pos;
+		if (e->method) {
+			size_t got = e->usize - p->produced;
+			uint8_t *out = e->data + p->produced;
+			tinfl_status st = tinfl_decompress(&p->inflater, src, &n, e->data, out, &got,
+			        TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF |
+			                (have < end ? TINFL_FLAG_HAS_MORE_INPUT : 0));
+			if (st != (have < end ? TINFL_STATUS_NEEDS_MORE_INPUT : TINFL_STATUS_DONE) ||
+			        n + pos != (have < end ? have : end))
+				return -EBADMSG;
+			p->crc = (uint32_t)mz_crc32(p->crc, out, got);
+			p->produced += got;
+		} else {
+			p->crc = (uint32_t)mz_crc32(p->crc, src, n);
+			p->produced += n;
+		}
+		p->used += n;
+		if (have < end)
+			break;
+		if (p->produced != e->usize || p->crc != e->crc)
+			return -EBADMSG;
+		p->offset = end;
+		p->active = false;
+	}
+	return 0;
+}
+
+static const uint8_t *checked(const struct zip *z, const struct zip_member *m) {
+	const struct zip_preview *p = z->preview;
+	if (!p || !z->mem)
+		return NULL;
+	for (struct checked_entry *e = p->entries; e; e = e->next)
+		if (e->at == m->at && e->at + e->csize <= p->offset && e->method == m->method &&
+		        e->usize == m->usize && e->csize == m->csize && e->crc == m->crc)
+			return e->method ? e->data : z->mem + m->at;
+	return NULL;
+}
+
 int zip_read(const struct zip *z, const struct zip_member *m, struct zip_data *out) {
+	const uint8_t *ready = checked(z, m);
+	if (ready) {
+		*out = (struct zip_data){.data = ready};
+		return 0;
+	}
 	bool in_place = z->mem && m->method == 0;
 	*out = (struct zip_data){.data = in_place ? z->mem + m->at : NULL};
 	if (!in_place) {
@@ -205,6 +332,8 @@ int zip_check_all(const struct zip *z, char bad[PKG_MEMBER_MAX + 1]) {
 		struct zip_member m;
 		struct zip_data d;
 		ret = zip_next(z, &at, &m);
+		if (!ret && checked(z, &m))
+			continue;
 		if (!ret && !m.method) {
 			ret = read_stored(z, &m, buf, false);
 		} else if (!ret) {
@@ -282,7 +411,7 @@ static int check_room(const struct zip *z, size_t available, size_t largest, boo
 				return ret;
 			continue;
 		}
-		if (m.method)
+		if (m.method && !checked(z, &m))
 			inflated += m.usize;
 		if (!strncmp(m.name, "share/", 6))
 			shares += m.usize;

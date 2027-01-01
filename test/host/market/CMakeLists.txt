@@ -76,11 +76,11 @@ target_link_options(test_catalog PRIVATE ${MARKET_SANITIZE})
 target_link_libraries(test_catalog PRIVATE fw89_text)
 add_test(NAME apps.test_catalog COMMAND test_catalog)
 
-add_executable(test_download test_download.c)
+add_executable(test_download test_download.c "${FW89_ROOT}/sdk/src/pkgzip.c")
 target_include_directories(test_download PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/platform/include")
 target_compile_options(test_download PRIVATE -Wall -Wextra -Werror ${MARKET_SANITIZE})
 target_link_options(test_download PRIVATE ${MARKET_SANITIZE})
-target_link_libraries(test_download PRIVATE fw89_mbedtls)
+target_link_libraries(test_download PRIVATE fw89_mbedtls fw89_miniz)
 add_test(NAME apps.test_download COMMAND test_download)
 
 add_executable(test_rate test_rate.c "${FW89_ROOT}/sdk/src/rate.c")
@@ -104,7 +104,7 @@ add_test(NAME apps.test_release COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE
     $<TARGET_FILE:test_release>)
 
 # The Store itself (market.c and download.c, included) without the UI.
-add_executable(test_market_app test_market_app.c "${FW89_ROOT}/apps/market/url.c"
+add_executable(test_market_app test_market_app.c "${FW89_ROOT}/sdk/src/pkgzip.c" "${FW89_ROOT}/apps/market/url.c"
 	"${FW89_ROOT}/sdk/src/rate.c"
 	"${FW89_ROOT}/apps/market/endpoint.c")
 set_target_properties(test_market_app PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -113,5 +113,5 @@ target_include_directories(test_market_app PRIVATE "${FW89_ROOT}/test/host/apps"
 target_compile_definitions(test_market_app PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 target_compile_options(test_market_app PRIVATE -g -O1 -Wall -Wextra -Werror ${MARKET_SANITIZE})
 target_link_options(test_market_app PRIVATE ${MARKET_SANITIZE})
-target_link_libraries(test_market_app PRIVATE fw89_mbedtls)
+target_link_libraries(test_market_app PRIVATE fw89_mbedtls fw89_miniz)
 add_test(NAME apps.test_market_app COMMAND test_market_app)

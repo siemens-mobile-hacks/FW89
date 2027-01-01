@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* One HTTP/1.1 request on a thread (fetch.h), over TCP or over the SDK's TLS client. */
+/* HTTP/1.1 transfers on a worker thread (fetch.h), over TCP or over the SDK's TLS client. */
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -40,7 +40,7 @@ struct fetch {
 	bool sink_gone;
 	int (*transform)(struct fetch_result *);
 	char agent[32]; /* "FW89/aea5a04 (EL71)": the store counts phones and builds by it */
-	char request[URL_PATH_MAX + 256];
+	char request[URL_PATH_MAX + 384];
 	struct url url;
 	fw89_tls *tls;     /* from the handshake to the end of the fetch */
 	uint32_t received; /* fw89_tls_received_bytes() when last looked at */
@@ -188,7 +188,7 @@ static int resolve(const struct url *u, struct sockaddr_in *sa) {
 
 /* Writes all of it. Through TLS the socket may take a rest between records: -EAGAIN from the
    client is a wait of up to the socket's timeout, not the end of the time (FETCH_TIMEOUT_MS
-   without progress, from the start). */
+   without progress). */
 static int send_all(struct fetch *f, int fd, const char *p, size_t len) {
 	uint32_t start = now_ms();
 
@@ -218,6 +218,7 @@ static int send_all(struct fetch *f, int fd, const char *p, size_t len) {
 			return -EIO;
 		p += n;
 		len -= (size_t)n;
+		start = now_ms();
 	}
 	return 0;
 }
@@ -369,7 +370,8 @@ static void copy(char *dst, size_t cap, const char *src) {
 }
 
 /* The status line and the headers in buf[0, header_len); the body follows them. */
-static void parse_headers(struct fetch_result *res, char *buf, size_t header_len) {
+static bool parse_headers(struct fetch_result *res, char *buf, size_t header_len, const char *range) {
+	bool matched = false;
 	char *line = buf, *end = buf + header_len;
 	bool first = true;
 
@@ -401,7 +403,11 @@ static void parse_headers(struct fetch_result *res, char *buf, size_t header_len
 				char *value = trim(colon + 1);
 				size_t name_n = (size_t)(colon - line);
 
-				if (iequals(line, name_n, "content-length")) {
+				if (range && iequals(line, name_n, "content-range")) {
+					if (matched || strcmp(value, range))
+						return false;
+					matched = true;
+				} else if (iequals(line, name_n, "content-length")) {
 					res->content_length = strtoul(value, NULL, 10);
 					res->has_length = *value >= '0' && *value <= '9';
 				} else if (iequals(line, name_n, "content-encoding")) {
@@ -425,6 +431,7 @@ static void parse_headers(struct fetch_result *res, char *buf, size_t header_len
 			break; /* the end of the input, or the empty line that ends the headers */
 		line = next;
 	}
+	return matched || !range;
 }
 
 /* A chunk's size line at *in, which moves past it. False: malformed, or not all here yet. */
@@ -526,6 +533,8 @@ static int stream_body(
 			pthread_mutex_unlock(&f->sink_lock);
 			if (err)
 				return err;
+			/* Local verification and flash writes are outside the network wait. */
+			*last = now_ms();
 			r->len += len - offset;
 			set_bytes(f, r->len);
 		}
@@ -568,8 +577,8 @@ static const char form_file[] = "\r\n--" LOG_BOUNDARY "\r\n"
         "Content-Type: application/zip\r\n\r\n";
 static const char form_end[] = "\r\n--" LOG_BOUNDARY "--\r\n";
 
-static void *run(void *arg) {
-	struct fetch *f = arg;
+static int attempt(struct fetch *f, unsigned offset, unsigned total) {
+	char expected[48];
 	struct fetch_result *res = &f->res;
 	struct sockaddr_in sa;
 	char *buf = NULL;
@@ -600,6 +609,23 @@ static void *run(void *arg) {
 			err = -ECANCELED;
 			goto out;
 		}
+	} else {
+		const struct url *u = &f->url;
+		char range[40] = "";
+		if (offset) {
+			snprintf(range, sizeof(range), "Range: bytes=%u-\r\n", offset);
+			snprintf(expected, sizeof(expected), "bytes %u-%u/%u", offset, total - 1, total);
+		}
+		snprintf(f->request, sizeof(f->request),
+		        "GET %s HTTP/1.1\r\n"
+		        "Host: %s%s%s\r\n"
+		        "User-Agent: %s\r\n"
+		        "Accept: text/html, text/plain;q=0.9, */*;q=0.5\r\n"
+		        "Accept-Encoding: %s\r\n"
+		        "%sConnection: close\r\n"
+		        "\r\n",
+		        u->path, u->host, u->port[0] ? ":" : "", u->port, f->agent,
+		        f->sink.write ? "identity" : "gzip", range);
 	}
 	set_state(f, FETCH_RESOLVING);
 	err = resolve(&f->url, &sa);
@@ -691,9 +717,20 @@ static void *run(void *arg) {
 			err = len >= FETCH_HEADERS_MAX ? -E2BIG : -EIO;
 			goto out;
 		}
-		parse_headers(res, buf, header_len);
-		if (res->status >= 200)
+		bool valid = parse_headers(res, buf, header_len, offset ? expected : NULL);
+		if (res->status >= 200) {
+			if (offset) {
+				if (res->status != 206 || !valid || !res->has_length ||
+				        res->content_length != total - offset) {
+					err = res->status == 200 ? -ECONNRESET : -EBADMSG;
+					goto out;
+				}
+				res->status = 200;
+				res->content_length = total;
+				res->len = offset;
+			}
 			break;
+		}
 		if (res->status < 100 || res->status == 101 || interim >= 8) {
 			err = -EIO;
 			goto out;
@@ -797,11 +834,40 @@ out:
 #undef SINCE
 	}
 #endif
+	return err;
+}
+
+static void *run(void *arg) {
+	struct fetch *f = arg;
+	struct fetch_result *res = &f->res;
+	unsigned offset = 0, total = 0;
+	int err;
+	for (unsigned retry = 0;; retry++) {
+		err = attempt(f, offset, total);
+		if (!f->sink.write || !res->len || res->len >= res->content_length ||
+		        (err != -ECONNRESET && err != -ETIMEDOUT && err != -EPIPE && err != -ECONNABORTED) ||
+		        retry >= 2 || cancelled(f))
+			break;
+		/* Keep the sink, digest and progress. Require an exact byte range on the new socket. */
+		offset = (unsigned)res->len;
+		total = res->content_length;
+#ifdef FW89_DIAGNOSTICS
+		printf("fetch: resuming %u/%u after %d\n", offset, total, err);
+		f->t_answer = f->t_request = f->t_tls = f->t_connect = f->t_dns = 0;
+#endif
+		f->received = 0;
+		memset(res, 0, sizeof(*res));
+	}
 	if (!err && f->transform)
 		err = res->status == 200 && res->body && !res->incomplete && !res->truncated
 		              ? f->transform(res)
 		              : -EIO;
 	res->err = err;
+#ifdef FW89_DIAGNOSTICS
+	if (err && f->sink.write)
+		printf("fetch: stopped at %u/%u (err %d)\n", (unsigned)res->len,
+		        (unsigned)res->content_length, err);
+#endif
 	if (err)
 		res->len = 0;
 	set_bytes(f, res->len);
@@ -842,17 +908,6 @@ static fetch *launch(const struct url *u, int prio, int *err, const struct fetch
 	        fw89_device_model());
 	if (sink)
 		f->sink = *sink;
-	if (!f->upload)
-		snprintf(f->request, sizeof(f->request),
-		        "GET %s HTTP/1.1\r\n"
-		        "Host: %s%s%s\r\n"
-		        "User-Agent: %s\r\n"
-		        "Accept: text/html, text/plain;q=0.9, */*;q=0.5\r\n"
-		        "Accept-Encoding: %s\r\n"
-		        "Connection: close\r\n"
-		        "\r\n",
-		        u->path, u->host, u->port[0] ? ":" : "", u->port, f->agent,
-		        sink ? "identity" : "gzip");
 	pthread_mutex_init(&f->lock, NULL);
 	pthread_mutex_init(&f->sink_lock, NULL);
 	pthread_attr_init(&attr);

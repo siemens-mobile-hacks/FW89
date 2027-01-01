@@ -6,7 +6,11 @@ the clock before connecting so TLS can check certificate dates.
 
 **Browse apps** shows up to 25 compatible packages on each page. Use Left and Right
 to switch between **Apps** and **Installed**. The phone matches packages locally.
-An up arrow on the right marks an available update. Open the app and press
+The Installed tab loads the remaining catalog pages once and puts all available
+updates first, marked with an up arrow. In the unfiltered Installed tab,
+**Options → Update all** installs those updates directly, one at a time. It
+checks installed versions after each success and stops on cancellation or
+failure. Completed updates stay installed. Open the app and press
 **Options** to choose **Update directly** or **Download, then update**. After the
 update, the arrow disappears and the details show the new version.
 For installed apps, **Options → Run** starts the local version. **Uninstall** asks
@@ -26,14 +30,15 @@ App details show the version, download size, description and screenshots.
 Scroll down for the previews. Use Left and Right to change the selected screenshot,
 Centre to open it full screen in Pictures, and Back to return to the same selection.
 
-**System updates** offers [Update system, Firmware only and Update apps](system-updates.md).
+**System updates** shows [Release and Testing options](system-updates.md).
 The Store checks space before requesting any payloads. It streams changed default
 packages straight to flash and can reopen after reboot to finish an approved update.
-Empty channels are hidden. The manual lists have the latest stable and testing releases, each channel's
+Empty channels are hidden. The manual lists have the latest release and testing builds, each channel's
 history and a list of one-off builds. A different Git revision can be older.
 Check the release and version before installing. A release can offer a
 matching bundle of apps as a separate package under Options. The details
-show its size separately. One-off builds show the uploaded filename so
+show its size separately. After a matching bundle or coordinated app update
+succeeds, press **OK** to close the Store. One-off builds show the uploaded filename so
 you can distinguish builds in the same folder. Installing the
 firmware alone leaves the installed apps in place for the new core to relink.
 
@@ -89,6 +94,12 @@ largest free block and allocates the full download. It leaves 512 KiB for
 the system, TLS and UI. Firmware also reserves space next to the archive
 for the updater's request and screens, with the same [limits as ADB](updates.md#ram-uploads-over-adb).
 For packages, the store initially budgets another archive's worth of RAM.
+During a direct app download it inflates members and checks their CRCs as
+the bytes arrive. The installer reuses those results only after the whole
+archive matches its SHA-256 and the central directory agrees with the local
+entry. Entries that do not fit the cache are checked during installation.
+For a matching bundle the outer entries are packages. The installer still
+opens each inner package separately.
 Before writing flash, it checks the ZIP directory against the remaining heap
 for the expanded members and the largest estimated linked module or set
 of shared files. A bundle needs workspace for one package at a time.
@@ -128,7 +139,8 @@ below are relative to the configured store's base URL, with any prefix preserved
   server answers with the newest version of each app that runs on it, and leaves out
   apps with none ([limits](../sdk/guide.md#sdk-versions-in-the-app-store)).
 - GET `/v1/PLATFORM/channels.json` lists available channels for each model and indicates
-  which channels have automatic update plans. Older servers can omit this feed.
+  which channels have automatic update plans. A 404 from an older server leaves manual feeds available.
+  A failed or invalid index cannot advertise automatic updates.
 - GET `/v1/PLATFORM/{stable,testing}/{latest,history}.json` and
   `/v1/PLATFORM/one-offs.json` return updates. PLATFORM is sgold2-240x320
   for E71 and EL71, sgold2-132x176 for S75, S68 and C81, and sgold for SGOLD.
@@ -159,7 +171,7 @@ allowed include there):
 
 - The host is a number or a name (`getaddrinfo`, IPv4; `fw89 net`'s DNS client resolves it);
   nothing found is `-ENOENT`.
-- `connect()` non-blocking with `poll()` in 250 ms steps, Cancel heard between them, and a 20-minute
+- `connect()` non-blocking with `poll()` in 250 ms steps, Cancel heard between them, and a 5-minute
   limit (NuttX's blocking connect waits for the stack's own 120 s timeout), the result read with
   `SO_ERROR`.
 - For `https`, the session is made before the connect (`fw89_tls_new`: the first one parses the
@@ -181,15 +193,20 @@ allowed include there):
   connection, whichever comes first (a server may keep it open); at most 64 KiB (`FETCH_MAX`, `truncated` says so). A connection that ends before
   the length or the last chunk sets `incomplete`, or for a sink is `-ECONNRESET` (*Connection lost*). Something that isn't HTTP is
   shown as it came (`status` 0).
-- Timeouts: `SO_RCVTIMEO` in 250 ms waits, so that Cancel is heard within one, and 20 minutes without
-  a byte from the server (`FETCH_TIMEOUT_MS`) is `-ETIMEDOUT` (*No answer in time*); a reset
-  after data is the end of that answer. Cancel is `-ECANCELED`. The handshake's time and the
+- Timeouts: `SO_RCVTIMEO` in 250 ms waits, so that Cancel is heard within one, and 5 minutes without
+  a byte from the server (`FETCH_TIMEOUT_MS`) is `-ETIMEDOUT`. Time spent in
+  the local download sink and time waiting at prompts do not count. Cancel is `-ECANCELED`. The handshake's time and the
   answer's are each counted from their own start (the answer's from the request sent), and over
   TLS every byte the client takes from the socket counts (`fw89_tls_received`), not only whole
   records: a record is up to 16 KiB, a minute of GPRS. The long wait accommodates slow links. In the emulator's
   cell a 1440-byte segment takes about 3.7 s of air, and the server's TCP, whose retransmission
   timer is shorter than that round trip, sends segments again that queue in the cell ahead of
   the new ones; 22 s without a new byte were measured in an 8 KiB download that then completed.
+
+For a partially received file, a timeout or broken connection triggers up to two
+HTTP range requests in the same transfer. A retry must return 206 with the exact
+remaining range and length. The download keeps its hash state and progress across
+connections. Cancel, failed verification and uploads never trigger this retry.
 
 `fetch_finish` joins the thread and returns the answer (`status`, `reason`, `location`,
 `content_type`, `content_length`, `chunked`, `truncated`, `err`, `tls_error`, `tls_text`,

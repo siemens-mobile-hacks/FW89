@@ -206,7 +206,7 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 /* On successful start, the job owns this temporary file and removes it even if S closes. */
 int fw89_store_install_temporary(fw89_screen *s, const char *path, bool upgrade,
         void (*done)(fw89_screen *, int, const char *));
-/* Install a downloaded .pkg89 into the apps area. On success the job owns ram->data. */
+/* Install a downloaded .pkg89 into the apps area. On success the job owns the buffer contents. */
 struct fw89_download_buffer;
 int fw89_store_install_ram(fw89_screen *s, const struct fw89_download_buffer *ram,
         const char *title, bool upgrade, void (*done)(fw89_screen *, int, const char *));

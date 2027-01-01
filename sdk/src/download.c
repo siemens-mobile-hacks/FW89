@@ -104,6 +104,10 @@ static int reserve_ram(
 		return -ENOMEM;
 	d->ram.size = size;
 	d->ram.capacity = capacity;
+	if (!firmware && size >= 30) {
+		size_t budget = avail - capacity - PKG_RAM_RESERVE;
+		d->ram.preview = zip_preview_begin(budget < PKG_MAX ? (uint32_t)budget : PKG_MAX);
+	}
 	return 0;
 }
 
@@ -136,7 +140,7 @@ int fw89_download_write(void *ctx, const char *data, size_t len) {
 	if (d->ram.data) {
 		memcpy(d->ram.data + d->written, data, len);
 		d->written += len;
-		return 0;
+		return zip_preview_write(d->ram.preview, d->ram.data, d->ram.size, d->written);
 	}
 	d->written += len;
 	while (len) {
@@ -149,13 +153,19 @@ int fw89_download_write(void *ctx, const char *data, size_t len) {
 	return 0;
 }
 
+void fw89_download_free(struct fw89_download_buffer *ram) {
+	zip_preview_free(ram->preview);
+	free(ram->data);
+	*ram = (struct fw89_download_buffer){0};
+}
+
 void fw89_download_abort(void *ctx) {
 	struct download *d = ctx;
 	if (d->fd >= 0)
 		close(d->fd);
 	if (d->part[0])
 		unlink(d->part);
-	free(d->ram.data);
+	fw89_download_free(&d->ram);
 	mbedtls_sha256_free(&d->hash);
 	free(d);
 	atomic_store(&active, false);
@@ -176,7 +186,7 @@ int fw89_download_finish(void *ctx, struct fw89_download_buffer *ram) {
 			ret = -EBADMSG;
 		if (!ret) {
 			*ram = d->ram;
-			d->ram.data = NULL;
+			d->ram = (struct fw89_download_buffer){0};
 		}
 	} else {
 		if (close(d->fd) && !ret)

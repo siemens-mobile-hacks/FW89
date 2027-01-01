@@ -2121,6 +2121,7 @@ static int install_pkg(const char *path, const struct fw89_download_buffer *ram,
 	int ret =
 	        ram ? (zip_open(&z, ram->data, ram->size) ? 0 : -ENOEXEC) : source_open(&src, NULL, &z);
 	if (!ret && ram) {
+		z.preview = ram->preview;
 		struct mallinfo mi = mallinfo();
 		size_t avail = mi.fordblks;
 		ret = zip_check_room(
@@ -3345,8 +3346,7 @@ static void *job_main(void *arg) {
 		fw89_release_free(g_release);
 		g_release = NULL;
 	}
-	free(g_job.ram.data);
-	g_job.ram = (struct fw89_download_buffer){0};
+	fw89_download_free(&g_job.ram);
 	if (g_job.kind != FW89_STORE_JOB_RUN)
 		known_save();
 	g_keep[0] = 0;
@@ -3431,7 +3431,10 @@ int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **
 	if (g_job.kind == FW89_STORE_JOB_UPDATE) {
 		unsigned all = atomic_load(&g_job_file), done = atomic_load(&g_pr.read);
 		*percent = all ? (unsigned)((uint64_t)done * 99 / all) : 0;
-		*step = fw89_tr(done < all ? "market.receiving" : "store.installing");
+		int st = atomic_load(&g_pr.step);
+		*step = fw89_tr(st >= ST_ROOM && st < ST_COUNT ? g_step_keys[st]
+		                : done < all                    ? "market.checking"
+		                                                : "market.applying");
 		return atomic_load(&g_job.ended) ? 0 : 1;
 	}
 	int st;
@@ -3921,7 +3924,13 @@ static void run_poll(void *ctx) {
 			char size[48], rate[64];
 			job_size(size, sizeof(size));
 			job_rate(&g_run.rate, rate, sizeof(rate));
-			fw89_progress_update(g_run.s, run_label(name), rate[0] ? rate : step, g_run.shown, size[0] ? size : NULL);
+			const char *label = run_label(name);
+#ifdef __NuttX__
+			if (g_job.kind == FW89_STORE_JOB_UPDATE && rate[0])
+				label = step;
+#endif
+			fw89_progress_update(g_run.s, label, rate[0] ? rate : step, g_run.shown,
+			        size[0] ? size : NULL);
 		}
 		return;
 	}

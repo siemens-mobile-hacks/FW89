@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * One HTTP/1.1 request on a thread (fetch.c): the app starts it, polls its progress and joins it
+ * One HTTP/1.1 transfer on a thread (fetch.c): the app starts it, polls its progress and joins it
  * when done. It resolves, connects, secures (https: the SDK's TLS client, fw89/tls.h), sends
  * the request and reads up to FETCH_MAX bytes into memory or streams to a sink. Status, headers
- * of interest and errors come back in the result.
+ * of interest and errors come back in the result. A broken download can resume twice
+ * with an exact Range request, without replaying bytes to the sink.
  */
 #pragma once
 
@@ -18,7 +19,7 @@
 #define FETCH_MAX         (64u * 1024u) /* body bytes kept; the rest of a longer page is dropped */
 #define FETCH_HEADERS_MAX 4096          /* bytes of status line and headers read */
 #ifndef FETCH_TIMEOUT_MS
-#define FETCH_TIMEOUT_MS (20 * 60 * 1000) /* without a byte for this long: failed */
+#define FETCH_TIMEOUT_MS (5 * 60 * 1000) /* without a byte for this long: failed */
 #endif
 #define FETCH_STACK_SIZE (32 * 1024) /* getaddrinfo, the socket calls and the TLS handshake */
 

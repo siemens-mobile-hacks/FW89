@@ -89,6 +89,7 @@ enum answer {
 	A_SHORT_CHUNKS, /* closed before the last chunk */
 	A_KEPT_EMPTY,  /* whole, with no body, but the connection stays open */
 	A_KEPT_CHUNKS, /* the same with chunks, which come in pieces */
+	A_RESUME, A_WRONG_RANGE, A_STALL,
 	A_COUNT
 };
 
@@ -211,6 +212,25 @@ static void answer(int fd) {
 			}
 			break;
 		}
+		case A_RESUME:
+		case A_WRONG_RANGE:
+		case A_STALL:
+			if (!strstr(req, "Range:")) {
+				say(fd, "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n");
+				memset(head, 'a', 97);
+				send_all(fd, head, 97);
+				if (a == A_STALL)
+					usleep(1800000);
+			} else if (strstr(req, "Range: bytes=97-\r\n")) {
+				say(fd, "HTTP/1.1 206 Partial Content\r\nContent-Length: 3\r\n");
+				say(fd, a == A_WRONG_RANGE ? "Content-Range: bytes 96-98/100\r\n\r\naaa"
+				                           : "Content-Range: bytes 97-99/100\r\n\r\na");
+			} else {
+				CHECK(strstr(req, "Range: bytes=98-\r\n"));
+				say(fd, "HTTP/1.1 206 Partial Content\r\nContent-Length: 2\r\n"
+				        "Content-Range: bytes 98-99/100\r\n\r\naa");
+			}
+			break;
 		case A_SHORT:
 			say(fd, "HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\nhello");
 			break;
@@ -344,6 +364,21 @@ static void test_stream(unsigned port) {
 	f = fetch_stream(&u, 0, &err, &sink);
 	CHECK(f && fetch_finish(f, &result) == -EBADMSG);
 	CHECK(bytes == 81920);
+
+	for (int a = A_RESUME; a <= A_STALL; a++) {
+		answer_for = a;
+		bytes = served = 0;
+		struct fetch_sink partial = {.ctx = &bytes, .write = stream_check, .size = 100};
+		f = fetch_stream(&u, 0, &err, &partial);
+		CHECK(f);
+		err = fetch_finish(f, &result);
+		if (a == A_WRONG_RANGE)
+			CHECK(err == -EBADMSG && served == 2 && bytes == 97);
+		else
+			CHECK(!err && served == 3 && bytes == 100 && result.len == 100 &&
+			        result.content_length == 100 && result.status == 200);
+	}
+	answer_for = A_BIG;
 
 	/* Dropped, the sink is the caller's again at once: no write after discard. */
 	bytes = 0;

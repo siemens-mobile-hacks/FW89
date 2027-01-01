@@ -16,7 +16,12 @@
 #define PKG_RAM_RESERVE (512u << 10) /* leave free for the system, TLS and UI */
 #define PKG_MEMBER_MAX 95 /* bytes of a name in a .pkg89, as fw89pkg.py has it */
 
+struct zip_preview *zip_preview_begin(uint32_t budget);
+void zip_preview_free(struct zip_preview *p);
+int zip_preview_write(struct zip_preview *p, const uint8_t *data, uint32_t size, uint32_t have);
+
 struct zip {
+	const struct zip_preview *preview;
 	const uint8_t *mem; /* the zip, or NULL: LEN bytes at BASE of the file FD */
 	int fd;
 	uint32_t base, len;

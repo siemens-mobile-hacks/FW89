@@ -93,8 +93,24 @@ class Fixture(http.server.BaseHTTPRequestHandler):
             self.server.queries.append(query)
             if query.casefold() not in 'alarm':
                 body = b'{"schema":1,"apps":[],"total":0}'
-        self.send_response(200)
-        self.send_header('Content-Length', str(len(body)))
+        length = len(body)
+        if self.server.interrupt and url.path.endswith('.pkg89'):
+            cut = length * 97 // 100
+            if 'Range' not in self.headers:
+                self.send_response(200)
+                body = body[:cut]
+            elif self.headers['Range'] == f'bytes={cut}-':
+                self.server.resumed = True
+                self.send_response(206)
+                self.send_header('Content-Range', f'bytes {cut}-{length - 1}/{length}')
+                body = body[cut:]
+                length = len(body)
+            else:
+                self.send_error(416)
+                return
+        else:
+            self.send_response(200)
+        self.send_header('Content-Length', str(length))
         self.end_headers()
         # Separate TLS records let the download meter advance before the last read.
         # A package comes slowly, so that the phone has a speed and a time left to show.
@@ -348,6 +364,8 @@ def main():
             http.server.ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
         work = Path(folder)
         server.files = catalog(work, image)
+        server.interrupt = a.board == 'el71'
+        server.resumed = False
         server.queries = []
         server.agents = set()
         flash(work, image, a.board, base, server.server_port)
@@ -357,6 +375,7 @@ def main():
                            '--serial', '--accessory', 'none'), 'emulator start failed')
             try:
                 walk(Phone(name, a.board), a.update_goldens, server.queries)
+                require(not server.interrupt or server.resumed, 'package did not resume at 97%')
                 agent, = server.agents
                 require(re.fullmatch(rf'FW89/[0-9a-f]{{7,}}\+? \({a.board.upper()}\)', agent),
                         f'user agent {agent!r}')

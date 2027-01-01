@@ -151,6 +151,32 @@ static void check(const char *path, int bad, const char *what) {
 	zip_close(&z);
 }
 
+static void streaming(void) {
+	struct zip_preview *p = zip_preview_begin(len);
+	for (uint32_t n = 1; n < len; n += 127)
+		EXPECT(!zip_preview_write(p, zip, len, n), "preview at %u", n);
+	EXPECT(!zip_preview_write(p, zip, len, len), "final chunk");
+	struct zip z = opened(NULL, NULL);
+	z.preview = p;
+	uint32_t at = 0;
+	for (unsigned i = 0; i < FILES; i++) {
+		struct zip_member m;
+		struct zip_data d;
+		EXPECT(!zip_next(&z, &at, &m), "directory");
+		EXPECT(!zip_read(&z, &m, &d) && !d.mem && !memcmp(d.data, plain, m.usize), "reuse %u", i);
+		free(d.mem);
+		m.crc ^= 1;
+		EXPECT(zip_read(&z, &m, &d) == -EBADMSG, "directory disagreement");
+	}
+	zip_preview_free(p);
+	zip_close(&z);
+	p = zip_preview_begin(len);
+	zip[files[1].at] ^= 1;
+	EXPECT(zip_preview_write(p, zip, len, files[2].at) == -EBADMSG, "bad CRC before EOF");
+	zip[files[1].at] ^= 1;
+	zip_preview_free(p);
+}
+
 int main(int argc, char **argv) {
 	const char *file = argc > 1 ? argv[1] : "pkgzip.zip";
 	uint32_t x = 1;
@@ -159,6 +185,7 @@ int main(int argc, char **argv) {
 		plain[i] = (uint8_t)("etaoin shrdlu"[x >> 16 & 7] + (i >> 14));
 	}
 	build(FILES);
+	streaming();
 	struct zip z = opened(NULL, NULL);
 	size_t need = 2 * BIG + FILES * sizeof(struct zip_data);
 	EXPECT(!zip_check_room(&z, need, BIG), "stored module stays in the archive");

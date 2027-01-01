@@ -6,6 +6,7 @@
 
 struct fw89_download_buffer {
 	uint8_t *data;
+	struct zip_preview *preview; /* checked app members owned with the archive */
 	unsigned size, capacity; /* firmware reserves space after the archive for the updater */
 };
 
@@ -23,6 +24,7 @@ void *fw89_download_begin(
 void *fw89_download_begin_ram(bool firmware, unsigned size, const char *sha);
 int fw89_download_write(void *ctx, const char *data, size_t len);
 void fw89_download_abort(void *ctx);
-/* On RAM success the caller owns ram->data (free it or pass it to the installer).
+void fw89_download_free(struct fw89_download_buffer *ram);
+/* On RAM success pass the buffer to the installer or call fw89_download_free.
  * Disk downloads accept NULL for ram. Failure and abort release all storage. */
 int fw89_download_finish(void *ctx, struct fw89_download_buffer *ram);

@@ -1,17 +1,20 @@
 # System updates
 
-The Store has three choices for the stable channel.
+The Store has three choices for the Release channel (the stable feed).
 
-* **Update system** checks the stable firmware and all managed applications. The
+* **Release · System** checks the stable firmware and all managed applications. The
   confirmation includes the transfer total, component count, removals and restart.
   If the apps cannot fit, the Store checks a firmware-only offer separately.
-* **Firmware only** checks the existing modules against the target export table and SDK,
+* **Release · Firmware only** checks the existing modules against the target export table and SDK,
   including any space needed to relink them. It leaves app updates for another time.
-* **Update apps** uses the installed firmware. If an update needs a newer SDK, the
+* **Release · Apps** uses the installed firmware. If an update needs a newer SDK, the
   Store offers a system update with explicit firmware consent. App-only installs stay
   in the current boot.
 
-Testing has a separate system feed. History, one-offs and local installs
+**Testing · System** checks the testing feed. The offer identifies its channel
+and counts a firmware change as one component. Pending updates show a Resume
+action for the approved channel. Finish or stop the pending update to choose a
+different automatic plan. History, one-offs and local installs
 remain manual. Their files do not grant permission to retire managed apps.
 
 ## Installation choices
@@ -161,6 +164,7 @@ reboot the phone checks for an approved update after 12 seconds. It waits for
 the Store job and an idle home or Store screen, checking again every five
 seconds while busy. It retries unfinished app updates at one-minute intervals.
 The planner compares receipts again and restarts an incomplete package.
-Success clears pending consent and cached update files. Preferences survive. **Stop automatic retry** clears consent if the
+Success clears pending consent and cached update files. After the apps finish,
+the Store waits for OK and closes. Preferences survive. **Stop automatic retry** clears consent if the
 user wants to select a fresh plan. Completed changes stay installed. The
 firmware flash operation has its own [power-loss limits](updates.md).

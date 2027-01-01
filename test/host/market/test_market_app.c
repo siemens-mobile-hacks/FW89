@@ -44,6 +44,11 @@ void fw89_progress_dialog_close(fw89_screen *s) {
 	progress_open = false;
 }
 
+static fw89_app *closed;
+void fw89_app_close(fw89_app *app) {
+	closed = app;
+}
+
 static struct fw89_dialog asked;
 static char asked_text[800];
 void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
@@ -137,6 +142,7 @@ static void ends(int err, const char *data) {
 /* --- What else the Store asks for ------------------------------------------------------------- */
 
 static bool job;
+static const char *versions[2];
 static int npackages = 1, asks;
 bool fw89_store_running(void) {
 	return job;
@@ -151,8 +157,11 @@ int fw89_store_packages(struct fw89_store_package **out) {
 		*out = calloc((size_t)npackages, sizeof(**out));
 		if (!*out)
 			abort();
-		for (int i = 0; i < npackages; i++)
+		for (int i = 0; i < npackages; i++) {
 			snprintf((*out)[i].name, sizeof((*out)[i].name), "local%d", i);
+			if (versions[i])
+				strcpy((*out)[i].version, versions[i]);
+		}
 	}
 	return npackages;
 }
@@ -172,12 +181,13 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 	return -EBUSY;
 }
 static unsigned installs;
+static void (*installed_cb)(fw89_screen *, int, const char *);
 int fw89_store_install_ram(fw89_screen *s, const struct fw89_download_buffer *ram,
         const char *title, bool upgrade, void (*done)(fw89_screen *, int, const char *)) {
 	(void)s;
 	(void)title;
 	(void)upgrade;
-	(void)done;
+	installed_cb = done;
 	CHECK(ram->size == 3 && !memcmp(ram->data, "abc", 3));
 	free(ram->data);
 	installs++;
@@ -626,11 +636,58 @@ static void test_job(void) {
 	close_store();
 }
 
+static void test_update_all(void) {
+	npackages = 2;
+	items[1].file.name = "local1";
+	versions[0] = "1.0";
+	versions[1] = "0.9";
+	open_store();
+	press(FW89_KEY_ROLE_RIGHT);
+	CHECK(m->upgrades == 1 && m->count == 2 && !strcmp(m->rows[0].remote->file.name, "local1"));
+	versions[0] = "0.8";
+	first_row(m->list);
+	CHECK(m->upgrades == 2);
+	press(FW89_KEY_ROLE_SOFT_LEFT);
+	sheet_chosen(m->list, 2);
+	CHECK(m->request && !strcmp(m->item->file.name, "local0"));
+	ends(0, "abc");
+	versions[0] = "1.0";
+	installed_cb(m->list, 0, "ok");
+	CHECK(m->request && !strcmp(m->item->file.name, "local1"));
+	ends(0, "abc");
+	versions[1] = "1.0";
+	installed_cb(m->list, 0, "ok");
+	CHECK(!m->upgrades && !m->request && the_app.top == m->list);
+	close_store();
+	npackages = 1;
+	items[1].file.name = "remote";
+	versions[0] = versions[1] = NULL;
+}
+
+static void test_completion(void) {
+	open_details();
+	m->bundle = true;
+	installed(m->details, 0, "ok");
+	CHECK(!closed && asked.answered && !strcmp(asked_text, "market.apps_updated"));
+	asked.answered(m->details, false);
+	CHECK(closed == &the_app);
+	closed = NULL;
+	updated(m->home, 0, "ok");
+	CHECK(!closed && asked.answered && !strcmp(asked_text, "market.apps_updated"));
+	asked.answered(m->home, false);
+	CHECK(closed == &the_app);
+	close_store();
+}
+
 static void test_size(void) {
 	open_store();
 	offered = (struct fw89_offer){.bytes = 3246080, .changes = 1};
 	evaluate(m->home);
 	CHECK(strstr(asked_text, "<3246080>") && !strstr(asked_text, "KiB"));
+	strcpy(m->feed, "testing");
+	offered = (struct fw89_offer){.bytes = 123, .core_bytes = 123};
+	evaluate(m->home);
+	CHECK(!strcmp(asked.title, "market.testing_system") && strstr(asked_text, "market.components 1"));
 	close_store();
 }
 
@@ -655,6 +712,8 @@ int main(void) {
 	test_why();
 	test_job();
 	test_size();
+	test_update_all();
+	test_completion();
 	if (rmdir("card/Downloads") || rmdir("card") || (rmdir("data/Downloads") && errno != ENOENT) ||
 	        rmdir("data") || chdir("..") || rmdir(root)) {
 		perror("left behind");
