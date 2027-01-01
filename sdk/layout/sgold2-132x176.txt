@@ -5559,6 +5559,7 @@
 .text far call receive libfw89_bus.a bus.c.obj 0x201340 8
 .text far call recording_claim 0x201640 8
 .text far call recording_release 0x201648 8
+.text far call recv_some libfw89_app_market.a fetch.c.obj 0x201ea0 8
 .text far call release libfw89_sdk_impl.a screenrec.c.obj 0x201690 8
 .text far call release_pressed libfw89_ui.a appmgr.c.obj 0x201558 8
 .text far call release_worker - src/adb/worker.c.obj 0x201088 8
@@ -5641,6 +5642,7 @@
 .text far call strcpy 0x200330 8
 .text far call strcspn 0x200cb0 8
 .text far call strdup 0x200cf0 8
+.text far call stream_body libfw89_app_market.a fetch.c.obj 0x201ea8 8
 .text far call strerror 0x201278 8
 .text far call strlen 0x2009b0 8
 .text far call strncasecmp 0x200b28 8
@@ -10969,16 +10971,18 @@
 .text libfw89_app_market.a endpoint.c.obj .text.market_endpoint_request 0x5a8024 108
 .text libfw89_app_market.a endpoint.c.obj .text.valid_host 0x5923e0 88
 .text libfw89_app_market.a endpoint.c.obj .text.valid_path 0x592468 84
-.text libfw89_app_market.a fetch.c.obj .rodata.attempt.str1 0x3b598 480
+.text libfw89_app_market.a fetch.c.obj .rodata.attempt.str1 0x3b90c 544
 .text libfw89_app_market.a fetch.c.obj .rodata.copy.str1 0x20ef64 8
 .text libfw89_app_market.a fetch.c.obj .rodata.form_end 0x1216a0 44
 .text libfw89_app_market.a fetch.c.obj .rodata.form_file 0x121788 140
 .text libfw89_app_market.a fetch.c.obj .rodata.form_start 0x1216cc 92
 .text libfw89_app_market.a fetch.c.obj .rodata.launch.str1 0x5a823c 192
 .text libfw89_app_market.a fetch.c.obj .rodata.online.str1 0x11ce74 8
-.text libfw89_app_market.a fetch.c.obj .rodata.parse_headers.str1 0x1f7b18 144
+.text libfw89_app_market.a fetch.c.obj .rodata.parse_headers.str1 0x1f7b18 168
+.text libfw89_app_market.a fetch.c.obj .rodata.recv_some.str1 0x3bb2c 64
 .text libfw89_app_market.a fetch.c.obj .rodata.run.str1 0x125cb4 296
-.text libfw89_app_market.a fetch.c.obj .text.attempt 0x595070 2708
+.text libfw89_app_market.a fetch.c.obj .rodata.stream_body.str1 0x3bb6c 64
+.text libfw89_app_market.a fetch.c.obj .text.attempt 0x595070 3068
 .text libfw89_app_market.a fetch.c.obj .text.cancelled 0x380128 28
 .text libfw89_app_market.a fetch.c.obj .text.chunk_end 0x208e90 64
 .text libfw89_app_market.a fetch.c.obj .text.chunk_size 0x20ee74 136
@@ -11004,7 +11008,7 @@
 .text libfw89_app_market.a fetch.c.obj .text.now_ms 0x380174 44
 .text libfw89_app_market.a fetch.c.obj .text.online 0x20f130 160
 .text libfw89_app_market.a fetch.c.obj .text.parse_headers 0x45f3f4 836
-.text libfw89_app_market.a fetch.c.obj .text.recv_some 0x20f9a8 232
+.text libfw89_app_market.a fetch.c.obj .text.recv_some 0x3b598 372
 .text libfw89_app_market.a fetch.c.obj .text.resolve 0x20f560 160
 .text libfw89_app_market.a fetch.c.obj .text.run 0x457e04 3300
 .text libfw89_app_market.a fetch.c.obj .text.secure 0x20f818 96
@@ -11014,7 +11018,7 @@
 .text libfw89_app_market.a fetch.c.obj .text.set_nonblock 0x20f1d0 48
 .text libfw89_app_market.a fetch.c.obj .text.set_state 0x3a16c 56
 .text libfw89_app_market.a fetch.c.obj .text.set_timeout 0x20f6ac 76
-.text libfw89_app_market.a fetch.c.obj .text.stream_body 0x5a99d4 336
+.text libfw89_app_market.a fetch.c.obj .text.stream_body 0x3b70c 512
 .text libfw89_app_market.a fetch.c.obj .text.tls_failure 0x20f65c 80
 .text libfw89_app_market.a fetch.c.obj .text.trim 0x20f200 72
 .text libfw89_app_market.a market.c.obj .rodata 0x312a2c 36

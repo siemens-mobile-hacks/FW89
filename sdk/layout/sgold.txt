@@ -10627,7 +10627,8 @@
 .text libfw89_app_market.a fetch.c.obj .rodata.form_file 0x213dc0 140
 .text libfw89_app_market.a fetch.c.obj .rodata.form_start 0x213e4c 92
 .text libfw89_app_market.a fetch.c.obj .rodata.launch.str1 0x13a32c 168
-.text libfw89_app_market.a fetch.c.obj .rodata.run.str1 0x14f7c0 664
+.text libfw89_app_market.a fetch.c.obj .rodata.recv_some.str1 0x14f908 64
+.text libfw89_app_market.a fetch.c.obj .rodata.run.str1 0x280148 800
 .text libfw89_app_market.a fetch.c.obj .text.cancelled 0x2f9b94 28
 .text libfw89_app_market.a fetch.c.obj .text.chunk_end 0x2f9b3c 56
 .text libfw89_app_market.a fetch.c.obj .text.chunk_size 0x2f9acc 112
@@ -10644,8 +10645,8 @@
 .text libfw89_app_market.a fetch.c.obj .text.iequals 0x2f9c48 44
 .text libfw89_app_market.a fetch.c.obj .text.launch 0x213254 488
 .text libfw89_app_market.a fetch.c.obj .text.now_ms 0x2f9be0 44
-.text libfw89_app_market.a fetch.c.obj .text.recv_some 0x2f9c74 200
-.text libfw89_app_market.a fetch.c.obj .text.run 0x285718 4696
+.text libfw89_app_market.a fetch.c.obj .text.recv_some 0x14f7c0 328
+.text libfw89_app_market.a fetch.c.obj .text.run 0x285718 5052
 .text libfw89_app_market.a fetch.c.obj .text.send_all 0x36803c 164
 .text libfw89_app_market.a fetch.c.obj .text.set_bytes 0x3fb7c 92
 .text libfw89_app_market.a fetch.c.obj .text.set_state 0x3bd3c 56

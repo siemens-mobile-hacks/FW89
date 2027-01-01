@@ -911,6 +911,19 @@ static void test_upload(void) {
 	CHECK(!rmdir(dir));
 }
 
+static void test_stalled_download(void) {
+	unsigned port = py_start(TLS_FIXTURES "/server.pem", TLS_FIXTURES "/server.key", "");
+	struct url u = {.host = "127.0.0.1", .path = "/stall", .https = true};
+	snprintf(u.port, sizeof(u.port), "%u", port);
+	size_t bytes = 0;
+	struct fetch_sink sink = {.ctx = &bytes, .write = stream_check, .size = 573848};
+	int err;
+	fetch *f = fetch_stream(&u, 0, &err, &sink);
+	CHECK(f && !fetch_finish(f, &res));
+	CHECK(bytes == sink.size && res.len == sink.size && res.status == 200);
+	py_stop();
+}
+
 static void test_https(void) {
 	uint8_t *ca1, *ca2;
 	size_t n1, n2;
@@ -935,6 +948,7 @@ static void test_https(void) {
 	CHECK(fw89_tls_add_trusted_root(ca_ec, n3) == 0); /* the P-384 CA */
 
 	test_upload();
+	test_stalled_download();
 
 	/* TLS 1.3 and TLS 1.2, by name and by address, an EC and an RSA certificate, a P-384 CA. */
 	CHECK(tls_get("server", "", "127.0.0.1", "/echo?x=1&y=2") == 0);

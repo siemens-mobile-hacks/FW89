@@ -182,7 +182,9 @@ allowed include there):
   of the handshake or of the certificate ends the fetch with the TLS client's reason
   (`tls_error`, `tls_text` in the result).
 - A download request is `GET path HTTP/1.1`, `Host`, `User-Agent: FW89/COMMIT (MODEL)`, an `Accept` for
-  text and `Connection: close`. The agent, as in `FW89/aea5a04 (EL71)`, goes with every store
+  text and `Connection: close` for buffered requests. For fixed-length downloads the phone
+  requests `keep-alive` so that it can drain the final TLS record before closing the socket
+  itself. The agent, as in `FW89/aea5a04 (EL71)`, goes with every store
   request, the log upload included. A `+` after the commit marks a build with local changes. The
   store's access log counts phones by it. Buffered GETs advertise `Accept-Encoding: gzip`
   and also accept plain responses. After HTTP dechunking, the client checks
@@ -204,13 +206,21 @@ allowed include there):
   the new ones; 22 s without a new byte were measured in an 8 KiB download that then completed.
 
 For a partially received file, a timeout or broken connection triggers up to two
-HTTP range requests in the same transfer. A retry must return 206 with the exact
+HTTP range requests in the same transfer. If the initial response advertises
+`Accept-Ranges: bytes`, the first reconnect starts after 30 seconds without a
+network byte. Resumed connections and servers without that header retain the
+five-minute wait. A retry must return 206 with the exact
 remaining range and length. The download keeps its hash state and progress across
 connections. Cancel, failed verification and uploads never trigger this retry.
 
 `fetch_finish` joins the thread and returns the answer (`status`, `reason`, `location`,
 `content_type`, `content_length`, `chunked`, `truncated`, `err`, `tls_error`, `tls_text`,
 `body`). The thread's result body is the caller's to free.
+
+Diagnostic builds log the position near the final 32 KiB, a network wait of
+10 seconds with the raw TLS byte count since the last successful read, and
+local writes taking at least two seconds. A nonzero TLS count during a wait
+can indicate a partly received record. These diagnostics omit URLs and content.
 
 Images print `fetch: timeline dns <ms> connect <ms> tls <ms> request <ms> answer <ms> end <ms>
 (err <n>)` for each (from the fetch's start, -1 when not reached).

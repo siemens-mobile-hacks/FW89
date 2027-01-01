@@ -22,6 +22,9 @@
 #include <fw89/system/fetch.h>
 
 #define BUFFER_INITIAL 8192
+#ifndef FETCH_RESUME_MS
+#define FETCH_RESUME_MS 30000 /* reconnect a stalled, resumable body once before the full timeout */
+#endif
 #define RETRY_MS 250 /* one recv wait: cancel and the timeout are checked between them */
 
 struct fetch {
@@ -238,7 +241,13 @@ static void heard(struct fetch *f, uint32_t *last) {
    the time of the last data, for the timeout. Over TLS the client's own -EAGAIN (its socket
    wait ended without a record) counts like a timed-out recv, unless bytes of one came. */
 static int recv_some(struct fetch *f, int fd, char *buf, size_t cap, size_t *len,
-        uint32_t *last) {
+        uint32_t *last, uint32_t idle_limit) {
+	if (f->tls)
+		f->received = fw89_tls_received_bytes(f->tls);
+#ifdef FW89_DIAGNOSTICS
+	uint32_t wire = f->received;
+	bool reported = false;
+#endif
 	for (;;) {
 		ssize_t n;
 
@@ -246,26 +255,32 @@ static int recv_some(struct fetch *f, int fd, char *buf, size_t cap, size_t *len
 			return -ECANCELED;
 		if (f->tls) {
 			n = fw89_tls_read(f->tls, buf + *len, cap - *len);
-			if (n == -EAGAIN) {
+			if (n == -EAGAIN)
 				heard(f, last);
-				if (now_ms() - *last >= FETCH_TIMEOUT_MS)
-					return -ETIMEDOUT;
-				continue;
-			}
-			if (n < 0)
+			else if (n < 0)
 				return (int)n;
 		} else {
 			n = recv(fd, buf + *len, cap - *len, 0);
 			if (n < 0) {
 				if (errno == EINTR)
 					continue;
-				if (errno == EAGAIN || errno == EWOULDBLOCK) {
-					if (now_ms() - *last >= FETCH_TIMEOUT_MS)
-						return -ETIMEDOUT;
-					continue;
-				}
-				return -errno;
+				if (errno != EAGAIN && errno != EWOULDBLOCK)
+					return -errno;
 			}
+		}
+		if (n < 0) {
+			uint32_t idle = now_ms() - *last;
+#ifdef FW89_DIAGNOSTICS
+			if (!reported && f->sink.write && idle >= 10000) {
+				printf("fetch: idle %u ms at %u/%u, TLS bytes since last read %u\n",
+				        (unsigned)idle, (unsigned)f->res.len, (unsigned)f->res.content_length,
+				        f->tls ? (unsigned)(f->received - wire) : 0);
+				reported = true;
+			}
+#endif
+			if (idle >= idle_limit)
+				return -ETIMEDOUT;
+			continue;
 		}
 		if (n > 0) {
 			*len += (size_t)n;
@@ -370,7 +385,9 @@ static void copy(char *dst, size_t cap, const char *src) {
 }
 
 /* The status line and the headers in buf[0, header_len); the body follows them. */
-static bool parse_headers(struct fetch_result *res, char *buf, size_t header_len, const char *range) {
+static bool parse_headers(struct fetch_result *res, char *buf, size_t header_len,
+        const char *range, bool *ranges) {
+	*ranges = false;
 	bool matched = false;
 	char *line = buf, *end = buf + header_len;
 	bool first = true;
@@ -403,7 +420,9 @@ static bool parse_headers(struct fetch_result *res, char *buf, size_t header_len
 				char *value = trim(colon + 1);
 				size_t name_n = (size_t)(colon - line);
 
-				if (range && iequals(line, name_n, "content-range")) {
+				if (iequals(line, name_n, "accept-ranges")) {
+					*ranges = !strcasecmp(value, "bytes");
+				} else if (range && iequals(line, name_n, "content-range")) {
 					if (matched || strcmp(value, range))
 						return false;
 					matched = true;
@@ -515,8 +534,8 @@ static size_t dechunk(char *buf, size_t len, bool *whole) {
 	return out;
 }
 
-static int stream_body(
-        struct fetch *f, int fd, char *buf, size_t cap, size_t offset, size_t len, uint32_t *last) {
+static int stream_body(struct fetch *f, int fd, char *buf, size_t cap, size_t offset, size_t len,
+        uint32_t *last, bool resume_early) {
 	struct fetch_result *r = &f->res;
 	if (r->status != 200 || r->chunked || !r->content_length ||
 	        (f->sink.size && r->content_length != f->sink.size))
@@ -527,6 +546,9 @@ static int stream_body(
 		if (len - offset > r->content_length - r->len)
 			return -EBADMSG;
 		if (len > offset) {
+#ifdef FW89_DIAGNOSTICS
+			uint32_t started = now_ms();
+#endif
 			pthread_mutex_lock(&f->sink_lock);
 			int err = f->sink_gone ? -ECANCELED
 			                       : f->sink.write(f->sink.ctx, buf + offset, len - offset);
@@ -535,13 +557,25 @@ static int stream_body(
 				return err;
 			/* Local verification and flash writes are outside the network wait. */
 			*last = now_ms();
+#ifdef FW89_DIAGNOSTICS
+			if (r->content_length > 32768 && r->content_length - r->len > 32768 &&
+			        r->content_length - r->len - (len - offset) <= 32768)
+				printf("fetch: tail at %u/%u\n", (unsigned)(r->len + len - offset),
+				        (unsigned)r->content_length);
+			if (*last - started >= 2000)
+				printf("fetch: sink took %u ms at %u/%u\n", (unsigned)(*last - started),
+				        (unsigned)r->len, (unsigned)r->content_length);
+#endif
 			r->len += len - offset;
 			set_bytes(f, r->len);
 		}
 		if (r->len == r->content_length)
 			return 0;
 		len = offset = 0;
-		int err = recv_some(f, fd, buf, cap, &len, last);
+		/* A server advertising byte ranges can replace a silent connection.
+		 * Give resumed requests and non-resumable servers the full wait. */
+		uint32_t limit = resume_early && r->len ? FETCH_RESUME_MS : FETCH_TIMEOUT_MS;
+		int err = recv_some(f, fd, buf, cap, &len, last, limit);
 		if (err)
 			return err < 0 ? err : -ECONNRESET;
 	}
@@ -579,6 +613,7 @@ static const char form_end[] = "\r\n--" LOG_BOUNDARY "--\r\n";
 
 static int attempt(struct fetch *f, unsigned offset, unsigned total) {
 	char expected[48];
+	bool ranges = false;
 	struct fetch_result *res = &f->res;
 	struct sockaddr_in sa;
 	char *buf = NULL;
@@ -610,6 +645,8 @@ static int attempt(struct fetch *f, unsigned offset, unsigned total) {
 			goto out;
 		}
 	} else {
+		/* A streamed GET always has a length. Let the phone close after it has
+		 * drained the last record instead of requesting a FIN with the tail. */
 		const struct url *u = &f->url;
 		char range[40] = "";
 		if (offset) {
@@ -622,10 +659,11 @@ static int attempt(struct fetch *f, unsigned offset, unsigned total) {
 		        "User-Agent: %s\r\n"
 		        "Accept: text/html, text/plain;q=0.9, */*;q=0.5\r\n"
 		        "Accept-Encoding: %s\r\n"
-		        "%sConnection: close\r\n"
+		        "%sConnection: %s\r\n"
 		        "\r\n",
 		        u->path, u->host, u->port[0] ? ":" : "", u->port, f->agent,
-		        f->sink.write ? "identity" : "gzip", range);
+		        f->sink.write ? "identity" : "gzip", range,
+		        f->sink.write ? "keep-alive" : "close");
 	}
 	set_state(f, FETCH_RESOLVING);
 	err = resolve(&f->url, &sa);
@@ -693,7 +731,7 @@ static int attempt(struct fetch *f, unsigned offset, unsigned total) {
 				header_len = (size_t)(sep - buf) + 2;
 			if (header_len || len >= FETCH_HEADERS_MAX || len >= cap)
 				break;
-			err = recv_some(f, fd, buf, cap, &len, &last);
+			err = recv_some(f, fd, buf, cap, &len, &last, FETCH_TIMEOUT_MS);
 			if (err < 0)
 				goto out;
 			if (err == 1) {
@@ -717,7 +755,7 @@ static int attempt(struct fetch *f, unsigned offset, unsigned total) {
 			err = len >= FETCH_HEADERS_MAX ? -E2BIG : -EIO;
 			goto out;
 		}
-		bool valid = parse_headers(res, buf, header_len, offset ? expected : NULL);
+		bool valid = parse_headers(res, buf, header_len, offset ? expected : NULL, &ranges);
 		if (res->status >= 200) {
 			if (offset) {
 				if (res->status != 206 || !valid || !res->has_length ||
@@ -747,7 +785,11 @@ static int attempt(struct fetch *f, unsigned offset, unsigned total) {
 		goto out;
 	}
 	if (f->sink.write) {
-		err = stream_body(f, fd, buf, cap, header_len, len, &last);
+#ifdef FW89_DIAGNOSTICS
+		printf("fetch: stream HTTP %d at %u/%u ranges=%d\n", offset ? 206 : res->status,
+		        offset, (unsigned)res->content_length, ranges);
+#endif
+		err = stream_body(f, fd, buf, cap, header_len, len, &last, ranges && !offset);
 		goto out;
 	}
 	res->len = res->no_body ? 0 : len - header_len;
@@ -775,7 +817,7 @@ static int attempt(struct fetch *f, unsigned offset, unsigned total) {
 				break;
 			}
 		}
-		int r = recv_some(f, fd, buf, cap, &len, &last);
+		int r = recv_some(f, fd, buf, cap, &len, &last, FETCH_TIMEOUT_MS);
 
 		if (r == 1)
 			break;

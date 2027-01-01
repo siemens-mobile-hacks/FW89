@@ -68,6 +68,27 @@ def serve(tls):
         req += data
     line = req.split(b'\r\n')[0].split()
     path = line[1].decode() if len(line) > 1 else '/'
+    if path == '/stall':
+        # One full record and a short tail remain. Leave the socket open without
+        # sending either. The first retry must precede the ordinary 1.5 s timeout.
+        assert b'Connection: keep-alive\r\n' in req
+        size, cut = 573848, 556680
+        body = b''.join(bytes([97 + i % 26]) * 1024 for i in range(561))[:size]
+        if b'Range:' not in req:
+            tls.sendall(f'HTTP/1.1 200 OK\r\nContent-Length: {size}\r\n'
+                        'Accept-Ranges: bytes\r\n\r\n'.encode())
+            tls.sendall(body[:cut])
+            tls.settimeout(1.3)
+            try:
+                assert not tls.recv(1)
+            except TimeoutError as err:
+                raise AssertionError('client did not reconnect early') from err
+        else:
+            assert f'Range: bytes={cut}-\r\n'.encode() in req
+            tls.sendall(f'HTTP/1.1 206 Partial Content\r\nContent-Length: {size - cut}\r\n'
+                        f'Content-Range: bytes {cut}-{size - 1}/{size}\r\n\r\n'.encode())
+            tls.sendall(body[cut:])
+        return
     if path == '/v1/logs':
         headers, _, data = req.partition(b'\r\n\r\n')
         assert line == [b'POST', b'/v1/logs', b'HTTP/1.1']
