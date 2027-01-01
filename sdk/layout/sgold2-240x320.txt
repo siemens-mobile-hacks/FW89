@@ -20572,7 +20572,7 @@
 .text libfw89_ui.a icons.c.obj .text.strip_gone 0x518ed0 24
 .text libfw89_ui.a icons.c.obj .text.trim 0x1dcec4 128
 .text libfw89_ui.a icons.c.obj .text.ui_app_icon 0x3aa9e4 140
-.text libfw89_ui.a icons.c.obj .text.ui_app_icon_play 0x5192f4 288
+.text libfw89_ui.a icons.c.obj .text.ui_app_icon_play 0x4f4474 308
 .text libfw89_ui.a icons.c.obj .text.ui_app_icon_stop 0x3aab70 52
 .text libfw89_ui.a icons.c.obj .text.ui_icon_art_add 0x3aa8d0 64
 .text libfw89_ui.a icons.c.obj .text.ui_icon_art_px 0x1e0b68 76
