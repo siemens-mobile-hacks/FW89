@@ -2,6 +2,7 @@
   "schema": 1,
   "name": "sample_launcher",
   "version": "1.0",
+  "categories": ["Applications"],
   "title": "Sample launcher",
   "launcher": true,
   "build": {

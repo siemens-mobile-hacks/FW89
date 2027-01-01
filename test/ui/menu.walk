@@ -285,8 +285,6 @@ expect settings/settings
 key 7
 expect settings/keyboard
 key 2
-expect shortcuts/shortcuts
-key 1
 expect shortcuts/speed
 shot speed
 ui model puzzle off

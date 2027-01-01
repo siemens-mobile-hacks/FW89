@@ -7,6 +7,7 @@
     "ru": "Картинки"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Opens photos, pictures and animations, with zoom and rotation.",
     "ru": "Открывает фото, картинки и анимации, с увеличением и поворотом."

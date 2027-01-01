@@ -6,6 +6,7 @@
   "description": "Run Java ME games and applications with the Nano VM.",
   "sdk": { "min": "1.1" },
   "license": "MIT",
+  "categories": ["Applications"],
   "screenshots": {
     "240x320": [
       "screenshots/240x320.png"

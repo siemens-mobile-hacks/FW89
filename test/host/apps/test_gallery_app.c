@@ -50,6 +50,11 @@ int fw89_picture_open(
 	*out = NULL;
 	return -EINVAL;
 }
+int fw89_picture_get_info(const char *path, struct fw89_picture_info *out) {
+	(void)path;
+	(void)out;
+	return -EINVAL;
+}
 void fw89_picture_close(struct fw89_picture *p) {
 	(void)p;
 }

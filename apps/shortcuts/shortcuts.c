@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* Settings, Shortcuts (doc/ui/README.md, "Shortcuts"): the speed dial keys (speed.c), the idle
+/* Settings, Keyboard (doc/ui/README.md, "Idle screen and main menu keys"): the speed dial keys (speed.c), the idle
    screen's softkeys and the main menu's places. The menu itself opens the picker for one of its
    places with "change:PLACE". */
 #include <fw89/system/app.h>
@@ -160,55 +160,10 @@ static const struct fw89_screen_definition idle_def = {
 static const struct fw89_screen_definition menu_def = {
         .id = "layout", .build = build, .key = key, .row_chosen = activate};
 
-/* --- The list --------------------------------------------------------------------------------- */
-
-enum { SPEED, IDLE, MENU };
-
-static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	static const struct {
-		const char *label, *app;
-		uint16_t icon;
-	} rows[] = {
-	        [SPEED] = {"speeddial.name", "speeddial", FW89_ICON_DEVICE_MOBILE},
-	        [IDLE] = {"ui.idle_screen", NULL, FW89_ICON_CLOCK},
-	        [MENU] = {"mainmenu.name", NULL, FW89_ICON_LIST},
-	};
-	(void)s;
-	i += SPEED_DIAL ? 0 : IDLE;
-	r->icon = rows[i].icon;
-	r->app_id = rows[i].app; /* an icon pack's picture */
-	r->label = fw89_tr(rows[i].label);
-}
-
-static void list_build(fw89_screen *s) {
-	fw89_screen_set_title(s, fw89_tr("shortcuts.name"));
-	fw89_screen_set_list(s, SPEED_DIAL ? 3 : 2, FW89_ROW_SINGLE, list_row, 0);
-	fw89_list_enable_digit_shortcuts(s);
-	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
-}
-
-static void open_row(fw89_app *app, unsigned i) {
-#if SPEED_DIAL
-	if (i == SPEED) {
-		speed_push(app);
-		return;
-	}
-#endif
-	const struct fw89_screen_definition *def = i == IDLE ? &idle_def : &menu_def;
-	fw89_screen_push(app, def, (void *)def);
-}
-
-static void list_activate(fw89_screen *s, unsigned i) {
-	open_row(fw89_screen_app(s), i + (SPEED_DIAL ? 0 : IDLE));
-}
-
-static const struct fw89_screen_definition list_def = {
-        .id = "shortcuts", .build = list_build, .row_chosen = list_activate};
-
 /* --- The app ---------------------------------------------------------------------------------- */
 
 static int create(fw89_app *app) {
-	return fw89_screen_push(app, &list_def, NULL) ? 0 : -ENOMEM;
+	return fw89_screen_push(app, &idle_def, (void *)&idle_def) ? 0 : -ENOMEM;
 }
 
 static void destroy(fw89_app *app) {
@@ -385,9 +340,9 @@ static void open_page(fw89_app *app, const char *arg) {
 			fw89_editor_push(app, &ed, (void *)(uintptr_t)i);
 		}
 	} else if (!strcmp(arg, "idle")) {
-		open_row(app, IDLE);
+		fw89_screen_replace_root(app, &idle_def, (void *)&idle_def);
 	} else if (!strcmp(arg, "menu")) {
-		open_row(app, MENU);
+		fw89_screen_replace_root(app, &menu_def, (void *)&menu_def);
 	} else if (!strncmp(arg, "change:", 7)) {
 		unsigned place = (unsigned)strtoul(arg + 7, NULL, 10);
 		if (place < FW89_PLACES && place != FW89_MENU_OTHER) {
@@ -396,7 +351,7 @@ static void open_page(fw89_app *app, const char *arg) {
 		}
 #if SPEED_DIAL
 	} else if (!strcmp(arg, "speed")) {
-		open_row(app, SPEED);
+		speed_open(app);
 	} else if (!strncmp(arg, "speed:", 6) && arg[6] >= '1' && arg[6] <= '9' && !arg[7]) {
 		speed_pick(app, arg[6]);
 #endif
@@ -404,7 +359,7 @@ static void open_page(fw89_app *app, const char *arg) {
 }
 
 const struct fw89_app_definition fw89_app_shortcuts = {.id = "shortcuts",
-        .name = "shortcuts.name",
+        .name = "settings.keyboard",
         .icon = FW89_ICON_KEYBOARD,
         .hidden_in_menu = true,
         .create = create,

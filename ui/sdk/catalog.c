@@ -13,7 +13,8 @@ enum {
 	ENTRY,
 	MODELS,
 	SHOTS,
-	BUNDLE
+	BUNDLE,
+	CATEGORIES
 };
 struct reader {
 	struct catalog *out;
@@ -32,6 +33,8 @@ static int enter(void *ctx, int where, const struct json_string *key) {
 			return MODELS;
 		if (json_is(key, "screenshots"))
 			return SHOTS;
+		if (json_is(key, "categories"))
+			return CATEGORIES;
 		if (r->updates && json_is(key, "apps")) {
 			r->bundle = true;
 			return BUNDLE;
@@ -125,6 +128,8 @@ static void element(void *ctx, int where, const struct json_value *v) {
 		r->matches = true;
 	if (where == SHOTS && v->type == J_STRING && file_url(v->str.s, ".png") && i->nshots < 8)
 		i->shots[i->nshots++] = v->str.s;
+	if (where == CATEGORIES && v->type == J_STRING && json_is(&v->str, "Games"))
+		i->game = true;
 	if (where != LIST || r->bad)
 		return;
 	if (v->type != J_OBJECT || !valid(&i->file, r->updates) ||

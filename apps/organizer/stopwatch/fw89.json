@@ -7,6 +7,7 @@
     "ru": "Секундомер"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Stopwatch with up to 40 laps.",
     "ru": "Секундомер, до 40 кругов."

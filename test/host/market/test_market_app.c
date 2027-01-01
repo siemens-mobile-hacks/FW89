@@ -165,6 +165,13 @@ int fw89_store_packages(struct fw89_store_package **out) {
 	}
 	return npackages;
 }
+static char ready_app[32];
+int fw89_store_package(const char *name, struct fw89_store_package *out) {
+	*out = (struct fw89_store_package){.kind = FW89_MODULE_UI, .state = FW89_STORE_READY};
+	snprintf(out->name, sizeof(out->name), "%s", name);
+	strcpy(out->app, ready_app);
+	return 0;
+}
 bool fw89_store_available(void) {
 	return true;
 }
@@ -679,6 +686,57 @@ static void test_completion(void) {
 	close_store();
 }
 
+/* Applications and Games are two views of one catalog; Installed and a search have both. */
+static void test_categories(void) {
+	items[1].game = true;
+	open_store();
+	CHECK(!m->count && !strcmp(empty_text(m, false), "market.all_installed"));
+	press(FW89_KEY_ROLE_RIGHT);
+	CHECK(m->installed && m->count == 1);
+	fw89_screen_pop(m->list);
+	unsigned before = fetches;
+	home_select(m->home, 1);
+	CHECK(fetches == before && !m->installed && m->count == 1);
+	CHECK(!strcmp(m->rows[0].remote->file.name, "remote"));
+	browse(m, m->list, 1, "find");
+	ends(0, NULL);
+	CHECK(m->count == 1);
+	press(FW89_KEY_ROLE_SOFT_RIGHT);
+	CHECK(m->games && m->count == 1);
+	fw89_screen_pop(m->list);
+	home_select(m->home, 0);
+	CHECK(!m->count);
+	/* The rest of the catalog comes when the view isn't full. */
+	fw89_screen_pop(m->list);
+	m->cached_next = 2;
+	home_select(m->home, 1);
+	CHECK(m->request && m->extending);
+	close_store();
+	items[1].game = false;
+}
+
+static void test_run_offer(void) {
+	open_details();
+	*launched = 0;
+	strcpy(ready_app, "remote");
+	installed(m->details, 0, "ok");
+	CHECK(m->details && asked.answered && !strcmp(asked_text, "market.run_ask"));
+	asked.answered(m->details, true);
+	CHECK(the_app.top == m->list && !strcmp(launched, "/app/bin/remote"));
+	*launched = 0;
+	m->list->def->row_chosen(m->list, 0);
+	installed(m->details, 0, "ok");
+	asked.answered(m->details, false);
+	CHECK(the_app.top == m->list && !*launched);
+	/* A font or a dictionary has nothing to run. */
+	*ready_app = 0;
+	asked.answered = NULL;
+	m->list->def->row_chosen(m->list, 0);
+	installed(m->details, 0, "ok");
+	CHECK(!asked.answered && the_app.top == m->list);
+	close_store();
+}
+
 static void test_size(void) {
 	open_store();
 	offered = (struct fw89_offer){.bytes = 3246080, .changes = 1};
@@ -714,6 +772,8 @@ int main(void) {
 	test_size();
 	test_update_all();
 	test_completion();
+	test_categories();
+	test_run_offer();
 	if (rmdir("card/Downloads") || rmdir("card") || (rmdir("data/Downloads") && errno != ENOENT) ||
 	        rmdir("data") || chdir("..") || rmdir(root)) {
 		perror("left behind");

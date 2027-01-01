@@ -2,6 +2,7 @@
   "schema": 1,
   "name": "cjkfont",
   "version": "1.0",
+  "categories": ["Applications"],
   "title": {
     "en": "Chinese, Japanese and Korean font",
     "ru": "Шрифт CJK"

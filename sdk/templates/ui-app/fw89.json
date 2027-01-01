@@ -2,6 +2,7 @@
   "schema": 1,
   "name": "counter",
   "version": "1.0",
+  "categories": ["Applications"],
   "title": "Counter",
   "screenshots": {
     "240x320": [

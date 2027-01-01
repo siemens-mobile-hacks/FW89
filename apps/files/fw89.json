@@ -1,9 +1,10 @@
 {
   "schema": 1,
   "name": "files",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "title": "Files",
   "license": "MIT",
+  "categories": ["Applications"],
   "screenshots": {
     "240x320": [
       "test/emu/el71/goldens/files-music.png"

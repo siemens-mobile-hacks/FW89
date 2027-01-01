@@ -7,6 +7,7 @@
     "ru": "Просмотр"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Shows any file as text or as bytes, and edits text files.",
     "ru": "Показывает любой файл как текст или как байты и правит текстовые файлы."

@@ -1296,44 +1296,71 @@ static const char *softkeys_text(void) {
 	return text;
 }
 
-enum { K_LOCK, K_SHORTCUTS, K_KEYS, K_COUNT };
+enum { K_LOCK, K_SPEED, K_IDLE, K_MENU, K_KEYS };
+
+static const uint8_t keyboard_rows[] = {
+#if !CABLE_IMAGE
+        K_LOCK,
+#endif
+#ifndef FW89_NO_PHONE
+        K_SPEED,
+#endif
+        K_IDLE, K_MENU, K_KEYS};
 
 static void keyboard_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char lock[48];
-	i += CABLE_IMAGE;
-	if (i == K_LOCK) {
-		r->icon = FW89_ICON_LOCK_SIMPLE;
-		r->label = fw89_tr("settings.keypad_lock");
-		autolock_text(lock, sizeof(lock), st_get(FW89_SYSTEM_SETTING_AUTO_LOCK_SECONDS), "settings.auto_after");
-		r->second_line = lock;
-	} else if (i == K_SHORTCUTS) {
-		r->icon = FW89_ICON_KEYBOARD;
-		r->label = fw89_tr("shortcuts.name");
-		r->second_line = softkeys_text();
-		r->second_line_scrolls = true;
-	} else {
-		r->icon = FW89_ICON_KEY_PRESS;
-		r->label = fw89_tr("keys.name");
-		r->second_line = fw89_tr("keys.sub");
+	switch (keyboard_rows[i]) {
+		case K_LOCK:
+			r->icon = FW89_ICON_LOCK_SIMPLE;
+			r->label = fw89_tr("settings.keypad_lock");
+			autolock_text(lock, sizeof(lock), st_get(FW89_SYSTEM_SETTING_AUTO_LOCK_SECONDS), "settings.auto_after");
+			r->second_line = lock;
+			break;
+		case K_SPEED:
+			r->kind = FW89_ROW_SINGLE;
+			r->icon = FW89_ICON_DEVICE_MOBILE;
+			r->app_id = "speeddial"; /* an icon pack's picture */
+			r->label = fw89_tr("speeddial.name");
+			break;
+		case K_IDLE:
+			r->icon = FW89_ICON_CLOCK;
+			r->label = fw89_tr("ui.idle_screen");
+			r->second_line = softkeys_text();
+			r->second_line_scrolls = true;
+			break;
+		case K_MENU:
+			r->kind = FW89_ROW_SINGLE;
+			r->icon = FW89_ICON_LIST;
+			r->label = fw89_tr("mainmenu.name");
+			break;
+		default:
+			r->icon = FW89_ICON_KEY_PRESS;
+			r->label = fw89_tr("keys.name");
+			r->second_line = fw89_tr("keys.sub");
 	}
 }
 
 static void keyboard_build(fw89_screen *s) {
 	fw89_screen_set_title(s, fw89_tr("settings.keyboard"));
-	fw89_screen_set_list(s, K_COUNT - CABLE_IMAGE, FW89_ROW_DOUBLE, keyboard_row, 0);
+	fw89_screen_set_list(s, sizeof(keyboard_rows), FW89_ROW_DOUBLE, keyboard_row, 0);
 	fw89_list_enable_digit_shortcuts(s);
 	back_softkeys(s, true);
 }
 
 static void keyboard_activate(fw89_screen *s, unsigned row) {
-	row += CABLE_IMAGE;
-	if (row == K_LOCK)
+	static const struct fw89_target targets[] = {
+	        [K_SPEED] = {.id = FW89_TARGET_PAGE "keyboard/speed"},
+	        [K_IDLE] = {.id = FW89_TARGET_PAGE "keyboard/idle"},
+	        [K_MENU] = {.id = FW89_TARGET_PAGE "keyboard/menu"},
+	};
+	unsigned key = keyboard_rows[row];
+	if (key == K_LOCK)
 		fw89_screen_push(fw89_screen_app(s), &keypad_def, NULL);
-	else if (row == K_SHORTCUTS)
-		fw89_app_start("shortcuts", NULL);
-	else
+	else if (key == K_KEYS)
 		keys_push(fw89_screen_app(s));
+	else
+		fw89_target_open(&targets[key]);
 }
 
 static const struct fw89_screen_definition keyboard_def = {

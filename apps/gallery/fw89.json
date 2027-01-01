@@ -1,12 +1,13 @@
 {
   "schema": 1,
   "name": "gallery",
-  "version": "1.0",
+  "version": "1.0.1",
   "title": {
     "en": "Gallery",
     "ru": "Галерея"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "The newest photos and pictures of the phone and card as thumbnails.",
     "ru": "Новые фото и картинки из телефона и с карты в виде миниатюр."

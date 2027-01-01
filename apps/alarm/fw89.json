@@ -7,6 +7,7 @@
     "ru": "Будильник"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Alarms that ring once or on the days you choose, with a tone and snooze.",
     "ru": "Будильники на один раз или по выбранным дням, со своим сигналом и повтором."

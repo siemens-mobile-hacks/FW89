@@ -87,8 +87,8 @@ def one_start(a, name, flash, walk, damaged):
         if not failures:
             uidemo.walk(phone, a, ROOT / 'build/run' / name, failures, walk)
             if walk.stem == 'files-panels' and not failures and not uidemo.emu_ok(
-                    'serial', name, '--send', 'fw89 fs ls /data/fw89var/apps\\r',
-                    '--expect', r'fs: ls files\.prefs \d+', '--timeout', 30):
+                    'serial', name, '--send', 'fw89 fs ls /data/fw89var/apps/files\\r',
+                    '--expect', r'fs: ls prefs \d+', '--timeout', 30):
                 failures.append("Files didn't save its settings when it left the front")
     finally:
         uidemo.emu_ok('stop', name)

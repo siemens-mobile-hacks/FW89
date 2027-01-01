@@ -4,6 +4,7 @@
   "version": "1.0",
   "title": "Apps",
   "license": "MIT",
+  "categories": ["Applications"],
   "screenshots": {
     "240x320": [
       "test/host/ui/goldens/el71/apps-top.png"

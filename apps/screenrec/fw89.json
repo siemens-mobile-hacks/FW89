@@ -7,6 +7,7 @@
     "ru": "Запись экрана"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Records the phone's screen to a video, with sound if you like.",
     "ru": "Записывает экран телефона в видео, при желании со звуком."

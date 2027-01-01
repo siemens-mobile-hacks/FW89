@@ -7,6 +7,7 @@
     "ru": "Конвертер"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Converts between units of length, weight, temperature and more.",
     "ru": "Переводит единицы длины, веса, температуры и другие."

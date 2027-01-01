@@ -7,6 +7,7 @@
     "ru": "Калькулятор"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Sums on the number keys, with memory and an extended keypad.",
     "ru": "Счёт на цифровых клавишах, с памятью и расширенной клавиатурой."

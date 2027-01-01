@@ -2,6 +2,7 @@
   "schema": 1,
   "name": "ssh",
   "version": "1.0",
+  "categories": ["Applications"],
   "title": {
     "en": "SSH server",
     "ru": "SSH-сервер"

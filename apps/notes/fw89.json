@@ -7,6 +7,7 @@
     "ru": "Заметки"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Short notes, written with T9 or letter by letter. Pin one to the home screen.",
     "ru": "Короткие заметки, с T9 или по буквам. Одну можно закрепить на главном экране."

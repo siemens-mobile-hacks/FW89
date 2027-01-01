@@ -7,6 +7,7 @@
     "ru": "Просмотр PDF"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Reads PDF files as pages or as flowing text.",
     "ru": "Показывает PDF-файлы страницами или сплошным текстом."

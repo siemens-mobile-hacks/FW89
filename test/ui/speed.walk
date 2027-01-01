@@ -24,8 +24,6 @@ key center
 expect shortcuts/speed+dialog
 key soft_left
 key soft_right
-expect shortcuts/shortcuts
-key end
 expect home
 # Back from the editor and the kinds leaves the key as it was.
 key 7:long

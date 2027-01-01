@@ -7,6 +7,7 @@
     "ru": "Java"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Runs Java games and apps from .jar files.",
     "ru": "Запускает Java-игры и приложения из файлов .jar."
