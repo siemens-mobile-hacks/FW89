@@ -18150,11 +18150,12 @@
 .text libfw89_sdk_impl.a fs.c.obj .text.app_path 0x3c508 132
 .text libfw89_sdk_impl.a fs.c.obj .text.check_name 0x3be78 160
 .text libfw89_sdk_impl.a fs.c.obj .text.fw89_app_path_of 0x3c58c 20
+.text libfw89_sdk_impl.a fs.c.obj .text.fw89_app_path_to_read_of 0x3c134 20
 .text libfw89_sdk_impl.a fs.c.obj .text.fw89_file_name_utf16_units 0x3754c 48
 .text libfw89_sdk_impl.a fs.c.obj .text.holds_files 0x3bf20 192
-.text libfw89_sdk_impl.a fs.c.obj .text.home_of 0x3c134 152
+.text libfw89_sdk_impl.a fs.c.obj .text.home_of 0x3c324 172
 .text libfw89_sdk_impl.a fs.c.obj .text.make_folder 0x3c104 48
-.text libfw89_sdk_impl.a fs.c.obj .text.path_with 0x3c324 464
+.text libfw89_sdk_impl.a fs.c.obj .text.path_with 0x3e4bc 488
 .text libfw89_sdk_impl.a fs.c.obj .text.recover 0x37758 164
 .text libfw89_sdk_impl.a fs.c.obj .text.release_update 0x375b0 68
 .text libfw89_sdk_impl.a fs.c.obj .text.reserve 0x375f4 328

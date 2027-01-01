@@ -5063,6 +5063,7 @@
 .text far call fw89_app_is_running 0x200e88 8
 .text far call fw89_app_menu_name 0x200320 8
 .text far call fw89_app_path_of 0x201808 8
+.text far call fw89_app_path_to_read_of 0x200d50 8
 .text far call fw89_app_post 0x201c18 8
 .text far call fw89_app_set_data 0x200c30 8
 .text far call fw89_app_start 0x2001e0 8
@@ -18021,11 +18022,12 @@
 .text libfw89_sdk_impl.a fs.c.obj .text.app_path 0x65f8b8 132
 .text libfw89_sdk_impl.a fs.c.obj .text.check_name 0x65f228 160
 .text libfw89_sdk_impl.a fs.c.obj .text.fw89_app_path_of 0x65f93c 20
+.text libfw89_sdk_impl.a fs.c.obj .text.fw89_app_path_to_read_of 0x66195c 20
 .text libfw89_sdk_impl.a fs.c.obj .text.fw89_file_name_utf16_units 0x659eb8 48
 .text libfw89_sdk_impl.a fs.c.obj .text.holds_files 0x65f2d0 192
-.text libfw89_sdk_impl.a fs.c.obj .text.home_of 0x65f4e4 152
+.text libfw89_sdk_impl.a fs.c.obj .text.home_of 0x6616c8 172
 .text libfw89_sdk_impl.a fs.c.obj .text.make_folder 0x65f4b4 48
-.text libfw89_sdk_impl.a fs.c.obj .text.path_with 0x65f6d4 464
+.text libfw89_sdk_impl.a fs.c.obj .text.path_with 0x661774 488
 .text libfw89_sdk_impl.a fs.c.obj .text.recover 0x65a0c4 164
 .text libfw89_sdk_impl.a fs.c.obj .text.release_update 0x659f1c 68
 .text libfw89_sdk_impl.a fs.c.obj .text.reserve 0x659f60 328

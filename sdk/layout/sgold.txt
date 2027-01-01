@@ -17151,6 +17151,7 @@
 .text libfw89_sdk_impl.a fs.c.obj .rodata.str1 0x22d124 12
 .text libfw89_sdk_impl.a fs.c.obj .text.app_path 0x229bd4 1272
 .text libfw89_sdk_impl.a fs.c.obj .text.fw89_app_path_of 0x1ca1b0 28
+.text libfw89_sdk_impl.a fs.c.obj .text.fw89_app_path_to_read_of 0xd6358 16
 .text libfw89_sdk_impl.a fs.c.obj .text.fw89_file_name_utf16_units 0x3cb9c 48
 .text libfw89_sdk_impl.a fs.c.obj .text.holds_files 0x229b50 132
 .text libfw89_sdk_impl.a fs.c.obj .text.make_folder 0x1ca180 48
