@@ -112,7 +112,8 @@ static ssize_t appfs_read(struct file *filep, char *buf, size_t len) {
 	ssize_t n = g_ops->lookup(f->path, &e) ? -EIO : 0;
 	if (!n && !e.data) {
 		g_ops->hold(false);
-		if (filep->f_pos >= (off_t)e.size)
+		/* Once some of it is read, READ tells the end from a file that is another one now. */
+		if (!f->state && filep->f_pos >= (off_t)e.size)
 			return 0;
 		n = g_ops->read(f->path, &f->state, (uint32_t)filep->f_pos, buf,
 		        len > UINT32_MAX ? UINT32_MAX : (uint32_t)len);

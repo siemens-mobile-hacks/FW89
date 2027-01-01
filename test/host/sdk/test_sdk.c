@@ -11,6 +11,7 @@
 #include <fw89/system/fs.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -387,6 +388,7 @@ static void test_files(void) {
 	fw89_file_update *u, *busy;
 	CHECK_INT(fw89_file_update_begin(path, &u), 0);
 	CHECK_INT(fw89_file_update_begin(path, &busy), -EBUSY);
+	CHECK_INT(fw89_file_open_read(path), -EBUSY);
 	CHECK(!busy);
 	CHECK_INT(fw89_file_replace(path, "busy", 4), -EBUSY);
 	CHECK(u != NULL);
@@ -478,6 +480,22 @@ static void test_surface(void) {
 	fw89_surface_draw_pixels(s, 7, 0, src, 3, 2, 3);
 	CHECK_INT(s->pixels[7], 1);
 	CHECK_INT(s->pixels[8 + 7], 4);
+
+	/* Places and sizes whose sums don't fit an int. */
+	fw89_surface_fill_rectangle(s, 0, 0, 8, 4, 0);
+	fw89_surface_fill_rectangle(s, 6, 3, INT_MAX, INT_MAX, 0x4444);
+	CHECK_INT(s->pixels[3 * 8 + 7], 0x4444);
+	CHECK_INT(s->pixels[3 * 8 + 5], 0);
+	fw89_surface_draw_pixels(s, 7, 3, src, INT_MAX, INT_MAX, 3);
+	CHECK_INT(s->pixels[3 * 8 + 7], 1);
+	fw89_surface_fill_rectangle(s, INT_MIN, INT_MIN, INT_MAX, INT_MAX, 0x5555);
+	fw89_surface_fill_rectangle(s, INT_MAX, 0, INT_MAX, 1, 0x5555);
+	fw89_surface_fill_rectangle(s, 0, 0, INT_MIN, 1, 0x5555);
+	fw89_surface_draw_pixels(s, INT_MIN, 0, src, 3, 2, 3);
+	CHECK_INT(s->pixels[0], 0);
+	fw89_surface_fill_rectangle(s, -1, -1, INT_MAX, INT_MAX, 0x6666);
+	CHECK_INT(s->pixels[0], 0x6666);
+	CHECK_INT(s->pixels[31], 0x6666);
 
 	fw89_surface_fill_rectangle(s, 0, 0, 8, 4, 0);
 	fw89_surface_draw_line(s, 0, 0, 7, 3, 0xFFFF);

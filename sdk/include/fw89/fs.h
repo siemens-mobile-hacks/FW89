@@ -10,7 +10,8 @@
  *   subfolders it likes (fw89_app_get_path).
  * - A file on /data is never rewritten in place: replace it (fw89_file_replace or begin/write/
  *   commit), and read it with fw89_file_open_read, which finishes a replace that a power cut interrupted
- *   (D28): a rename over an existing file removes it first, as the phone's firmware does.
+ *   (D28). rename() never replaces a file: a name that is taken fails with EEXIST, as in the phone's
+ *   firmware.
  * - Names are at most FW89_FILE_NAME_MAX_UTF16_UNITS characters (fw89_file_name_utf16_units()), and case does not tell
  *   two apart ("A" and "a" are one file, kept in the case it was last given).
  * - A write that finds no room fails with ENOSPC. A RAM-boot image (D38) writes the phone's own
@@ -108,6 +109,8 @@ int fw89_file_update_write(fw89_file_update *update, const void *data, size_t si
 int fw89_file_update_commit(fw89_file_update *update);
 void fw89_file_update_cancel(fw89_file_update *update);
 
+/* Both readers return -EBUSY, at once, while an update of the same file is under way or another
+ * thread is opening it. Try again then: -EBUSY doesn't mean that there is no file. */
 /* Recover first. Returns a descriptor (including zero) or negative errno. Close it after use. */
 int fw89_file_open_read(const char *path);
 /* Binary read with no terminator. Returns bytes read or -EFBIG if capacity is too small. */

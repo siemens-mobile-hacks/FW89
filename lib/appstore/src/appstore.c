@@ -2051,6 +2051,7 @@ static int stream_record(struct appstore *s, const struct appstore_part *part, a
 				const struct hdr *was = hdr_of(s, &s->rec[old]);
 				if (!ret && was->used == h.used && !memcmp(was->receipt, h.receipt, 16) &&
 				        !memcmp(buf + META_OFF, at(s, addr + META_OFF), h.used - META_OFF)) {
+					s->kept[old] = 1;
 					free(buf);
 					free(symbols);
 					return 0;

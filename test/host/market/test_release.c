@@ -426,6 +426,52 @@ static void ownership(struct fw89_release *u) {
 	assert(!offer.bytes && !offer.changes && !offer.removed[0] && !offer.resume);
 }
 
+/* The user has removed "lib". An update leaves out what isn't there and needs it, directly or
+ * through others, its package whole. What is there must not lose its update without a word. */
+static void removed_dependency(struct fw89_release *u) {
+	static const char *const parts[][3] = {{"lib", "lib", "-"}, {"tool", "mid", "-"},
+	        {"mid", "mid", "other>=2,lib>=1"}, {"top", "top", "mid"}, {"library", "library", "-"}};
+	struct release *r = &u->r;
+	const unsigned own = r->count, n = sizeof(parts) / sizeof(parts[0]);
+	struct fw89_offer offer;
+	memset(flash, 255, sizeof(flash));
+	mount_store(sizeof(flash));
+	for (unsigned i = 0; i < n; i++) {
+		struct release_item *item = &r->items[r->count++];
+		*item = (struct release_item){.low = "0",
+		        .high = "-",
+		        .deps = (char *)parts[i][2],
+		        .root = (char *)parts[i][1],
+		        .index = "",
+		        .bytes = 100};
+		item->part = (struct appstore_part){
+		        .managed = true, .kind = APPSTORE_LIBRARY, .size = 4096, .meta = 1024};
+		strcpy(item->part.name, parts[i][0]);
+		strcpy(item->part.bundle, parts[i][1]);
+		strcpy(item->part.version, "1");
+	}
+	assert(!sdk_preference("lib", true));
+	assert(!fw89_release_check(u, FW89_UPDATE_APPS, &offer));
+	assert(r->items[0].install && r->items[own + n - 1].install && r->changes == 2);
+	/* Once there, an update that needs "lib" stops the plan. So does one that replaces another. */
+	put_resource("top", true);
+	assert(fw89_release_check(u, FW89_UPDATE_APPS, &offer) == -ENOENT);
+	assert(!appstore_install_resources(&store, "top", 0, NULL, NULL, NULL, NULL, 0));
+	char *deps = r->items[0].deps;
+	r->items[0].deps = "lib";
+	assert(!fw89_release_check(u, FW89_UPDATE_APPS, &offer) && r->changes == 1);
+	put_resource("old", true);
+	assert(fw89_release_check(u, FW89_UPDATE_APPS, &offer) == -ENOENT);
+	r->items[0].deps = deps;
+	/* Installed by hand again: nothing is left out. "other" isn't in this release at all. */
+	assert(!sdk_preference("lib", false));
+	assert(fw89_release_check(u, FW89_UPDATE_APPS, &offer) == -ENOENT);
+	r->items[own + 2].deps = "lib>=1";
+	assert(!appstore_install_resources(&store, "old", 0, NULL, NULL, NULL, NULL, 0));
+	assert(!fw89_release_check(u, FW89_UPDATE_APPS, &offer) && r->changes == own + n);
+	r->count = own;
+}
+
 /* A 92 KiB default shares an erase block with a user-installed resource.
  * The replacement fits only after reclaiming the old default. */
 static void migration(struct fw89_release *u) {
@@ -553,6 +599,7 @@ int main(int argc, char **argv) {
 	u->r.items[0].low = "0.105";
 	assert(fw89_release_check(u, FW89_UPDATE_APPS, &offer) == -ENOSYS);
 	u->r.items[0].low = "0";
+	removed_dependency(u);
 	deferred_records(u);
 	staged_retry(u);
 	staged(u);

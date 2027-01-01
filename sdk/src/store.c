@@ -1019,8 +1019,9 @@ static int fs_lookup(const char *path, struct appfs_entry *out) {
 	return 0;
 }
 
-/* A made file's bytes (platform/appfs.h): the store is held for one piece at a time, and the
- * file is made again (it must come out the same size) when its records have moved meanwhile. */
+/* A made file's bytes (platform/appfs.h): the store is held for one piece at a time. Once its
+ * records have moved, what is left doesn't fit what was read: the modules in a package are linked
+ * to their place. Every further read then fails. */
 static int fs_read(const char *path, void **state, uint32_t off, void *buf, uint32_t len) {
 	struct made *d = *state;
 	if (len > 16384)
@@ -1038,15 +1039,15 @@ static int fs_read(const char *path, void **state, uint32_t off, void *buf, uint
 		}
 		bool pkg = !m;
 		struct appstore *s = pkg ? store_with(bundle) : store_of(m);
-		if (!d->size || !(pkg ? appstore_pkg_check(s, &d->u.p)
-		                      : appstore_elf_check(s, &d->u.e, m->name))) {
-			uint32_t was = d->size;
-			int ret = made_open(m, bundle, d);
-			if (ret || (was && d->size != was)) {
-				d->size = 0;
-				unlock();
-				return -EIO;
-			}
+		if (!d->size ? made_open(m, bundle, d) != 0
+		             : !(pkg ? appstore_pkg_check(s, &d->u.p)
+		                     : appstore_elf_check(s, &d->u.e, m->name))) {
+			unlock();
+			return -EIO;
+		}
+		if (off >= d->size) {
+			unlock();
+			return 0;
 		}
 		int more = pkg ? appstore_pkg_sum(s, &d->u.p, off, 32 * 1024) : 0;
 		if (more > 0) {
@@ -1720,6 +1721,14 @@ static int g_ran_kind;
 
 /* --- Install and uninstall --------------------------------------------------------------------- */
 
+/* Whether updates leave out package BUNDLE. The job's work stands when that can't be saved. */
+static void note_omitted(const char *bundle, bool omit) {
+	int ret = sdk_preference(bundle, omit);
+	if (ret)
+		syslog(LOG_WARNING, "store: %s is not noted as %s (%d)\n", bundle,
+		        omit ? "uninstalled" : "installed", ret);
+}
+
 /* A line for the user from the store's outcome for NAME. */
 static int outcome(
         int ret, const char *name, const char *detail, bool upgrade, char *why, size_t len) {
@@ -2046,7 +2055,7 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 		appstore_replacing(&g_s, NULL, 0);
 	free(coming);
 	if (!ret && !packed && in->to == &g_s)
-		ret = sdk_preference(in->bundle, false);
+		note_omitted(in->bundle, false);
 	/* Installed now: the copy that ran without that has done its work. */
 	if (!ret && !packed && in->to == &g_s && g_ram && appstore_has_package(g_ram, in->bundle))
 		appstore_uninstall_package(g_ram, in->bundle, NULL, 0);
@@ -2172,7 +2181,7 @@ static int install(const char *path, const struct fw89_download_buffer *ram, boo
 		} else {
 			ret = appstore_install(&g_s, elf, flen, NULL, msg, sizeof(msg));
 			if (!ret)
-				ret = sdk_preference(g_s.installed, false);
+				note_omitted(g_s.installed, false);
 			if (!ret && g_ram && appstore_find(g_ram, g_s.installed))
 				appstore_uninstall(g_ram, g_s.installed, NULL, 0);
 			ret = outcome(ret, ret ? name : g_s.installed, msg, false, why, len);
@@ -2433,6 +2442,8 @@ static int uninstall(const char *arg, bool users, char *why, size_t len) {
 		struct appstore *s = memory ? g_ram : &g_s;
 		char msg[160] = "";
 		char omitted[APPSTORE_NAME_MAX + 1] = "";
+		char(*gone)[APPSTORE_NAME_MAX + 1] = memory ? NULL : calloc(APPSTORE_MAX, sizeof(*gone));
+		unsigned ngone = gone ? release_bundles(s, gone) : 0;
 		for (unsigned i = 0; !memory && i < s->n; i++) {
 			const struct appstore_module *m = &s->rec[i];
 			if (s->live[i] && m->managed && !strcmp(name, pkg ? m->bundle : m->name)) {
@@ -2440,15 +2451,20 @@ static int uninstall(const char *arg, bool users, char *why, size_t len) {
 				break;
 			}
 		}
-		ret = 0;
+		ret = memory || gone ? 0 : -ENOMEM;
 		if (!ret && users && !memory)
 			ret = drop_memory_users(arg, msg, sizeof(msg));
 		ret = ret     ? ret
 		      : users ? appstore_uninstall_users(s, name, pkg, msg, sizeof(msg))
 		      : pkg ? appstore_uninstall_package(s, name, msg, sizeof(msg))
 		            : appstore_uninstall(s, name, msg, sizeof(msg));
+		/* Its users' packages too, and what went before the job stopped. */
+		ngone = ngone ? release_gone(s, gone, ngone) : 0;
+		for (unsigned i = 0; i < ngone; i++)
+			note_omitted(gone[i], true);
 		if (!ret && *omitted)
-			ret = sdk_preference(omitted, true);
+			note_omitted(omitted, true);
+		free(gone);
 		if (!memory)
 			ram_relink();
 		const char *kept = pkg && !ret ? strstr(msg, ", but ") : NULL;
@@ -2460,7 +2476,7 @@ static int uninstall(const char *arg, bool users, char *why, size_t len) {
 		                  : ret == -ENOENT ? "store.not_installed"
 		                  : ret == -EBUSY  ? "store.lib_in_use"
 		                                   : "store.failed";
-		module_say(why, len, key, name, 0, kept && *lib ? lib : msg);
+		module_say(why, len, key, name, 0, kept && *lib ? lib : ret && !*msg ? reason(ret) : msg);
 		syslog(ret ? LOG_WARNING : LOG_INFO, "store: %s (%d)\n", why, ret);
 	}
 	step_to(-1);

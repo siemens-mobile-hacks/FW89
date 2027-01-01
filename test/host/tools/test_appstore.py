@@ -34,8 +34,8 @@ CORE = ['core_add', 'core_mul', 'core_take_app', 'core_value', 'memcpy', 'printf
 HAVE_TOOLS = shutil.which('arm-none-eabi-gcc') and shutil.which('qemu-arm')
 # storerun.elf under qemu-arm. Its store arena (the area's flash, the windows) is at a fixed place
 # below the code.
-ARM_FLAGS = ['-mcpu=arm926ej-s', '-marm', '-O1', '-g', '-std=c17', '-Wall', '-Wextra', '-Werror',
-             '--specs=rdimon.specs', '-Wl,-Ttext-segment=0x200000',
+ARM_FLAGS = ['-mcpu=arm926ej-s', '-marm', '-O1', '-g', '-std=c17', '-D_POSIX_C_SOURCE=200809L',
+             '-Wall', '-Wextra', '-Werror', '--specs=rdimon.specs', '-Wl,-Ttext-segment=0x200000',
              '-Wl,--section-start=.store_arena=0x100000']
 
 
@@ -166,6 +166,7 @@ class AppStore(unittest.TestCase):
             '"-Wall", "-Werror"]}' % headers)
         (cls.sdk / 'exports.txt').write_text('core 0.44\n' + '\n'.join(sorted(CORE)) + '\n')
         srcs = [HARNESS / 'storerun.c', ROOT / 'lib/appstore/src/emit.c',
+                ROOT / 'lib/appstore/src/release.c',
                 ROOT / 'lib/appstore/src/relocs.c'] + [
             lib / 'src' / f'{lib.name}.c' for lib in LIBS]
         incs = [f'-I{lib / "include"}' for lib in LIBS]
@@ -776,6 +777,22 @@ class AppStore(unittest.TestCase):
                       big, 'both', ',', 'list', ',', 'run', 'full0', ',', 'run', 'full1')
         self.assertEqual([n for n, _, _ in modules(out)], [f'full{i}' for i in range(5)])
         self.assertIn('full0 f 3 0', out)
+        # The same from a package's linked modules.
+        img = self.image('replacing-kept-bin')
+        linked = []
+        for elf, name in ((pads[0], 'full0'), (pads[1], 'full1'), (big, 'full1')):
+            pkg = self.tmp / f'{elf.stem}-kept.pkg89'
+            run(sys.executable, FW89PKG, 'pkg', '-o', pkg, '--name', 'both', '--version', '1.0', elf)
+            linked.append(self.tmp / f'{elf.stem}-kept.bin')
+            with zipfile.ZipFile(pkg) as z:
+                linked[-1].write_bytes(z.read(f'modules/{name}.bin'))
+        full0, full1, grown = linked
+        self.ok(img, 'install', full0, 'both', ',', 'install', full1, 'both', ',',
+                *[w for p in pads[2:] for w in ('install', p, ',')], 'list')
+        out = self.ok(img, 'replacing', 'both', ',', 'install', full0, 'both', ',', 'install',
+                      grown, 'both', ',', 'list', ',', 'run', 'full0', ',', 'run', 'full1')
+        self.assertEqual([n for n, _, _ in modules(out)], [f'full{i}' for i in range(5)])
+        self.assertIn('full0 f 3 0', out)
 
     def ok_or_not(self, image, *args):
         return self.store(image, *args).stdout
@@ -886,6 +903,48 @@ class AppStore(unittest.TestCase):
         self.assertIn('uninstall-users 0: mid uninstalled', out)
         self.assertEqual(modules(out), [('base', '1.0', 'ready'), ('pad1', '1.0', 'ready'),
                                         ('pad3', '1.0', 'ready')])
+
+    def test_bundles_gone(self):
+        """The factory's packages that an uninstall has removed, for the updates to leave out."""
+        img = self.image('gone')
+        base = self.build('u-base', 'chain.c', defines=['-DLIB="base"', '-DVER="1.0"',
+                                                        '-DFN=base_fn'])
+        mid = self.build('u-mid', 'chain.c', defines=['-DLIB="mid"', '-DVER="1.0"', '-DFN=mid_fn',
+                                                      '-DNEEDS="base"', '-DNEEDS_FN=base_fn'],
+                         opts=['--lib', base])
+        pads = [self.build(f'u-pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"', '-DPAD=100'],
+                           opts=opts)
+                for i, opts in ((1, ['--uses', 'base']), (2, ['--uses', 'mid']), (3, []))]
+        motd = self.tmp / 'gone-motd.txt'
+        motd.write_text('x')
+        # "app" is mid, pad2 and a file; pad1 is the user's own.
+        self.ok(img, 'install', pads[0], ',', 'managed', ',', 'install', base, ',', 'install', mid,
+                'app', ',', 'install', pads[1], 'app', ',', 'res', 'app', f'motd={motd}', ',',
+                'install', pads[2], host=True)
+
+        def gone(*args):
+            copy = self.image('gone-copy')
+            shutil.copy(img, copy)
+            out = self.ok(copy, 'bundles', ',', *args, ',', 'gone', ',', 'list', host=True)
+            self.assertIn('bundles: base app pad3\n', out)
+            return re.search(r'^gone:(.*)$', out, re.M)[1].split(), out
+        found, out = gone('uninstall-users', 'base.pkg89')
+        self.assertIn('uninstall-users 0', out)
+        self.assertEqual(found, ['base', 'app'])
+        self.assertEqual(modules(out), [('pad3', '1.0', 'ready')])
+        self.assertEqual(gone('uninstall-package', 'base')[0], [])  # refused: others use it
+        self.assertEqual(gone('uninstall', 'pad3')[0], ['pad3'])
+        # Stopped half way: only what is gone whole. An update completes the rest.
+        seen = []
+        for n in range(20):
+            found, out = gone('fail', n, ',', 'uninstall-users', 'base.pkg89')
+            left = {line.split(' bundle ')[1].split()[0] for line in out.splitlines()
+                    if line.startswith('module ')}
+            self.assertEqual(set(found), {'base', 'app', 'pad3'} - left)
+            seen.append(tuple(found))
+            if 'uninstall-users 0' in out:
+                break
+        self.assertEqual(sorted(set(seen), key=len), [(), ('app',), ('base', 'app')])
 
     def test_in_memory(self):
         """Packages run without installing them: a store in memory, its modules linked to its own

@@ -9,7 +9,10 @@
  *     | compact | replacing BUNDLE... | space | run NAME [ARGS...] | title NAME | users NAME[.pkg89]
  *     | uninstall-users NAME[.pkg89] | open NAME | call NAME [ARGS...] (its main, while open)
  *     | reset NAME | held NAME | close NAME | data NAME (its variables' checksum)
- *     | scribble NAME (over them) | ram COMMAND
+ *     | scribble NAME (over them) | ram COMMAND | managed (later installs are the factory's)
+ *     | bundles (remembers the managed ones) | gone (those of them that are) | fail N
+ *
+ * "fail N": the write after N more ones does nothing and returns an error, once.
  *
  * "ram" does COMMAND in a store in memory, whose modules may use the area's libraries: it starts
  * empty and ends with the program. Its blocks are checked: none leaks, none is freed twice.
@@ -42,7 +45,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "appstore/appstore.h"
+#include "appstore/release.h"
 
 #define FLASH_SIZE 0x60000u
 #define DATA_SIZE  0x20000u
@@ -79,6 +82,7 @@ static uint8_t weak[FLASH_SIZE / BLOCK]; /* blocks whose erase was cut */
 static int readonly_span = -1; /* --readonly: writes there are an error */
 static uint32_t head;          /* --head */
 static long writes;
+static long fail_in = -1; /* "fail" */
 static uint32_t core_id = 1;
 static const char *core_version = "0.44";
 static struct elfload_abi abi[] = {{"fw89_app_definition", 1, 1}};
@@ -178,6 +182,8 @@ static int program(void *ctx, uint32_t addr, const void *src, size_t len) {
 		printf("error: program %08lx+%lu outside the area\n", (unsigned long)addr, (unsigned long)len);
 		exit(3);
 	}
+	if (fail_in >= 0 && !fail_in--)
+		return -EIO;
 	if (addr - FLASH_BASE < head) {
 		printf("error: program %08lx under the area's start\n", (unsigned long)addr);
 		exit(3);
@@ -599,6 +605,18 @@ static int command(struct appstore *s, int argc, char **argv) {
 			argv[1][clen - 6] = 0;
 		ret = appstore_uninstall_users(s, argv[1], pkg, why, sizeof(why));
 		printf("uninstall-users %d: %s\n", ret, why);
+	} else if (!strcmp(cmd, "managed")) {
+		s->e.managed = true;
+	} else if (!strcmp(cmd, "fail") && argc == 2) {
+		fail_in = atol(argv[1]);
+	} else if (!strcmp(cmd, "bundles") || !strcmp(cmd, "gone")) {
+		static char names[APPSTORE_MAX][APPSTORE_NAME_MAX + 1];
+		static unsigned n;
+		n = *cmd == 'b' ? release_bundles(s, names) : release_gone(s, names, n);
+		printf("%s:", cmd);
+		for (unsigned i = 0; i < n; i++)
+			printf(" %s", names[i]);
+		printf("\n");
 	} else if (!strcmp(cmd, "limit") && argc == 2) {
 		ram_limit = (uint32_t)strtoul(argv[1], NULL, 0);
 	} else if (!strcmp(cmd, "open") && argc == 2) {
