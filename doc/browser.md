@@ -35,6 +35,8 @@ limits and its tests are in its `README.md`.
   that doesn't fit, or that finds less memory free, is shown as text under the title "Text: page
   limit"; music and telephony go on. On the S75 with both running, a 150 KB page with pictures takes
   4.7 MB and leaves 7.8 MB free.
+- **A link from another app** opens in the page's place, whatever was open over the page: a list, a
+  field, a question or a menu is closed, with what was typed there and not sent. Downloads go on.
 - Its texts are in English only.
 
 ## HTTPS: the SDK's TLS client (`sdk/src/tls.c`, `fw89/tls.h`)
@@ -154,8 +156,10 @@ until the PDP context is up: the modem app adds the DNS servers of the context's
 device comes up (`third_party/siegsm/third_party/osmocom/port/inproc/l23_pdp.c`, which reads the PCO
 the SM's activate-accept carries and hands the servers to `os/nuttx/siegsm/net.c` through SieGSM's
 `siegsm_net_dns_server()`; the built-in cell's resolver is 10.0.2.3, `fw89 net status` lists it as
-`net: dns ADDRESS`). The same file caps SNDCP's uplink N201-U at 240 bytes for the built-in cell,
-which drops longer uplink LLC frames ([emu-gaps](emu-gaps/README.md#fixed-upstream)).
+`net: dns ADDRESS`). The client holds one server: during a Bluetooth or USB gateway session it is the
+gateway's, and the operator's last one takes its place afterwards (`platform/net.h`). The same file
+caps SNDCP's uplink N201-U at 240 bytes for the built-in cell, which drops longer uplink LLC frames
+([emu-gaps](emu-gaps/README.md#fixed-upstream)).
 
 The modem app's TUN is `os/nuttx/siegsm/osmo_tun.c`: `osmo_tundev` is `/dev/net/tun` (`TUNSETIFF`,
 non-blocking, registered in layer23's select loop as an `osmo_fd` with a write queue, as

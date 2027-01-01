@@ -18,6 +18,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 
 
+def text_pdf(streams, fonts):
+    """A page with these streams, and with Identity-H fonts /F0 to that number."""
+    cmap = b'1 beginbfrange <0001> <0002> <0041> endbfrange'
+    objects = [b'<</Type/Catalog/Pages 2 0 R>>', b'<</Type/Pages/Count 1/Kids[3 0 R]>>',
+               b'<</Type/Page/Parent 2 0 R/MediaBox[0 0 240 320]/Contents[%s]/Resources<</Font<<%s>>>>>>'
+               % (b' '.join(b'%d 0 R' % (5 + i) for i in range(len(streams))),
+                  b''.join(b'/F%d %d 0 R' % (i, 5 + len(streams) + i) for i in range(fonts)))]
+    for body in (cmap, *streams):
+        objects.append(b'<</Length %d>>\nstream\n%s\nendstream' % (len(body), body))
+    objects += [b'<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 4 0 R>>'] * fonts
+    return b'%PDF-1.4\n' + b''.join(
+        b'%d 0 obj\n%s\nendobj\n' % (i, body) for i, body in enumerate(objects, 1))
+
+
 def pdf(armored=False, glyphs=False, predictor=None, graphics=False):
     data = bytearray(b'%PDF-1.4\n')
     offsets = {}
@@ -228,6 +242,23 @@ def main():
                     b'endstream\nendobj\n'):
             (root / 'locked.pdf').write_bytes(body + end)
             assert run('--error', 'locked.pdf') == b'encrypted\n', end
+        (root / 'large.pdf').write_bytes(pdf().ljust(6 * 1024 * 1024 + 1))
+        assert run('--error', 'large.pdf') == b'large\n'
+        (root / 'large.pdf').write_bytes(pdf().ljust(6 * 1024 * 1024))
+        assert run('--error', 'large.pdf') == b'open\n'
+        # One text object in two streams, the second of which goes on with its lines.
+        first = b'BT /F1 18 Tf 20 250 Td (One) Tj'
+        rest = b'0 -30 Td (Two) Tj 0 -30 Td (Three) Tj ET BT 20 100 Td (Four) Tj ET'
+        for streams in [(first + b' ' + rest,), (first, rest)]:
+            (root / 'parts.pdf').write_bytes(text_pdf(streams, 1))
+            assert run('parts.pdf') == b'[0]One\nTwo\nThree\nFour\n', streams
+        # A font chosen before the text object; more fonts than are kept, and the first again.
+        (root / 'font.pdf').write_bytes(text_pdf([b'/F0 9 Tf BT 20 250 Td <00010002> Tj ET'], 1))
+        assert run('font.pdf') == b'[0]AB\n'
+        fonts = [*range(40), 0, 39, 1]
+        lines = b' 0 -5 Td '.join(b'/F%d 9 Tf <00010002> Tj' % i for i in fonts)
+        (root / 'fonts.pdf').write_bytes(text_pdf([b'BT 20 250 Td ' + lines + b' ET'], 40))
+        assert run('fonts.pdf') == b'[0]' + b'AB\n' * len(fonts)
         nested = pdf(glyphs=True).replace(b'/Type/Page/', b'/Group<</Type/Group>>/Type/Page/')
         (root / 'glyphs.pdf').write_bytes(nested)
         assert run('glyphs.pdf') == b'[0]FW89\nNext\n[1]Page two (end)\n'
@@ -324,6 +355,29 @@ def main():
             assert sorted(packed.namelist()) == ['first', 'other']
             assert packed.read('first') == data
             assert packed.read('other') == data * 1024
+        # Names the card's FAT refuses. Two that become the same: the first stays, and it ends.
+        (root / 'card').mkdir()
+        with zipfile.ZipFile(root / 'marks.zip', 'w') as z:
+            z.writestr('why?/"a*b".txt', data)
+            z.writestr('why?/<c>|d', data * 2)
+        run('marks.zip', '/card/marks', '-1')
+        assert (root / 'card/marks/why_/_a_b_.txt').read_bytes() == data
+        assert (root / 'card/marks/why_/_c__d').read_bytes() == data * 2
+        run('marks.zip', 'marks', '-1')
+        assert (root / 'marks/why?/"a*b".txt').read_bytes() == data
+        with zipfile.ZipFile(root / 'same.zip', 'w') as z:
+            z.writestr('a?', data)
+            z.writestr('a*', data * 2)
+        run('same.zip', '/card/same', '-1', ok=False)
+        assert (root / 'card/same/a_').read_bytes() == data
+        assert run('--zip', 'one', 'full') == b'full\n'
+        assert not (root / 'one.zip').exists()
+        (root / 'deep' / '/'.join('d' * 17)).mkdir(parents=True)
+        assert run('--zip', 'deep', '-') == b'deep\n'
+        (root / 'many').mkdir()
+        for i in range(2048):
+            (root / 'many' / str(i)).touch()
+        assert run('--zip', 'many', '-') == b'many\n'
         run('pack', 'one')
         run('pack', 'one', ok=False)
         with zipfile.ZipFile(root / 'one.zip') as packed:

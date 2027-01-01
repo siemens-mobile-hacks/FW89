@@ -58,6 +58,7 @@ public class Display {
 	private boolean menuOpen;
 	private int menuIndex;
 	private Vector menuCommands;
+	private final Vector menuKeys = new Vector(); /* pressed in the menu and still down, of Integer */
 	public final Object lock = new Object(); /* public for the game package: GameCanvas flushes */
 	/* A canvas's size: the screen's, or the size Centre.ON gives (getWidth, getHeight). */
 	public int cw, ch;
@@ -185,7 +186,7 @@ public class Display {
 	private void showAlert(Alert a, Displayable next) {
 		show(a);
 		a.nextDisplayable = next;
-		a.shownAt = System.currentTimeMillis();
+		a.shownAt = Native.monotonicMs();
 		alert = a;
 	}
 
@@ -211,7 +212,7 @@ public class Display {
 	private long alertLeft() {
 		if (alert == null || !alert.timed() || alert.nextDisplayable == null && alert.listener == null)
 			return -1;
-		return Math.max(0, alert.timeout - (System.currentTimeMillis() - alert.shownAt));
+		return Math.max(0, alert.timeout - (Native.monotonicMs() - alert.shownAt));
 	}
 
 	public void setCurrentItem(Item item) {
@@ -295,7 +296,7 @@ public class Display {
 		long at;
 	}
 
-	/* Runs r on the event loop's thread once the time has come; an r already waiting gets the
+	/* Runs r on the event loop's thread once Native.monotonicMs() is at; an r already waiting gets the
 	   new time. Public for the silent players. */
 	public void schedule(Runnable r, long at) {
 		synchronized (lock) {
@@ -395,7 +396,7 @@ public class Display {
 			        current != null && current.resized))
 				return true;
 			Timer t = nextTimer();
-			return t != null && System.currentTimeMillis() >= t.at;
+			return t != null && Native.monotonicMs() >= t.at;
 		}
 	}
 
@@ -438,7 +439,7 @@ public class Display {
 			long t = alertLeft();
 			Timer timer = nextTimer();
 			if (timer != null) {
-				long left = Math.max(0, timer.at - System.currentTimeMillis());
+				long left = Math.max(0, timer.at - Native.monotonicMs());
 				t = t < 0 ? left : Math.min(t, left);
 			}
 			return (int)Math.min(t, Integer.MAX_VALUE);
@@ -480,7 +481,7 @@ public class Display {
 		Timer due;
 		synchronized (lock) {
 			due = nextTimer();
-			if (due != null && System.currentTimeMillis() >= due.at)
+			if (due != null && Native.monotonicMs() >= due.at)
 				timers.removeElement(due);
 			else
 				due = null;
@@ -569,9 +570,9 @@ public class Display {
 		synchronized (lock) {
 			if (painter == me || !front)
 				return;
-			long end = waitMs < 0 || painter == null ? 0 : System.currentTimeMillis() + waitMs;
+			long end = waitMs < 0 || painter == null ? 0 : Native.monotonicMs() + waitMs;
 			while (painter != null) {
-				long left = waitMs < 0 ? 0 : end - System.currentTimeMillis();
+				long left = waitMs < 0 ? 0 : end - Native.monotonicMs();
 				if (left < 0 || waitMs >= 0 && left == 0)
 					return;
 				try {
@@ -754,7 +755,7 @@ public class Display {
 
 		/* The event loop's timer. */
 		public void run() {
-			long now = System.currentTimeMillis();
+			long now = Native.monotonicMs();
 			if (key == 0)
 				return;
 			if (now - seen > HELD_MS) {
@@ -774,7 +775,7 @@ public class Display {
 
 	/* Notes a key for its repeats. */
 	private void hold(int type, int keyCode) {
-		long now = System.currentTimeMillis();
+		long now = Native.monotonicMs();
 		Held h = null;
 		for (int i = 0; i < held.length; i++) {
 			if (held[i].key == keyCode)
@@ -804,7 +805,8 @@ public class Display {
 	/* The event loop: a key of the phone (type 1 press, 2 release, 3 repeat). */
 	public void handleEvent(int type, int keyCode) {
 		Displayable d;
-		hold(type, keyCode);
+		boolean menus = ofMenu(type, new Integer(keyCode));
+		hold(menus ? 2 : type, keyCode);
 		synchronized (lock) {
 			d = current;
 			int bit = GameCanvas.bitFor(keyCode);
@@ -828,8 +830,21 @@ public class Display {
 			requestRepaint(d, 0, 0, sw, sh);
 			return;
 		}
-		if (type != 3 || !(d instanceof Canvas))
+		if (!menus && (type != 3 || !(d instanceof Canvas)))
 			deliver(type, keyCode, d);
+	}
+
+	/* Whether the event is of a key pressed in the menu: its repeats and its release aren't the
+	   screen's, also when the press closed the menu. */
+	private boolean ofMenu(int type, Integer key) {
+		synchronized (lock) {
+			boolean menus = type == 1 ? menuOpen : menuKeys.contains(key);
+			if (type != 3)
+				menuKeys.removeElement(key);
+			if (type == 1 && menus)
+				menuKeys.addElement(key);
+			return menus;
+		}
 	}
 
 	private static void deliver(int type, int keyCode, Displayable d) {

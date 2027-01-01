@@ -39,6 +39,7 @@ REACH = {THM_CALL: 0x3FFF00, PC24: 0x1FFFF00, CALL: 0x1FFFF00, JUMP24: 0x1FFFF00
 FAR_SIZE = {'.text': 0x3000, '.sdram_text': 0x1000}
 FAR_AT = 0x200000  # in the middle of the largest .text a Thumb call crosses from both ends
 PAGE = 0x1000
+DETOURS = 2 * PAGE  # the linker's own, 8 bytes each, at the end of .text
 CACHE_WAY = 0x2000  # 8 KiB, the larger of the ARM926's 4-way caches: 32 KiB
 SLOTS = {'.text': '_fw89_slots_flash', '.sdram_text': '_fw89_slots_sdram'}
 # Room for new slots, and for the SDRAM areas with others behind them: when one is full, what is there
@@ -399,7 +400,7 @@ class Area:
         # ARM ld can append veneers after the last executable input, at
         # .fw89.text_end. Keep that tail out of the holes for new sections.
         # Existing places still win, including those in a previously full block.
-        self.tail = PAGE if name == '.text' else 0
+        self.tail = DETOURS if name == '.text' else 0
         self.end = old.get(f'{name} end', (0, 0))[0]
         self.busy, self.first = list(taken), not self.end
 

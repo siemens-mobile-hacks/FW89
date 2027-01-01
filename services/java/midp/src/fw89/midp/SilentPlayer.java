@@ -146,7 +146,7 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, StopTim
 	public static void after(Runnable end, long ms, int loops) {
 		Display d = Display.instance();
 		if (d != null)
-			d.schedule(end, System.currentTimeMillis() + (ms > 0 ? ms * loops : SILENT_MS));
+			d.schedule(end, Native.monotonicMs() + (ms > 0 ? ms * loops : SILENT_MS));
 		else
 			end.run();
 	}
@@ -279,8 +279,15 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, StopTim
 	}
 
 	public void setMute(boolean mute) {
+		boolean changed = muted != mute;
 		muted = mute;
+		volumeSet(changed);
+	}
+
+	private void volumeSet(boolean changed) {
 		soundLevel(effectiveLevel());
+		if (changed)
+			post(PlayerListener.VOLUME_CHANGED, this);
 	}
 
 	/* The level the sound plays at: 0 when muted. */
@@ -293,8 +300,9 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, StopTim
 	}
 
 	public int setLevel(int level) {
+		int before = this.level;
 		this.level = level < 0 ? 0 : level > 100 ? 100 : level;
-		soundLevel(effectiveLevel());
+		volumeSet(this.level != before);
 		return this.level;
 	}
 

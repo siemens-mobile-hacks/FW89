@@ -201,6 +201,10 @@ returns home. At home, END opens the system Phone menu, where you can restore th
 built-in home. The shell owns the lock screen. A startup interrupted during the first
 minute can restore the previous home, so verify the selection after a restart.
 
+A launcher that closes starts again the next time the idle screen is needed. If it closed within its
+first minute or had no memory to start, the built-in home stands in until another screen has been
+open. The held switcher key (Stop current app) closes it from a child screen only.
+
 ## A module
 
 ```c

@@ -7,16 +7,20 @@ and memory, the viewer's behaviour, speed and tests. The viewer's screens and ke
 
 The calls are `mediad/picture.h` in `services/mediad`, and the same as `fw89/picture.h` in the SDK:
 
-- `pic_probe` tells what a file is from its first bytes.
+- `pic_probe` tells what a file is from its first bytes. For a GIF it also counts the frames, which
+  reads the whole file; `pic_probe_still` stops at the first one.
 - `pic_open` decodes it to RGB565, fitted into a box with its aspect kept and never enlarged.
 - `pic_next` gives an animation's next frame.
 
-They run on the caller's thread; a progress callback (0 to 1000) can cancel.
+They run on the caller's thread; a progress callback (0 to 1000) can cancel, also while a GIF's
+frames are counted.
 
 | Option | Effect |
 |---|---|
 | `crop` | decodes only a rectangle of the picture, in its own pixels before any Exif turn. Every decoder takes it; JPEG skips what lies outside |
-| `PIC_OPEN_PREVIEW` | only a JPEG's Exif thumbnail; `-ENOENT` without one |
+| `PIC_OPEN_PREVIEW` | only a JPEG's Exif thumbnail; `-ENOENT` without one, for other formats from the first bytes |
+| `PIC_OPEN_STILL` | an animated GIF's first frame as a still; the rest of the file isn't read |
+| `PIC_OPEN_THUMB` | a JPEG's Exif thumbnail if it has one that decodes, else the picture. The box is for the picture turned upright |
 | `PIC_OPEN_NATIVE` | a JPEG at libjpeg-turbo's own M/8 scale without a second scaling: up to about twice the box. Pictures uses it only at 1:1 |
 
 ## Decoders
@@ -132,8 +136,10 @@ So a phone refuses a WebP of a few megapixels with "Not enough memory" instead o
   small pictures and icons can be looked at pixel by pixel.
 - **Keys:** Centre switches between Fit and 1:1 (2:1 for a picture that fits), `7` zooms in, `*`
   out, `#` or `9` toggles full screen.
-- **Files has no thumbnails:** they would cost a decode of every picture in a folder and a cache of
-  about 2.6 KB a picture.
+- **Gallery and the grid in Files** open each picture with `FW89_PICTURE_MODE_THUMBNAIL`
+  (`PIC_OPEN_THUMB` and `PIC_OPEN_STILL`) on a thread of their own, and keep the copies of the page
+  that shows. Leaving doesn't wait for a read: the thread ends by itself and frees what it held.
+  Only a video opened from the grid waits for it, since the video needs the memory.
 
 ## Speed
 

@@ -161,3 +161,32 @@ key send
 saw ussd *100#
 expect dial+error
 shot disabled-ru
+
+# It goes with the app it was shown over: a digit opens the dialler.
+cfg lang=en
+key end
+key end
+svc telephony refuse 0
+ui app-open settings
+expect settings/probe
+ussd network Hello
+expect ussd
+key app_switcher
+key left
+key hash
+key soft_right
+expect home
+key 5
+expect dial
+key end
+
+# With the screen dark an open editor needs no time, and its cursor doesn't blink.
+cfg noanim=0
+ussd network-ask Name?
+key 7
+expect editor
+powerd screen off
+wait 1000
+rests 1000
+powerd screen on
+expect editor

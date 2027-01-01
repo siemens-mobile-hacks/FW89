@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """tools/re/stock_volumes.py and tools/sgold/full.py's use of it: the partition table of a
-synthetic flash (hand-assembled, no stock bytes) gives the volumes' runs in the stock's order,
+synthetic flash (hand-assembled, no stock bytes) gives the volumes' runs in the stock's order, its
+drive table their id limits and piece sizes,
 --check accepts a map of the board's and refuses another, and the installer refuses a stock that
 keeps a volume inside FW89's windows. With FW89_STOCK_DUMPS set (a directory of the owner's
 fullflashes), every SGOLD dump in it must match its board (doc/hw/sgold-ffs.md)."""
@@ -24,8 +25,12 @@ BASE = 0xA0000000
 BLOCK = 0x20000
 
 
-def flash(volumes, model=b'C75'):
-    """A 32 MiB flash with the BC65 marker, MODEL and a partition table of VOLUMES' runs."""
+IDS = {'FFS': (0xFFFA, 1024), 'FFS_B': (0x1000, 1024), 'FFS_C': (0x4000, 1024)}
+
+
+def flash(volumes, model=b'C75', drives=IDS):
+    """A 32 MiB flash with the BC65 marker, MODEL, a partition table of VOLUMES' runs and a drive
+    table of DRIVES' ids and piece sizes."""
     data = bytearray(b'\xff' * (32 << 20))
     data[0x870:0x878] = b'BC65'.ljust(8, b'\0')
     data[0x210:0x210 + len(model) + 1] = model + b'\0'
@@ -44,6 +49,8 @@ def flash(volumes, model=b'C75'):
         at = table + stock_volumes.ENTRY * i
         struct.pack_into('<I', data, at, BASE + label)
         struct.pack_into('<II', data, at + 0x14, len(blocks), BASE + list_at)
+    for i, (name, (ids, piece)) in enumerate(drives.items()):
+        struct.pack_into('<12sIHHI', data, 0xA00008 + 0x20 * i, name.encode(), BASE, 1, ids, piece)
     return bytes(data)
 
 
@@ -87,6 +94,16 @@ class StockVolumes(unittest.TestCase):
                         del volumes['EXIT']
                     problems = stock_volumes.check(self.scan(flash(volumes, model)))
                     self.assertTrue(problems and 'EXIT' in problems[0], problems)
+
+    def test_drives(self):
+        """The ids each volume's index holds: FW89 gives none out past them, and the piece sizes."""
+        result = self.scan(flash(board_map('a'), b'S65'))
+        self.assertEqual({n: d['ids'] for n, d in result['drives'].items()},
+                         {'FFS': 'FFFA', 'FFS_B': '1000', 'FFS_C': '4000'})
+        for other in ({**IDS, 'FFS_B': (0xC00, 1024)}, {**IDS, 'FFS': (0xFFFA, 2048)}, {}):
+            with self.subTest(drives=other):
+                problems = stock_volumes.check(self.scan(flash(board_map('a'), b'S65', other)))
+                self.assertTrue(problems and 'drive table' in problems[0], problems)
 
     def test_disk(self):
         """FW89's disk (D116) of every map holds the stock's volumes and misses the kept regions,

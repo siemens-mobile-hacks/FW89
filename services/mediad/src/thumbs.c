@@ -457,11 +457,11 @@ static int pic_err(int err) {
 static int fit_picture(const char *path, uint16_t w, uint16_t h, uint32_t bg, struct acc *a) {
 	struct pic_info info;
 	struct pic *p;
-	int ret = pic_probe(path, &info);
+	int ret = pic_probe_still(path, &info);
 	memset(a, 0, sizeof(*a));
 	if (ret)
 		return pic_err(ret);
-	struct pic_opts o = {.bg = bg};
+	struct pic_opts o = {.bg = bg, .flags = PIC_OPEN_STILL};
 	if ((uint64_t)info.w * h > (uint64_t)info.h * w) {
 		o.max_h = h;
 		o.max_w = (uint32_t)((uint64_t)info.w * h / info.h) + 1;

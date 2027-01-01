@@ -819,9 +819,11 @@ packages. The SIM menu stays separate.
 | Alarm (`alarm`) | Centre switches an alarm on or off, Options changes or deletes it. [Alarm](#alarm) |
 | World time (`world_time`) | Cities selects the displayed clocks. Keep at least one. The package includes time zone transitions for 22 cities from 1970 through 2100. |
 
-Notes holds 128 local UTF-8 files of up to 1023 bytes each. Calendar holds 64
-events with titles up to 96 UTF-8 bytes, which the title's editor counts. Type dates as DDMMYYYY or
-YYYYMMDD and times as HHMM. Events may be all-day, timed or recurring. Editing or deleting a repeating
+Notes holds 128 UTF-8 files of up to 1023 bytes each, in the phone's memory with a card in or out. Notes
+in its folder on the card, where SDK 1.1 kept them, come to the phone when it opens: under their own
+number or the next free one, and the pin with its note. Those without room stay on the card. Calendar
+holds 64 events with titles up to 96 UTF-8 bytes, which the title's editor counts. Type dates as DDMMYYYY
+or YYYYMMDD and times as HHMM. Events may be all-day, timed or recurring. Editing or deleting a repeating
 event changes the whole series. *Back* asks before it drops changes to an event. Each event has a
 reminder ([Reminders](#reminders)); a new one's comes 15 minutes before it. A day also shows the
 birthdays of Contacts, first; Centre opens the contact.
@@ -829,9 +831,10 @@ There are no locked notes. Calendar and the date calculator cover 1900 through 2
 calendar holds 64 events. When it is full, a new one offers to delete those that are over (events that repeat
 stay), and nothing is deleted without that answer. A damaged calendar
 file opens with the events that can be read; the old file stays beside it as
-`calendar/events-v2.damaged1` (to `9`), and a dialog says so. The file of an FW89 without reminders,
-`calendar/events-v1`, is read once and stays; its events get the reminder of a new one, from the first
-time Calendar opens.
+`calendar/events-v2.damaged1` (to `9`), and a dialog says so. If there is no room for the good events,
+Calendar says that instead of opening, and its file and the reminders stay as they are. The file of an
+FW89 without reminders, `calendar/events-v1`, is read once and stays; its events get the reminder of a
+new one, from the first time Calendar opens.
 
 In Notes, event titles and message bodies, press **Send** to open editing tools.
 A held `*` opens them too. Choose Select text and move with the arrows, or choose Select all. Copy and Cut
@@ -1001,9 +1004,12 @@ remain accessible.
 Use Clipboard to review a mixed queue, change an operation, locate the source or remove a
 queued item. Paste asks for confirmation in the destination folder and takes each file as it is
 then, changed since or not. One that is gone is named and the others go on. Completed items leave
-the queue. Files copied into their own folder get a new name. Copy and Move in the main Options sheet still open the destination picker.
+the queue. Files copied into their own folder get a new name. An entry that is queued already isn't
+queued again, and a paste that has nothing to do says why: a folder can't go into itself, a move is
+there already, or the name is taken. Copy and Move in the main Options sheet still open the destination picker.
 New file suggests .txt, wants a name before it, and offers to open the result in the Viewer's editor.
-A taken name stays in the prompt. Attributes offers Keep, Set and Clear for supported bits
+A taken name stays in the prompt. An editor belongs to the folder and entry it was opened for: when one of
+them is gone by the time it is confirmed, the phone says so and changes nothing. Attributes offers Keep, Set and Clear for supported bits
 and can include a folder's contents. On FAT these are read-only, hidden, system and archive.
 Other writable volumes offer read-only on regular files.
 
@@ -1020,6 +1026,11 @@ Choose the tag generation and a field. Existing ID3v2.2, v2.3 and v2.4 tags keep
 New v2 tags default to v2.4. ID3v1 and v1.1 text edits accept ASCII within the byte limit.
 Saving one generation preserves the other. With both generations present, a v2 change
 that fits v1 can also be saved to both tags. Stop playback of the file before saving.
+The new file replaces the song as a whole, so a power cut leaves the old one or the new one. A song that
+is there only as `NAME.mp3.bak`, with its `NAME.mp3.new` beside it, was cut in an older firmware's save.
+It gets its name back when Files lists the folder. So does a file of an app's that is there only as
+`NAME.~fw`, a replacement (`fw89_file_replace`) that a power cut interrupted, except on a read-only drive.
+When a folder can't be read to its end, the entries read stay listed and a dialog says what went wrong.
 Music also plays iMelody (.imy). Picture Viewer displays Siemens BMX strips of four stacked
 BMP frames.
 
@@ -1056,7 +1067,8 @@ the sizes of rows not shown yet read within 60 ms. *Done* (right softkey) ends i
   one *Cancel*, one result. Entries are finished one after the other; a move deletes an entry's
   original before the next begins.
 - Space, names the destination doesn't take, a folder going into itself and two entries that get
-  the same name there are found out before anything is written.
+  the same name there are found out before anything is written. What only moves within its drive needs
+  no space.
 - When a name is taken there, the sheet of a [single copy](#copying-onto-something-that-is-there) asks
   while the operation runs, with *Skip* added; for a folder it is *Write into*, *Replace*, *Skip* and
   *Keep both*. An answer for all holds for every further entry and for the files inside the folders;
@@ -1316,12 +1328,19 @@ and *Open as hex* remain available.
   Limits are 6 MiB per file, 32768 objects, 2048 pages, 512 KiB per decoded stream
   (up to 2 MiB for Flate or LZW images and 8 MiB for one-bit images when memory permits),
   2 MiB of expanded object streams and about 32 KiB of reflowed UTF-8 per page. Complex pages can render partially.
+  Under *Cannot read this file* the phone says when the PDF is over the limit, the memory isn't enough,
+  the file is gone or the card was removed.
 - **Archive Manager** lists relative names and sizes where known. Centre extracts the selected
   entry. In ZIP folders the left softkey opens Options, including Extract all. In the flat
   list it extracts all entries directly. Extraction opens a folder picker beside the archive.
   Press Left to go up to the drives, Centre to enter a folder, then the left softkey to
-  extract into a new folder named after the archive with `.out1`, `.out2`, etc. Choose
+  extract into a new folder named after the archive with `.out1`, `.out2`, etc. Every folder but
+  the phone's own `fw89var` can be chosen. Choose
   Phone for a read-only card. After an error, *Extract to* reopens the drive list.
+  In names that go to the card, `_` takes the place of `?`, `*`, `"`, `<`, `>` and `|`, which FAT refuses.
+  Two entries with the same name end the extraction; the first one stays. Preview takes files up to 4 MiB.
+  While an archive is extracted or a ZIP is created, another one isn't opened: the running job stays in
+  front with *Still working on this archive*, and *Cancel* ends it.
   Selecting a directory includes its contents. ZIP, RAR and RAR5, TAR, CPIO,
   gzip, Zstandard, bzip2 and Unix compress are supported, including compressed TAR files,
   bzip2-compressed ZIP entries, CBZ and CBR. Support depends on the compression method and
@@ -1332,6 +1351,8 @@ and *Open as hex* remain available.
   in the active folder and shows its contents. Level 0 stores files unchanged and levels 1–9 use
   Deflate. Existing files are never replaced. The limits are 2048 entries, 128 MiB of
   uncompressed data per operation, 511 bytes per path and 16 levels of recursion when creating.
+  Under *Cannot create ZIP* the phone says why: a limit, a full or read-only drive, or a file that is gone.
+  Cancelled, creating removes the unfinished ZIP and closes Archive Manager.
   Extraction shows a progress dialog. Cancelled, it removes
   the new folder with what it wrote; after an error the completed files remain, and the
   folder goes if there are none. The checksum of a gzip, bzip2 or Zstandard archive comes at
@@ -1390,7 +1411,12 @@ Viewer streams the result to a sibling `.tmp` file, so the drive needs room for 
 It preserves the BOM, line endings and untouched bytes, checks for external changes and
 refuses to overwrite an existing `.tmp`. Cancel a save to keep working on the draft.
 **Undo save** restores the previous section while the file stays open. Viewer keeps only
-the replaced bytes in phone storage and removes them on undo or when the file closes.
+the replaced bytes, in the app's folder on the card or without a card in the phone, and removes them on
+undo or when the file closes.
+
+Another file opened from elsewhere closes the editor. If its text was changed, Viewer first asks
+over it: Save and Discard go on to the other file, and Back stays with this one. A text that can't be saved
+stays in its editor too.
 
 ### Apps
 
@@ -1437,7 +1463,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |
 | `phone` | *SIM and network* (`apps/settings/phone.c`, `network.c`): Network ›, Access point ›, Answer automatically (toggle, off by default: a wired headset answers after 11 s of ringing), SIM codes ›, Fixed dialling ›; [below](#sim-and-network) | centre opens or toggles; 1–5 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
-| `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Call vibration, Message vibration, Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
+| `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Call vibration, Message vibration, Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys and a headset's change Media from anywhere, also on the open page | Up/Down choose, Left/Right change, centre toggles |
 | `display` | Brightness and Backlight | Left/Right adjusts brightness. Centre opens Backlight |
 | `appearance` | [Color scheme](themes.md), [Icons](icon-packs.md), Fonts, Wallpaper, Status bar, Idle widgets, 3×3 menu and Task Switcher | Centre opens a page, restores the scheme's wallpaper or toggles 3×3 |
 | `status-bar` | CPU Freq and %, Free RAM and Battery % ([status bar](#status-bar)) | Centre toggles a reading or opens Battery % |
@@ -1458,7 +1484,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 and SL65: *When closing the slider*: Do nothing, Lock on the idle screen, Always lock ([Keypad lock](#keypad-lock)); the slider's "Sounds" (a tone at each end, at the key tones' level, off by default) | centre chooses |
 | `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Format card on phones with a slot: a question, then *Formatting the card* with the percentage, which goes on behind Hide, and a toast or the reason it failed ([storage.md](../storage.md#formatting-a-card)); Drive sizes on installed images: the sizes of the application area and the drive, ←→ changes them, Next, then # moves the border and keeps the files (D155), with the same progress as Erase drives and *Moving 3 of 12 blocks*; a size the files or the applications don't fit brings the choice back with the reason; Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Format card, Erase drives or Finish format |
 | `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones also list 26 MHz "Saves the most", with 52 MHz as "Best effort"; their RAM boot has 104 MHz as its default. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
-| `reset` | Settings' dialog: every setting back to its default, the sound profiles too; files, music, alarms, the time and its zone stay. A toast confirms | left softkey resets |
+| `reset` | Settings' dialog: every setting back to its default, the sound profiles, the launcher and the screenshot folder too; files, music, alarms, the time and its zone stay. A toast confirms | left softkey resets |
 | `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on the phone's drive and, with a slot, the card, Battery › (voltage and level). An app of its own (`apps/about`), opened from Other | scroll |
 | `battery-history` | Battery level over the last 1, 6 or 24 hours. Green marks external power. Each point represents five minutes and the rightmost point shows the latest reading. The graph and usage counters survive a reboot. | Left/Right change the time range, centre or Details opens statistics |
 | `power-statistics` | Estimated time left, CPU idle (deep sleep included) and active time, and estimated shares of observed battery drain by activity. Then the deep sleep since the start: its share of the time and how long, what forbids it now (USB, a data cable), a line if it went wrong and is off until the next start, and what kept the idle phone awake, with the time each took ([sleep.md](../sleep.md)) | Up/Down scroll, Refresh updates the values |
@@ -1945,8 +1971,9 @@ and sums stay in pieces.
 - A row shows the name or number and, for a received message, when it came (the time today, the date
   before that) and how its text begins; for a sent one its state and time. An unread one has the
   filled circle. A message shows its date and time above the text, an outgoing one also its state.
-- The left softkey of the list offers *Delete all*, which asks first. After a single message is deleted
-  the focus is on the next one.
+- The left softkey of the list offers *Delete all*, which asks first. It deletes the messages that were there
+  when it asked: one that comes meanwhile stays, unread, and so does one that is being sent. After a
+  single message is deleted the focus is on the next one.
 - Names from the contacts stand in place of their numbers in the list, a message, the recipient and
   the notice of a new message. With contacts in the phone the recipient is chosen *From contacts* or
   typed. *Add to contacts* in a message's options keeps an unknown number. *Send message* in
@@ -1962,9 +1989,10 @@ and sums stay in pieces.
 - The left softkey or green Send opens a confirmation showing the destination
   and, for multipart texts, the number of SMS. Each part can incur a charge. Cancel keeps
   the draft. If transmission is disabled, the warning leaves the composer open. Back keeps
-  the draft. It is written to the phone's memory (`messages/draft`) when the composer or Messages is
-  left, with what is typed in an open editor, and only if it changed; it is there after a restart and
-  goes when it is sent or emptied. Reply and Send again ask before replacing a draft.
+  the draft. It is written to the phone's memory (`messages/draft`) when the
+  composer or Messages is left, with what is typed in an open editor, and only if it changed; it is there
+  after a restart and goes when it is sent or emptied. A text that is too long to send is kept as well, up
+  to the editor's 1,023 bytes. Reply and Send again ask before replacing a draft.
 - Phone messages appear newest first. Opening a received message marks it read. Centre or Options
   offers Reply (New SMS for outgoing messages) and Delete, and first Send again for a message that
   failed, which fills in its recipient and text. A sender name, including one made

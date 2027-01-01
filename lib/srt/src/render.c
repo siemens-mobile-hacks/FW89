@@ -24,7 +24,8 @@ static bool next_note(struct srt_render *r, uint32_t *note_ms) {
 	const uint32_t loops = r->reader.loops;
 
 	if (r->ended || r->ms >= SRT_RENDER_MAX_MS || srt_next(&r->reader, &ev) != 1 ||
-	        ev.type != SRT_EV_NOTE || (r->reader.loops != loops && r->ms >= SRT_ENDLESS_MS)) {
+	        ev.type != SRT_EV_NOTE || (r->reader.loops != loops && r->ms >= SRT_ENDLESS_MS) ||
+	        r->reader.commands > SRT_RENDER_MAX_COMMANDS) {
 		r->ended = true;
 		return false;
 	}

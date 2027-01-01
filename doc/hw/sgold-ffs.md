@@ -136,6 +136,16 @@ hex, end excluded, runs in the stock's block order.
    names (fact 7): the block headers alone cannot tell that FFS continues in
    the overwritten window. The table (fact 9) still lists those blocks.
 
+11. The stock's drive table gives each volume's id index a fixed size: FFFA ids for FFS, 1000 for
+   FFS_B and 4000 for FFS_C, the same in 102 distinct dumps of all 16 SGOLD models
+   (tools/re/stock_volumes.py --check). Its rows have 20 bytes: +00 the name in 12 bytes, +10 two
+   halfwords whose product is the size, +14 the piece size of fact 6. The S66's is at A0B8A158.
+   A record past the end stops the stock at every start, as on the NewSGold phones
+   (third_party/sieffs/doc/stock-ffs.md F14). In the emulator, the stock S66 with one file more
+   in FFS_B: with ids up to FFF it reached its idle screen as without the file; with ids up to 1003
+   it left "D:1, A:0, re4099" from ffs_inst_cbf in EXIT and switched off within seconds, at the
+   next start again.
+
 FW89 mounts the map's volumes as /data, /cache and /config only if the stock's own table, found by
 its BCORE entry in fact 9's windows and read with every pointer bounds-checked against the flash,
 lists exactly the map's blocks for FFS, FFS_B and FFS_C, and none in FW89's windows. Otherwise (an

@@ -14,7 +14,8 @@ blocks (FFS, FFS_B, FFS_C) and the kept ones (BCORE, EELITE, EEFULL) make the ph
 --check fails when a dump's map is neither one of boardgen's SGOLD_MAPS that its board accepts nor
 a map FW89 can't be installed beside (a volume or kept region inside FW89's image windows, a
 user's extended FFS): FW89 must mount wherever the stock does (D84).
-It also fails when the stock's table has EXIT, where FW89's crash log goes too (D101), elsewhere than
+It also fails when the stock's drive table gives a volume another id index or piece size than
+boardgen's SGOLD_IDS and SGOLD_CHUNKS, when the partition table has EXIT, where FW89's crash log goes too (D101), elsewhere than
 boardgen's SGOLD_EXIT, and when the apps
 area (D111) boardgen's SGOLD_APPS gives the map differs from the one apps_spans() reads from the
 dump, and when FW89's disk (SGOLD_DISK, D116) misses a block of the stock's FFS volumes or covers a
@@ -103,6 +104,21 @@ def tables(data):
     return found
 
 
+def drives(data):
+    """{volume: (ids its index holds, piece size)} from the stock's drive table: 20-byte rows of the
+    three volumes in a row, +00 the name in 12 bytes, +10 two halfwords whose product is the index's
+    size, +14 the piece size. None if there isn't exactly one."""
+    found = []
+    at = data.find(b'FFS_C\0')
+    while at >= 0:
+        rows = [(name, at + 0x20 * (i - 2)) for i, name in enumerate(VOLUMES)]
+        if at >= 0x40 and all(data[a:a + 12] == n.encode().ljust(12, b'\0') for n, a in rows):
+            count = {n: struct.unpack_from('<HHI', data, a + 0x10) for n, a in rows}
+            found.append({n: (a * b, piece) for n, (a, b, piece) in count.items()})
+        at = data.find(b'FFS_C\0', at + 1)
+    return found[0] if len(found) == 1 else None
+
+
 def sector_map(entries):
     """{name: runs} of the FFS volumes and the kept regions."""
     return {e['name']: runs(e['blocks']) for e in entries if e['name'] in VOLUMES + KEPT}
@@ -118,6 +134,8 @@ def scan(path):
     spans = apps_spans(found[0]) if len(found) == 1 else None
     result['apps'] = None if spans is None else [
         [f'{a:X}', f'{b:X}'] for a, b in spans]
+    volumes = drives(data)
+    result['drives'] = volumes and {n: {'ids': f'{i:X}', 'piece': p} for n, (i, p) in volumes.items()}
     for entries in found:
         result['tables'].append({
             'address': f'{BASE + entries[0]["entry"]:08X}',
@@ -223,6 +241,10 @@ def check(result):
     if spans != _boardgen().SGOLD_APPS[name]:
         return [f'{result["model"]}: map {name}: apps area {_boardgen().SGOLD_APPS[name]}, '
                 f'the stock leaves {spans}']
+    chunks = _boardgen().SGOLD_CHUNKS.get(name, {})
+    want = {n: {'ids': f'{i:X}', 'piece': chunks.get(n, 1024)} for n, i in _boardgen().SGOLD_IDS.items()}
+    if result['drives'] != want:
+        return [f'{result["model"]}: map {name}: drive table {want}, the stock has {result["drives"]}']
     return [f'{result["model"]}: map {name}: {p}' for p in disk_problems(raw_entries(result), name)]
 
 

@@ -203,6 +203,10 @@ SGOLD_DISK = {
 # The volumes whose pieces are not 1024 bytes (each stock FFS's configuration record, over every
 # dump: only the SK65's two-die FFS differs).
 SGOLD_CHUNKS = {'sk65': {'FFS': 2048}}
+# The ids each volume's index holds in the stock's drive table, the same on every stock (tools/re/
+# stock_volumes.py --check): the stock stops at every start on a record past it
+# (doc/hw/sgold-ffs.md fact 11).
+SGOLD_IDS = {'FFS': 0xFFFA, 'FFS_B': 0x1000, 'FFS_C': 0x4000}
 R65_MAPS = {
     **{n: ('a',) for n in ('s66', 's65', 'sp65', 'cx65', 'cx70', 'm65', 'c65', 'c6v', 'c72', 'sl65')},
     'c75': ('b88',), 'me75': ('b88',), 'cf75': ('b88', 'b56'),
@@ -375,7 +379,7 @@ def r65_files(out, *, shell, full=False):
         tables += emit.r65_descriptor(b, card=full and b.name in R65_CARD_SLOT)
     tables += ['};', '']
     maps = [m for m in SGOLD_MAPS if any(m in b.maps for b in boards)]
-    tables += emit.sgold_maps({m: SGOLD_MAPS[m] for m in maps}, 0xA0000000, SGOLD_CHUNKS, SGOLD_APPS,
+    tables += emit.sgold_maps({m: SGOLD_MAPS[m] for m in maps}, 0xA0000000, SGOLD_CHUNKS, SGOLD_IDS, SGOLD_APPS,
                               SGOLD_DISK, SGOLD_EXIT)
     template = next(i for i, b in enumerate(boards)
                     if b.name == (SGOLD_GENERIC_TEMPLATE if len(boards) > 1 else boards[0].name))

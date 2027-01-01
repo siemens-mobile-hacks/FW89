@@ -73,6 +73,7 @@ struct entry {
 	bool delete_failed;
 	bool marked; /* read-only for the PC: write-protected */
 	bool pcs;    /* the PC wrote it since it connected */
+	bool unread; /* a folder with a part that can't be read */
 	uint32_t alias; /* of its short name, which a file the PC makes anew in its place doesn't get */
 	char path[];
 };
@@ -81,6 +82,7 @@ struct entry {
 struct tree {
 	struct entry *first;
 	struct entry *buckets[1024];
+	bool unread, root_unread; /* any folder, the top one: as for an entry */
 };
 
 struct location {
@@ -1019,7 +1021,7 @@ static bool can_be_named(const char *name) {
 	return n && n <= USB_VOLUME_NAME_MAX;
 }
 
-static bool scan(struct tree *tree, uint8_t *used, unsigned depth, bool *whole) {
+static bool scan(struct tree *tree, uint8_t *used, unsigned depth, bool *whole, bool *unread) {
 	FAT_DIR dir;
 	if (f_opendir(&dir, relative(path)) != FR_OK)
 		return false;
@@ -1027,7 +1029,14 @@ static bool scan(struct tree *tree, uint8_t *used, unsigned depth, bool *whole) 
 	bool ok = true;
 	while (ok) {
 		step(0);
-		if (f_readdir(&dir, &info) != FR_OK) {
+		FRESULT ret = f_readdir(&dir, &info);
+		if (ret == FR_DISK_ERR) { /* the volume refused a write to the folder */
+			printf("usb: cannot read the folder %s\n", path);
+			*unread = tree->unread = true;
+			*whole = false;
+			break;
+		}
+		if (ret != FR_OK) {
 			ok = false;
 			break;
 		}
@@ -1052,11 +1061,83 @@ static bool scan(struct tree *tree, uint8_t *used, unsigned depth, bool *whole) 
 			e->marked = !isdir && (info.fattrib & AM_RDO);
 			e->alias = path_hash(info.altname[0] ? info.altname : info.fname);
 		}
-		ok = e && map_chain(e, cluster, used) && (!isdir || scan(tree, used, depth + 1, whole));
+		ok = e && map_chain(e, cluster, used) && (!isdir || scan(tree, used, depth + 1, whole, &e->unread));
 		path[end] = 0;
 	}
 	f_closedir(&dir);
 	return ok;
+}
+
+static bool in_unread(const struct tree *tree, const char *name) {
+	strcpy(path, name);
+	for (char *p; (p = strrchr(path, '/')) > path + strlen(active->root);) {
+		*p = 0;
+		struct entry *folder = lookup(tree, path);
+		if (folder)
+			return folder->unread;
+	}
+	return tree->root_unread;
+}
+
+/* Whether the host may have moved OLD, which no folder has, into what can't be read: a file it
+ * deleted has no clusters any more. */
+static bool may_be_unread(const struct entry *old, const uint8_t *used) {
+	for (const struct extent *r = old->runs; r; r = r->next) {
+		uint32_t cluster = (r->first - fs.database) / fs.csize + 2;
+		if (!used[cluster] && next_in_chain(cluster))
+			return true;
+	}
+	return !old->runs;
+}
+
+static bool copy_extents(struct entry *e, const struct entry *old, const uint8_t *used) {
+	for (const struct extent *r = old->runs; r; r = r->next)
+		for (uint32_t i = 0; i < r->count; i += fs.csize)
+			if (used[(r->first - fs.database + i) / fs.csize + 2])
+				return true;
+	struct extent **at = &e->runs;
+	for (const struct extent *r = old->runs; r; r = r->next) {
+		struct extent *copy = sizeof(*copy) > active->tree_left ? NULL : malloc(sizeof(*copy));
+		if (!copy)
+			return false;
+		active->tree_left -= sizeof(*copy);
+		*copy = (struct extent){NULL, r->first, r->count, r->offset};
+		*at = copy;
+		at = &copy->next;
+	}
+	return true;
+}
+
+/* While a folder can't be read, what the volume has in it stays, and so does what could be in it
+ * now. A file whose clusters the host gave to another keeps none: they aren't its data any more. */
+static bool keep_unread(struct tree *tree, const uint8_t *used) {
+	struct entry **at = &tree->first; /* children precede parents */
+	for (struct entry *old = active->files.first; tree->unread && old; old = old->next) {
+		struct entry *now = lookup(tree, old->path);
+		if (old->absent || (now && now->directory == old->directory))
+			continue;
+		bool missing = may_be_unread(old, used);
+		if (now) {
+			if (missing && old->runs)
+				return false;
+			continue;
+		}
+		if (!missing && !in_unread(tree, old->path))
+			continue;
+		strcpy(path, old->path);
+		struct entry *e = add(tree, old->directory, old->size);
+		if (!e || !copy_extents(e, old, used))
+			return false;
+		e->kept = true;
+		e->marked = old->marked;
+		e->pcs = old->pcs;
+		e->alias = old->alias;
+		tree->first = e->next;
+		e->next = *at;
+		*at = e;
+		at = &e->next;
+	}
+	return true;
 }
 
 /* What the volume has at the entry's path, if it is of the same kind. */
@@ -1232,7 +1313,7 @@ static void plan(const struct tree *tree) {
 /* Files that can't be completed, for a failed write, no room or a host still writing them, are left as they were on the volume. */
 static bool prepare(struct tree *tree, const struct location *locations, unsigned count, bool *whole) {
 	for (struct entry *e = tree->first; e; e = e->next) {
-		e->changed = !e->directory && (e->bad || !unchanged(e, previous(e)));
+		e->changed = !e->directory && !e->kept && (e->bad || !unchanged(e, previous(e)));
 		step(0);
 	}
 	active->draining = active->segments;
@@ -1485,7 +1566,8 @@ static bool import(void) {
 	struct location *locations = NULL;
 	unsigned count = 0;
 	active->tree_left = TREE_BYTES;
-	ok = used && scan(&incoming, used, 0, &whole) && locate(&incoming, &locations, &count) &&
+	ok = used && scan(&incoming, used, 0, &whole, &incoming.root_unread) &&
+	     keep_unread(&incoming, used) && locate(&incoming, &locations, &count) &&
 	     prepare(&incoming, locations, count, &whole);
 	free(used);
 	f_mount(NULL, "", 0);

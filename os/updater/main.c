@@ -148,7 +148,7 @@ static void show(enum updater_picture_id id) {
 		        (const uint16_t *)((const uint8_t *)req + p->px));
 	if (id == UPDATER_PICTURE_SCREEN)
 		show_number(UPDATER_NUMBER_CHECKED);
-	if (id == UPDATER_PICTURE_WRITING || id == UPDATER_PICTURE_DONE) {
+	if (req->counted & 1u << id) {
 		show_number(UPDATER_NUMBER_WRITTEN);
 		show_number(UPDATER_NUMBER_SAME);
 	}

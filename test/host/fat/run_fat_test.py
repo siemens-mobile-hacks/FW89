@@ -13,9 +13,10 @@ import tempfile
 import time
 from pathlib import Path
 
-CASES = ('gap', 'shrink', 'extend', 'root-names', 'full-directory', 'short-names', 'parent',
+CASES = ('gap', 'shrink', 'extend', 'root-names', 'full-directory', 'short-names', 'parent', 'moved', 'bad-move',
          'card-full', 'listing', 'listing-moved', 'long-utf8', 'pulled', 'write-protected', 'attributes',
-         'zone', 'leading-dot')
+         'zone', 'leading-dot', 'bad-fat', 'bad-directory', 'bad-file', 'bad-growth',
+         'endless-directory', 'largest-directory')
 # Size of the image, sectors of a cluster.
 FORMATS = {'12': (4 << 20, 4), '16': (12 << 20, 4), '32': (36 << 20, 1)}
 BIG_CASES = ('two-gb', 'over-two-gb')

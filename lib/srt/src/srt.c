@@ -72,6 +72,7 @@ int srt_next(struct srt_reader *r, struct srt_event *ev) {
 		/* A command: its argument is the duration word (facts 4-8). */
 		if (!budget--)
 			return end(r, ev, SRT_EV_BAD, w);
+		r->commands++;
 		switch (w) {
 			case SRT_DROP_LOOP:
 				r->repeats = SRT_NO_REPEATS;

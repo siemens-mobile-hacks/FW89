@@ -4,6 +4,7 @@ package com.nokia.mid.sound;
 import javax.microedition.lcdui.Display;
 
 import fw89.midp.MidiSound;
+import fw89.midp.Native;
 
 /*
  * Nokia UI API 1.1's sounds (doc/java-vendor-api.md): a tone of a frequency and length, or
@@ -72,6 +73,9 @@ public class Sound implements MidiSound.Listener {
 			midi.stop();
 		int stop;
 		synchronized (lock) {
+			/* Only another tone ends one of audiod's: this one can't be heard. */
+			if (state == SOUND_PLAYING && toneHz > 0)
+				Native.playTone(0, 1, 1);
 			stop = ++plays;
 		}
 		ended(stop);
@@ -101,7 +105,7 @@ public class Sound implements MidiSound.Listener {
 		if (midi != null && midi.start(loop == 0 ? -1 : loop, gain * 100 / 255, 0))
 			return;
 		if (toneHz > 0 && gain > 0)
-			fw89.midp.Native.playTone(com.siemens.mp.game.Sound.note(toneHz), toneMs,
+			Native.playTone(com.siemens.mp.game.Sound.note(toneHz), toneMs,
 			        Math.max(1, gain * 100 / 255));
 		if (loop != 0) {
 			fw89.midp.SilentPlayer.after(new Runnable() {

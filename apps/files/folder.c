@@ -10,6 +10,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <fw89/system/program.h>
 
@@ -97,36 +98,37 @@ static void find_packages(struct files_folder *d) {
 			}
 }
 
+/* path, a file "NAME.~fw" whose NAME is missing, is the new file of a replacement that a power cut
+   interrupted (fs.h). Returns NAME's path, the caller's to free, or NULL. */
+static char *interrupted(const char *path) {
+	static const char end[] = ".~fw";
+	size_t n = strlen(path) - strlen(end);
+	struct stat st;
+	if (strcmp(path + n, end) || path[n - 1] == '/')
+		return NULL;
+	char *name = strndup(path, n);
+	if (name && (!lstat(name, &st) || errno != ENOENT)) {
+		free(name);
+		name = NULL;
+	}
+	return name;
+}
+
 /*
  * The names and kinds from the directory alone: a stat() per entry searches the FAT directory
  * from its start each time, seconds for a few hundred long names on the S75's card
  * (doc/ui/README.md, "Opening a song"). Sizes are read for the rows shown.
+ * With finish, 1 when that finished an interrupted replacement: the folder is to be read again.
  */
-static int load(struct files_folder *d) {
-	char p[FOP_PATH_MAX];
-	unsigned cap = 0, was_n = 0;
-	struct files_entry *was = NULL;
-	if (d->marked) {
-		was = d->e;
-		was_n = d->n;
-		d->e = NULL;
-		d->n = 0;
-	} else {
-		bool selecting = d->selecting;
-		free_entries(d);
-		d->selecting = selecting;
-	}
-	d->sorted = false;
-	d->stale = false;
+static int read_folder(struct files_folder *d, bool finish) {
+	char p[FOP_PATH_MAX], *left[8];
+	unsigned cap = 0, nleft = 0;
+	bool finished = false;
 	DIR *dir = opendir(d->path);
-	if (!dir) {
-		d->err = -errno;
-		printf("files: open %s failed %d\n", d->path, d->err);
-		free_list(was, was_n);
-		free_entries(d);
-		return d->err;
-	}
-	d->err = 0;
+	if (!dir)
+		return -errno;
+	finish = finish && !files_drive_readonly(files_drive_of(d->path));
+	d->cut = 0;
 	struct dirent *de;
 	/* readdir's NULL is the end or, with errno set, a failed read (the card gone). */
 	while ((errno = 0, de = readdir(dir))) {
@@ -140,6 +142,9 @@ static int load(struct files_folder *d) {
 			st.st_mode = de->d_type == DT_DIR ? S_IFDIR : S_IFREG;
 		else if (stat(p, &st) != 0)
 			continue;
+		if (finish && S_ISREG(st.st_mode) && nleft < sizeof(left) / sizeof(left[0]) &&
+		        ((left[nleft] = interrupted(p)) || (left[nleft] = files_tags_interrupted(p))))
+			nleft++;
 		unsigned hide = files_of(d->screen)->prefs.hidden;
 		if (hide) {
 			if ((hide & FW89_ATTR_HIDDEN) && de->d_name[0] == '.')
@@ -156,13 +161,17 @@ static int load(struct files_folder *d) {
 		if (d->n == cap) {
 			cap = cap ? cap * 2 : 32;
 			struct files_entry *ne = realloc(d->e, cap * sizeof(*ne));
-			if (!ne)
+			if (!ne) {
+				d->cut = -ENOMEM;
 				break;
+			}
 			d->e = ne;
 		}
 		struct files_entry *e = &d->e[d->n];
-		if (!(e->name = strdup(de->d_name)))
+		if (!(e->name = strdup(de->d_name))) {
+			d->cut = -ENOMEM;
 			break;
+		}
 		e->dir = S_ISDIR(st.st_mode);
 		e->sized = e->dir || !known;
 		e->unknown = false;
@@ -175,9 +184,64 @@ static int load(struct files_folder *d) {
 		e->marked = false;
 		d->n++;
 	}
-	if (errno)
-		printf("files: reading %s failed %d\n", d->path, -errno);
+	if (!de && errno)
+		d->cut = -errno;
+	if (d->cut)
+		printf("files: reading %s failed %d\n", d->path, d->cut);
 	closedir(dir);
+	while (nleft) {
+		char *name = left[--nleft];
+		int fd = fw89_file_open_read(name);
+		if (fd >= 0)
+			close(fd);
+		finished |= fd >= 0 || files_tags_put_back(name);
+		free(name);
+	}
+	return finished;
+}
+
+/* A list that isn't whole says so, once. */
+static void cut_short(void *ctx) {
+	struct files *f = ctx;
+	struct files_folder *d = f->folders;
+	char buf[32];
+	if (d && f->front == d->screen && d->cut && files_drive_ready(files_drive_of(d->path)))
+		fw89_error_show(files_error_text(buf, sizeof(buf), d->cut, files_drive_of(d->path)));
+}
+
+static int load(struct files_folder *d) {
+	unsigned was_n = 0;
+	struct files_entry *was = NULL;
+	if (d->marked) {
+		was = d->e;
+		was_n = d->n;
+		d->e = NULL;
+		d->n = 0;
+	} else {
+		bool selecting = d->selecting;
+		free_entries(d);
+		d->selecting = selecting;
+	}
+	d->sorted = false;
+	d->stale = false;
+	int cut = d->cut, r = read_folder(d, true);
+	if (r > 0) {
+		free_list(d->e, d->n);
+		d->e = NULL;
+		d->n = 0;
+		r = read_folder(d, false);
+	}
+	d->err = r;
+	if (r) {
+		printf("files: open %s failed %d\n", d->path, r);
+		free_list(was, was_n);
+		free_entries(d);
+		return r;
+	}
+	if (d->cut && d->cut != cut) {
+		struct files *f = files_of(d->screen);
+		fw89_timer_start_once(f->app, 1, cut_short, f);
+	}
 	if (!strcmp(d->path, FILES_PACKAGES))
 		find_packages(d);
 	files_sort(d);
@@ -343,6 +407,7 @@ void files_navigate(fw89_screen *s, const char *path, const char *name) {
 	files_grid_cancel(d);
 	free_entries(d);
 	strcpy(d->path, next);
+	d->cut = 0;
 	d->stale = d->reset = true;
 	d->pending = 0;
 	fw89_screen_rebuild(s);
@@ -682,6 +747,8 @@ void files_release(struct files_folder *d) {
 		return;
 	files_grid_stop(d);
 	free_entries(d);
+	files_edit_free(d->edit);
+	free(d->tags);
 	free(d);
 }
 

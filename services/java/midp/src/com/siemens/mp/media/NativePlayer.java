@@ -9,6 +9,7 @@ import com.siemens.mp.media.control.VolumeControl;
 import javax.microedition.lcdui.Display;
 
 import fw89.midp.MidiSound;
+import fw89.midp.Native;
 import fw89.midp.SilentPlayer;
 
 /* The Siemens API's players (Manager.createPlayer). MIDI data and tone sequences play through the
@@ -33,7 +34,7 @@ public class NativePlayer implements Player, VolumeControl, ToneControl, TimeBas
 	}
 
 	public long getTime() {
-		return System.currentTimeMillis() * 1000;
+		return Native.monotonicMs() * 1000;
 	}
 
 	/* Never inside the call that caused the event: a listener may start the player again. */

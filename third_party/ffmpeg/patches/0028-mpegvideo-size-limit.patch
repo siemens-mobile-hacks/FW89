@@ -1,0 +1,31 @@
+diff --git a/libavcodec/mpegvideo.c b/libavcodec/mpegvideo.c
+index 09e5a9623..38deab137 100644
+--- a/libavcodec/mpegvideo.c
++++ b/libavcodec/mpegvideo.c
+@@ -366,8 +366,9 @@ av_cold int ff_mpv_common_init(MpegEncContext *s)
+         return AVERROR(EINVAL);
+     }
+ 
++    /* FW89: max_pixels holds before the tables for this size are allocated. */
+     if ((s->width || s->height) &&
+-        av_image_check_size(s->width, s->height, 0, s->avctx))
++        av_image_check_size2(s->width, s->height, s->avctx->max_pixels, AV_PIX_FMT_NONE, 0, s->avctx))
+         return AVERROR(EINVAL);
+ 
+     dsp_init(s);
+diff --git a/libavcodec/mpegvideo_dec.c b/libavcodec/mpegvideo_dec.c
+index 5dee2925a..74a1ac0db 100644
+--- a/libavcodec/mpegvideo_dec.c
++++ b/libavcodec/mpegvideo_dec.c
+@@ -191,8 +191,10 @@ av_cold int ff_mpv_common_frame_size_change(MpegEncContext *s)
+     ff_mpv_unref_picture(&s->next_pic);
+     ff_mpv_unref_picture(&s->cur_pic);
+ 
++    /* FW89: as in ff_mpv_common_init(). */
+     if ((s->width || s->height) &&
+-        (err = av_image_check_size(s->width, s->height, 0, s->avctx)) < 0)
++        (err = av_image_check_size2(s->width, s->height, s->avctx->max_pixels, AV_PIX_FMT_NONE, 0,
++                                    s->avctx)) < 0)
+         goto fail;
+ 
+     /* set chroma shifts */

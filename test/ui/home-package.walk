@@ -35,3 +35,45 @@ key up
 key center
 expect home
 ui messages restore-home
+# Reset settings goes back to the phone's idle screen, and to the usual screenshot folder.
+ui messages select-home
+expect sample_launcher/home
+ui messages reset-all
+expect home
+# The held switcher key (Stop current app) does nothing on its first screen, as on the phone's own
+# idle screen. Stopped on another of its screens, it starts again when the idle screen is next up.
+ui messages select-home
+expect sample_launcher/home
+key app_switcher:long
+expect sample_launcher/home
+key up
+expect sample_launcher/search
+key app_switcher:long
+expect messages/probe
+key end
+expect sample_launcher/home
+# One that closes itself in its first minute doesn't start over and over: another screen comes first.
+ui messages close-home
+expect home
+wait 3000
+expect home
+key center
+expect menu
+key soft_right
+expect sample_launcher/home
+elapse 61000
+ui messages close-home
+expect sample_launcher/home
+# Without the memory for it, it is tried again, and is still the user's choice.
+elapse 61000
+ui messages full-home
+expect home+toast
+wait 3000
+expect home+toast
+key center
+key soft_right
+expect home+toast
+ui messages room-home
+key center
+key soft_right
+expect sample_launcher/home

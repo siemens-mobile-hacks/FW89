@@ -155,10 +155,13 @@ static bool is_blank(const char *s) {
 	return true;
 }
 
-/* Trims spaces at both ends in place. */
+/* Trims in place the spaces at both ends, and what is left of a letter cut at the end. */
 void finish_text(char *s) {
+	static const char bad[] = "\xEF\xBF\xBD"; /* U+FFFD */
 	size_t n = strlen(s), i = 0;
 
+	if (n >= 3 && !memcmp(s + n - 3, bad, 3))
+		s[n -= 3] = '\0';
 	while (n > 0 && s[n - 1] == ' ')
 		s[--n] = '\0';
 	while (s[i] == ' ')
@@ -167,11 +170,26 @@ void finish_text(char *s) {
 		memmove(s, s + i, n - i + 1);
 }
 
+/* The shortest field a text is cut to: ID3v1's. */
+#define CUT_MIN 30
+
+/* The bytes of a UTF-8 letter that lacks its end at the end of s. */
+static size_t cut_letter(const uint8_t *s, size_t n) {
+	for (size_t k = 1; k <= 3 && k <= n; k++) {
+		const uint8_t c = s[n - k];
+		if ((c & 0xC0) != 0x80)
+			return k < (c >= 0xF0 ? 4u : c >= 0xE0 ? 3u : c >= 0xC0 ? 2u : 1u) ? k : 0;
+	}
+	return 0;
+}
+
 enum tx_enc legacy_enc(const struct ctx *c, const uint8_t *s, size_t n) {
 	size_t len = 0;
 
 	while (len < n && s[len])
 		len++;
+	if (len >= CUT_MIN)
+		len -= cut_letter(s, len);
 	enum tx_enc legacy = c->opt.legacy == TAGS_LEGACY_CP1251 ? TX_CP1251 : TX_LATIN1;
 	return c->opt.detect_utf8 ? tx_guess_8bit(s, len, legacy) : legacy;
 }

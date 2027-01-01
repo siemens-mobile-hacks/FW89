@@ -83,10 +83,13 @@ struct files_folder {
 	struct fw89_store_package *packages; /* the entries' */
 	bool stale;                          /* read the folder again at the next build */
 	int err;                             /* of the last read */
+	int cut;                             /* why it ended before all entries were in the list */
 	char focus_name[256]; /* focus this entry at the next build (a renamed or new one) */
 	bool selecting;       /* Centre marks entries (select.c) */
 	unsigned marked;
 	fw89_screen *screen;
+	struct files_edit *edit;   /* of the editor above it */
+	struct tags *tags;         /* of the tag questions and editor above it (id3.c) */
 	struct files_folder *next; /* the app's folders */
 };
 
@@ -127,33 +130,28 @@ struct files_op {
 	const struct files_job *job;  /* another one (install.h), instead of kind */
 };
 
-/* The rename or new-folder editor's state (one editor at a time). */
+/* What the editor of a name works on. Several can be open, each above its own folder screen, and
+   that folder can be renamed or deleted meanwhile. For a favorite, DIR is its path. */
 struct files_edit {
-	bool file;
-	struct files_folder *d;
-	char old[256]; /* the name renamed; "" for a new folder */
-	int err;       /* why it failed, for the dialog once the editor is gone */
-	int drive;
+	char dir[FOP_PATH_MAX];
+	char old[256]; /* the name renamed; "" for a new one */
+	bool file;     /* a favorite: its path is edited, not its name */
+	struct fop_list *list; /* what goes into a new archive */
+	int level;             /* and its compression */
 };
 
 struct files {
 	fw89_app *app;
 	struct files_prefs prefs;
-	struct files_form *form;
 	fw89_screen *carrier; /* the picker that only carries a paste */
 	char *location[2][DRIVE_COUNT];
 	unsigned remove_faves;
 	unsigned available;
 	uint32_t prefs_stamp;
-	unsigned binding, hold;
-	struct tags *tags;
 	unsigned set, clear, bit_count;
 	bool recursive, has_dirs;
-	struct fop_list *zip;
-	int level;
 	char *archive_arg;
 	struct files_folder *other;
-	unsigned favorite;
 	char previous[2][256];
 	char mask[64];
 	struct fop_list *clip, *pending_list;
@@ -170,7 +168,8 @@ struct files {
 	int rescan;
 	int store_wait; /* the packages are read again after a store job */
 	unsigned rescan_tries;
-	struct files_edit edit;
+	const char *edit_cant; /* an editor's failure, for the dialog once the editor is gone */
+	int edit_err, edit_drive;
 	char dialog_path[FOP_PATH_MAX]; /* target of the install, uninstall or delete question */
 	struct fop_list *dialog_list;   /* of the question about marked entries */
 	struct jarinst *jars;           /* what is installed, or asked about (install.c) */
@@ -289,6 +288,9 @@ void files_marks_keep(struct files_folder *d, const struct files_entry *old, uns
 void files_prefs_load(struct files *f);
 void files_prefs_save(struct files *f);
 void files_release(struct files_folder *d);
+/* NULL after an error dialog. The folder keeps it, in place of the one before. */
+struct files_edit *files_edit_new(struct files_folder *d);
+void files_edit_free(struct files_edit *ed);
 void files_new_file(fw89_screen *s);
 bool files_shortcut(fw89_screen *s, const struct fw89_key *k);
 void files_extra(fw89_screen *s, int index);
@@ -317,6 +319,10 @@ void files_pick_at(fw89_screen *s, int kind, struct fop_list *l, const char *pat
 void files_clip_done(struct files *f, struct fop_list *l);
 
 void files_tags(fw89_screen *s, const char *path);
+/* For a song that earlier firmware was saving when the power went: its path from that of its .bak, and
+   true if the .bak is in its place again (id3.c). */
+char *files_tags_interrupted(const char *path);
+bool files_tags_put_back(const char *song);
 /* Asks for a paired device and sends the file there. */
 void files_send(fw89_screen *s, const char *path);
 

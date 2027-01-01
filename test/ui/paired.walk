@@ -43,3 +43,17 @@ expect settings/bt-device
 shot connected-device-ru
 cfg lang=en
 shot connected-device
+# With Bluetooth on and the screen dark the UI sleeps until the service wakes it, and again once the
+# file is there.
+key end
+expect home
+powerd screen off
+rests 1000
+inbox start 100000 a.jpg
+woken
+inbox done
+woken
+wait 2400
+expect home+error
+powerd screen off
+rests 1000

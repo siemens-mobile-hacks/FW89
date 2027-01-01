@@ -102,6 +102,7 @@ static uint32_t ms;
 static int zone;
 static enum ui_sysmodal modal;
 static unsigned told_writes, rings, writes, notices, overs, switched_on;
+static unsigned write_takes; /* seconds */
 static char notice[80];
 
 time_t test_time(time_t *t) { (void)t; return (time_t)now_s; }
@@ -156,6 +157,8 @@ int fw89_file_replace(const char *path, const void *data, size_t len) {
 	close(fd);
 	writes += !strstr(path, ".told");
 	told_writes += strstr(path, ".told") != NULL;
+	now_s += write_takes;
+	ms += write_takes * 1000;
 	return 0;
 }
 void ui_now(int *h, int *m, int *wd, int *md, int *mo, int *y) {
@@ -441,6 +444,22 @@ static void check_snooze(void) {
 	read_notice();
 	phone_starts();
 	assert(!rings && !notices);
+}
+
+/* An alarm whose minute begins while another change is being written rings all the same. */
+static void check_slow_write(void) {
+	now_s = SEVEN - 60;
+	alarm_at(420, 0x7F);
+	pass(58);
+	struct fw89_alarm other = {.minute_of_day = 600, .enabled = true};
+	write_takes = 5;
+	assert(!fw89_alarm_save(&other));
+	write_takes = 0;
+	pass(1);
+	assert(rings == 1 && modal == UI_SYS_ALARM);
+	key(FW89_KEY_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	pass(60);
+	assert(rings == 1);
 }
 
 static void check_keys(void) {
@@ -968,6 +987,7 @@ int main(void) {
 	check_files();
 	check_arming();
 	check_snooze();
+	check_slow_write();
 	check_keys();
 	check_unanswered();
 	check_alarm_mode();

@@ -414,8 +414,9 @@ static void call_switch_lines(void) {
 	        ui_tr(ui_call.speaker ? "ui.call_speaker_off" : "ui.call_speaker_on"));
 	ui_label_update(call_w.mute, ui_tr(ui_call.muted ? "ui.call_unmute" : "ui.call_mute"));
 	lv_obj_set_style_text_color(
-	        call_w.speaker, ui_color(ui_call.speaker ? UI_C_ACCENT : UI_C_TEXT2), 0);
-	lv_obj_set_style_text_color(call_w.mute, ui_color(ui_call.muted ? UI_C_ACCENT : UI_C_TEXT2), 0);
+	        call_w.speaker, ui_color(ui_call.speaker ? UI_C_ACCENT_SECONDARY : UI_C_TEXT2), 0);
+	lv_obj_set_style_text_color(
+	        call_w.mute, ui_color(ui_call.muted ? UI_C_ACCENT_SECONDARY : UI_C_TEXT2), 0);
 	lv_obj_set_hidden(call_w.speaker, !shown);
 	lv_obj_set_hidden(call_w.mute, !shown);
 	lv_obj_set_hidden(call_w.cause, shown && !second_call(ui_call.st.state));

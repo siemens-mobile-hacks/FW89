@@ -24,6 +24,7 @@
 #include "sgold_format.h"
 #include "ui/core.h"
 #include "ui/port.h"
+#include "ui/sounds.h"
 
 struct ui_power ui_power;
 bool ui_call_shown;
@@ -35,8 +36,16 @@ static int lang;
 
 /* --- The test's steps ------------------------------------------------------------------------ */
 
-enum { DARK = 1000, CALL, LOW, HASH };
+enum { DARK = 1000, CALL, LOW, HASH, ALARM };
 static const int *steps;
+static bool alarm_due;
+
+uint32_t ui_alarm_tick(void) {
+	if (alarm_due)
+		modal = UI_SYS_ALARM;
+	alarm_due = false;
+	return UI_TICK_NONE;
+}
 
 void ui_port_bus_in(bool services) {
 	int waiting = 0;
@@ -52,6 +61,8 @@ void ui_port_bus_in(bool services) {
 			ui_call_shown = true;
 	} else if (step == LOW) {
 		modal = UI_SYS_LOW_BATTERY;
+	} else if (step == ALARM) {
+		alarm_due = true;
 	} else {
 		struct input_event ev = {.type = INPUT_PRESS, .role = (uint8_t)step, .key = (uint8_t)step};
 		if (step == HASH) {
@@ -321,6 +332,11 @@ int main(int argc, char **argv) {
 	ui_call_shown = false;
 	ask((const int[]){LOW, 0});
 	assert(!formatted && ui_cut_due()); /* over a battery warning */
+	/* An alarm's time comes while it waits. */
+	ask((const int[]){DARK, ALARM, 0});
+	assert(!formatted && modal == UI_SYS_ALARM && !ui_cut_due());
+	modal = UI_SYS_NONE;
+	assert(ui_cut_due());
 	modal = UI_SYS_BATTERY_EMPTY;
 	assert(!ui_cut_due());
 
@@ -333,13 +349,19 @@ int main(int argc, char **argv) {
 	}
 	lang = 0;
 
-	/* Erase drives: a call cancels it. */
+	/* Erase drives: a call or an alarm cancels it. */
 	ui_format_prompt();
 	ui_call_shown = false;
 	modal = UI_SYS_NONE;
 	steps = (const int[]){DARK, FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_ROLE_SOFT_LEFT, CALL, 0};
 	ui_format_run(keys[0], 0, NULL);
 	assert(!*steps && !ui_format_pending() && !off);
+	ui_format_prompt();
+	ui_call_shown = false;
+	steps = (const int[]){FW89_KEY_ROLE_SOFT_LEFT, ALARM, 0};
+	ui_format_run(keys[0], 0, NULL);
+	assert(!*steps && !ui_format_pending() && !off && modal == UI_SYS_ALARM);
+	modal = UI_SYS_NONE;
 
 	/* The sizes: from the present one on, no further than the last, and back to them when what is
 	 * installed doesn't fit; the keys queued before # answer nothing. */

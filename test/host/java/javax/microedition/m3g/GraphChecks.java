@@ -152,9 +152,41 @@ public class GraphChecks {
 			throw new AssertionError("collisions or duplicate references");
 	}
 
+	/* A copy of a branch aligns itself to the copy's nodes, and to the same ones outside it. */
+	private static void alignment() {
+		World world = new World();
+		Group root = new Group(), target = new Group(), skeleton = new Group(), bone = new Group();
+		Camera outside = new Camera();
+		skeleton.addChild(bone);
+		VertexBuffer vb = new VertexBuffer();
+		VertexArray va = new VertexArray(3, 3, 1);
+		vb.setPositions(va, 1f, null);
+		SkinnedMesh skin = new SkinnedMesh(vb, new TriangleStripArray(0, new int[] {3}), null, skeleton);
+		world.addChild(outside);
+		world.addChild(root);
+		root.addChild(target);
+		root.addChild(skin);
+		target.setAlignment(bone, Node.Z_AXIS, outside, Node.Y_AXIS);
+		bone.setAlignment(target, Node.ORIGIN, null, Node.NONE);
+		root.setAlignment(root.getChild(0), Node.ORIGIN, null, Node.NONE);
+
+		Group copy = (Group) root.duplicate();
+		Group target2 = (Group) copy.getChild(0);
+		Node bone2 = ((SkinnedMesh) copy.getChild(1)).getSkeleton().getChild(0);
+		if (target2.zRef != bone2 || target2.yRef != outside || bone2.zRef != target2 || bone2.yRef != null ||
+				copy.zRef != target2 || target.zRef != bone || bone.zRef != target || root.zRef != target)
+			throw new AssertionError("alignment of a copied branch");
+		World world2 = (World) world.duplicate();
+		if (((Group) ((Group) world2.getChild(1)).getChild(0)).yRef != world2.getChild(0))
+			throw new AssertionError("alignment of a copied world");
+		if (((Camera) outside.duplicate()).zRef != null)
+			throw new AssertionError("alignment from nowhere");
+	}
+
 	public static void check() throws IOException {
 		load();
 		search();
+		alignment();
 		Group root = new Group();
 		Link cycle = new Link();
 		cycle.target = root;

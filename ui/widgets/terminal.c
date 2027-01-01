@@ -478,6 +478,7 @@ void ui_term_tick(fw89_screen *s) {
 	}
 #endif
 	struct ui_term *t = s->term;
+	ui_mtfield_tick(&t->f);
 	if (!ui_test.hold && mt_tick(&t->m, ui_ms()))
 		draw_line(s);
 	flush(s);

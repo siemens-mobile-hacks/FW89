@@ -6,12 +6,17 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <nuttx/net/dns.h>
 #include <platform/net.h>
 
 #include "../lib/check.h"
 
 enum { OLD = 0x01010101, NEW = 0x02020202, LINK = 0x0259a8c0, OTHER = 0x09090909 };
+
+/* NuttX's, which net.c calls (nuttx/net/dns.h). */
+typedef int (*dns_callback_t)(void *arg, struct sockaddr *addr, socklen_t addrlen);
+int dns_add_nameserver(const struct sockaddr *addr, socklen_t addrlen);
+int dns_del_nameserver(const struct sockaddr *addr, socklen_t addrlen);
+int dns_foreach_nameserver(dns_callback_t callback, void *arg);
 
 static struct sockaddr_in only;
 static bool set;

@@ -459,20 +459,19 @@ static int control(const uint8_t *b, size_t n) {
 
 /* A reply of the stack's takes the slot its next frame goes to (-EAGAIN), and the radio may have no
  * room for the reply yet: replies wait in p.waiting, each behind its length. A frame is only dropped
- * once that is full. */
+ * once that is full, or while the stack has no buffers: none is left for a frame's first byte
+ * (-ENOBUFS) or for its rest (-ENOMEM). */
 static int deliver(size_t len) {
 	for (;;) {
 		int rc = pan_net_write(p.frame, len);
-#ifdef FW89_DIAGNOSTICS
 		if (rc == -ENOBUFS || rc == -ENOMEM) {
-			/* ENOMEM can end the link before the periodic report. */
-			if (++trace.no_buf == 1 || rc == -ENOMEM)
+#ifdef FW89_DIAGNOSTICS
+			if (++trace.no_buf == 1)
 				printf("pan: TAP buffer error %d free=%u\n", rc, pan_net_buffers());
 			trace.pending = true;
-		}
 #endif
-		if (rc == -ENOBUFS)
 			return 0;
+		}
 		if (rc != -EAGAIN)
 			return rc;
 		size_t at = p.waiting_size + 2;

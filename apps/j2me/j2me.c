@@ -39,6 +39,7 @@ struct state {
 	/* A start asked for while another jar ran: it waits for that run to end. */
 	struct java_jar next;
 	bool next_pending;
+	bool asking; /* next waits for the dialog's answer too */
 };
 
 /* --- CLDC programs: the output ------------------------------------------------------------- */
@@ -248,7 +249,7 @@ static void fail(struct state *st, const char *key) {
 /* The waiting start, once the run before has ended.
    A start that failed shows why, never a MIDlet's screen: the frame there is another run's. */
 static void launch_next(struct state *st) {
-	st->next_pending = false;
+	st->next_pending = st->asking = false;
 	if (start(st, &st->next) != 0)
 		st->midlet_shown = false;
 	show(st);
@@ -279,13 +280,17 @@ static void stop_text(char *out, size_t len, const char *running_name, const cha
 
 static void stop_chosen(fw89_screen *s, bool left) {
 	struct state *st = fw89_app_data(fw89_screen_app(s));
-	if (!left) {
+	if (!st->asking)
+		return; /* another start took the place of the one in the question */
+	st->asking = false;
+	if (!left)
 		st->next_pending = false;
-		return;
-	}
-	/* The run's state event (javad publishes it last, once the VM's thread is done) starts
-	   the next one. */
-	fw89_java_stop();
+	else if (running())
+		/* The run's state event (javad publishes it last, once the VM's thread is done) starts
+		   the next one. */
+		fw89_java_stop();
+	else
+		launch_next(st);
 }
 
 /* Starts j and shows it. A run of another jar is stopped first if the user agrees; a run of this
@@ -314,6 +319,7 @@ static void request(struct state *st, const struct java_jar *j) {
 	        .accept_label = fw89_tr("j2me.stop"),
 	        .dismiss_label = fw89_tr("ui.cancel"),
 	        .answered = stop_chosen};
+	st->asking = true;
 	fw89_dialog_show(st->run_screen, &d);
 }
 
@@ -321,7 +327,7 @@ static void event(const struct fw89_system_event *ev, void *ctx) {
 	(void)ev;
 	fw89_app *app = ctx;
 	struct state *st = fw89_app_data(app);
-	if (st->next_pending && !running()) {
+	if (st->next_pending && !st->asking && !running()) {
 		launch_next(st);
 		return;
 	}

@@ -53,7 +53,7 @@ static void tick(void *arg) {
 		return;
 	}
 	l->showing = false;
-	bool dirty = g->dirty, done = g->done, paused = g->paused;
+	bool dirty = g->dirty, done = g->done, failed = g->failed, paused = g->paused;
 	if (dirty && !paused) {
 		memcpy(l->front, g->frame, g->screen_w * g->screen_h * 2);
 		g->dirty = false;
@@ -72,7 +72,9 @@ static void tick(void *arg) {
 		fw89_element_redraw_image(l->screen, l->image);
 	if (done)
 		fw89_screen_pop(l->screen);
-	if (*message)
+	if (failed)
+		fw89_error_show(message);
+	else if (*message)
 		fw89_toast_show(message, FW89_ICON_GAME_CONTROLLER);
 }
 static void draw(fw89_screen *s) {
@@ -353,6 +355,6 @@ const struct fw89_app_definition nano_app = {.id = "nano",
         .pause = suspend,
         .resume = resume,
         .destroy = destroy};
-FW89_REQUIRES("core", "1.1");
+FW89_REQUIRES("core", "1.2");
 FW89_APP("nano", FW89_APP_VERSION, nano_app);
 FW89_TITLE("Nano J2ME");

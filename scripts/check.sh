@@ -1916,7 +1916,8 @@ tier_emu() {
 
 	EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=() EMU_PARTS=() GSMNET_SKIPPED=() BT_SKIPPED=()
 	local bt_why=
-	if { [ -z "$TESTS" ] && [ "$LEVEL" != smoke ]; } || [[ " $TESTS " == *" sccu-nocell-events "* ]]; then
+	if { [ -z "$TESTS" ] && [ "$LEVEL" != smoke ]; } ||
+		[[ $TESTS == *bluetooth* || " $TESTS " == *" sccu-nocell-events "* ]]; then
 		bt_why=$({ BTVIRT=$(tools/emu/btvirt.sh) && echo "=$BTVIRT"; } 2>&1)
 		if [[ $bt_why == =* ]]; then
 			export BTVIRT=${bt_why#=}

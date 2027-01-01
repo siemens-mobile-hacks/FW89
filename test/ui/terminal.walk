@@ -51,6 +51,10 @@ emu-only key star
 emu-only await terminal/console+error
 emu-only key center
 emu-only expect terminal/console
+host-only powerd screen off
+host-only wait 1000
+host-only rests 1000
+host-only powerd screen on
 type 3399
 key star:long
 key center

@@ -56,6 +56,7 @@ static __attribute__((unused)) char sheet_items[400]; /* each with a | after it 
 static __attribute__((unused)) int title_done = -1;   /* fw89_screen_set_title_progress()'s last */
 static char empty_line[64];
 static __attribute__((unused)) bool app_covered; /* another app is in front: nothing is built */
+static __attribute__((unused)) char empty_hint[64];
 
 void *fw89_app_data(fw89_app *a) {
 	return a->data;
@@ -140,7 +141,7 @@ void fw89_screen_set_empty_message(
         fw89_screen *s, uint16_t icon, const char *line, const char *hint) {
 	(void)icon;
 	snprintf(empty_line, sizeof(empty_line), "%s", line ? line : "");
-	(void)hint;
+	snprintf(empty_hint, sizeof(empty_hint), "%s", hint ? hint : "");
 	s->empty = true;
 }
 

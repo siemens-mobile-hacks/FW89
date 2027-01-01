@@ -104,9 +104,16 @@ bool __wrap_fw89_bluetooth_is_supported(void) {
 	return getenv("FW89_TEST_BT") != NULL;
 }
 
+static unsigned ssh_stops;
+static uint32_t ssh_stopped;
+
 void __wrap_fw89_bluetooth_get_radio_status(struct fw89_bluetooth_radio_status *out) {
 	if (getenv("FW89_TEST_PAIRED"))
 		radio.state = FW89_BT_READY;
+	if (ssh_stopped && fw89_uptime_ms() - ssh_stopped >= 1000) {
+		radio.ssh = false;
+		ssh_stopped = 0;
+	}
 	uint32_t elapsed = fw89_uptime_ms() - started;
 	if (radio.link == FW89_BT_CONNECTING && elapsed >= 1000) {
 		radio.link = FW89_BT_PAIRING;
@@ -243,8 +250,20 @@ int __wrap_fw89_bluetooth_ssh_control(unsigned action, char out[20]) {
 	if (radio.link != FW89_BT_CONNECTED)
 		abort();
 	switch (action) {
-	case FW89_SSH_START: radio.ssh = true; break;
-	case FW89_SSH_STOP: radio.ssh = false; break;
+	case FW89_SSH_START:
+		if (radio.ssh)
+			abort();
+		radio.ssh = true;
+		break;
+	case FW89_SSH_STOP: /* the second time it waits for a shell's command */
+		if (!radio.ssh)
+			abort();
+		if (++ssh_stops == 2) {
+			ssh_stopped = fw89_uptime_ms();
+			return -EBUSY;
+		}
+		radio.ssh = false;
+		break;
 	case FW89_SSH_SHOW: strcpy(out, "Fw!7ABCDEFGH2345678"); break;
 	case FW89_SSH_TOGGLE_PASSWORD: keys_only = !keys_only; break;
 	case FW89_SSH_KEYS_ONLY: return keys_only;

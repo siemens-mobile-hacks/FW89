@@ -38,15 +38,19 @@ enum action {
 	ACTIONS
 };
 
+/* An editor's text with its end. It can be too long to send. */
+#define TEXT_BYTES 1024
+#define MAX_ROWS   (100 + 64) /* Stock SMS.dat and existing FW89 records. */
+
 struct messages {
 	fw89_screen *list, *view, *compose; /* view, compose: while they are open */
-	struct summary rows[100 + 64]; /* Stock SMS.dat and existing FW89 records. */
+	struct summary rows[MAX_ROWS];
 	unsigned n;
 	struct fw89_sms opened;
 	char links[LINKS_SIZE(481)];
 	const char *items[LINKS_MAX];
 	unsigned nlinks, link;
-	char number[21], text[481], confirm[64];
+	char number[21], text[TEXT_BYTES], confirm[64];
 	unsigned parts;
 	bool report, editing; /* editing: a field of the composer is open */
 	fw89_screen *field;   /* the composer's editor while it is open, for the text or the number */
@@ -59,7 +63,8 @@ struct messages {
 	uint8_t actions[ACTIONS];
 	char view_text[640], sub[96];
 	int sim_timer, copy_timer, wipe_timer;
-	unsigned wipe_n, wipe_left, wipe_kept; /* Delete all: how many, still to try, not deleted */
+	uint32_t wipe_ids[MAX_ROWS]; /* Delete all: those listed when it asked; a later one stays */
+	unsigned wipe_n, wipe_at;    /* how many, the next one */
 	int wipe_error;
 	uint32_t copy_ticket;
 	struct fw89_sms_reader *reader;
@@ -175,7 +180,7 @@ static void refresh(struct messages *m, uint32_t focus) {
 	struct fw89_sms msg;
 	unsigned row = 0;
 	m->n = 0;
-	while (m->n < sizeof(m->rows) / sizeof(m->rows[0])) {
+	while (m->n < MAX_ROWS) {
 		int err = fw89_sms_get_by_index(m->n, &msg);
 		if (err) {
 			if (err != -ENOENT)
@@ -217,7 +222,7 @@ static void changed(const struct fw89_event *ev, void *ctx) {
 /* It is kept in a file: '0' or '1' for the report, the number, a newline and the text. Written
  * when the composer or the app is left, and only if it changed. */
 struct draft {
-	char data[1 + 21 + 1 + 481];
+	char data[1 + 21 + 1 + TEXT_BYTES];
 	size_t len;
 };
 
@@ -226,10 +231,6 @@ static uint32_t digest(const struct draft *d) {
 	for (size_t i = 0; i < d->len; i++)
 		sum = (sum ^ (unsigned char)d->data[i]) * 16777619u;
 	return d->len ? sum | 1 : 0;
-}
-
-static bool draft_path(char *path, size_t len) {
-	return fw89_app_get_path("draft", path, len) == 0;
 }
 
 static bool draft_whole(const char *path, void *ctx) {
@@ -261,26 +262,29 @@ static void draft_load(struct messages *m) {
 	snprintf(m->text, sizeof(m->text), "%s", text);
 }
 
-static void draft_save(struct messages *m, const char *number, const char *text) {
+static int draft_write(struct messages *m, const struct draft *d) {
 	char path[192];
-	struct draft d = {0};
-	if (*number || *text)
-		d.len = (size_t)snprintf(d.data, sizeof(d.data), "%c%s\n%s", m->report ? '1' : '0',
-		        number, text);
-	uint32_t now = digest(&d);
+	uint32_t now = digest(d);
 	if (now == m->saved)
-		return;
-	int err = 0;
-	if (!draft_path(path, sizeof(path)))
-		err = -EIO;
-	else if (d.len)
-		err = fw89_file_replace(path, d.data, d.len);
-	else if (unlink(path) && errno != ENOENT)
+		return 0;
+	int err = fw89_app_get_path("draft", path, sizeof(path));
+	if (!err && d->len)
+		err = fw89_file_replace(path, d->data, d->len);
+	else if (!err && unlink(path) && errno != ENOENT)
 		err = -errno;
-	if (err)
-		fw89_toast_show(fw89_tr("messages.draft_unsaved"), FW89_ICON_WARNING);
-	else
+	if (!err)
 		m->saved = now;
+	return err;
+}
+
+static void draft_save(struct messages *m, const char *number, const char *text) {
+	struct draft *d = calloc(1, sizeof(*d)); /* writing a file takes much of the stack */
+	if (d && (*number || *text))
+		d->len = (size_t)snprintf(d->data, sizeof(d->data), "%c%s\n%s", m->report ? '1' : '0',
+		        number, text);
+	if (!d || draft_write(m, d))
+		fw89_toast_show(fw89_tr("messages.draft_unsaved"), FW89_ICON_WARNING);
+	free(d);
 }
 
 /* With what is typed in an open editor, which its field gets only when it is done. */
@@ -448,7 +452,7 @@ static bool compose_key(fw89_screen *s, const struct fw89_key *k) {
 		return true;
 	}
 	struct fw89_sms_length count;
-	int n = fw89_sms_get_length(m->text, &count);
+	int n = strlen(m->text) > BODY_BYTES ? -E2BIG : fw89_sms_get_length(m->text, &count);
 	if (!n)
 		n = (int)count.part_count;
 	if (n < 1) {
@@ -966,26 +970,16 @@ static void wipe_end(fw89_screen *s) {
 /* One message at a time, so that the progress is drawn. One being sent stays. */
 static void wipe_step(void *ctx) {
 	struct messages *m = ctx;
-	struct fw89_sms msg;
-	while (m->wipe_left) {
-		m->wipe_left--;
-		if (fw89_sms_get_by_index(m->wipe_kept, &msg)) {
-			m->wipe_left = 0;
-			break;
-		}
-		int err = fw89_sms_delete(msg.id);
-		if (err) {
+	int err = -ENOENT;
+	while (err && m->wipe_at < m->wipe_n) {
+		err = fw89_sms_delete(m->wipe_ids[m->wipe_at++]);
+		if (err && err != -ENOENT)
 			m->wipe_error = err;
-			m->wipe_kept++;
-			continue;
-		}
-		break;
 	}
-	if (m->wipe_left) {
+	if (m->wipe_at < m->wipe_n) {
 		char counts[24];
-		unsigned done = m->wipe_n - m->wipe_left;
-		snprintf(counts, sizeof(counts), "%u / %u", done, m->wipe_n);
-		fw89_progress_update(m->list, "", counts, done * 100 / m->wipe_n, "");
+		snprintf(counts, sizeof(counts), "%u / %u", m->wipe_at, m->wipe_n);
+		fw89_progress_update(m->list, "", counts, m->wipe_at * 100 / m->wipe_n, "");
 		return;
 	}
 	fw89_progress_dialog_close(m->list);
@@ -996,8 +990,7 @@ static void wipe_confirmed(fw89_screen *s, bool yes) {
 	struct messages *m = fw89_screen_data(s);
 	if (!yes || m->wipe_timer > 0)
 		return;
-	m->wipe_n = m->wipe_left = m->n;
-	m->wipe_kept = 0;
+	m->wipe_at = 0;
 	m->wipe_error = 0;
 	m->wipe_timer = fw89_timer_start_repeating(fw89_screen_app(s), 10, wipe_step, m);
 	if (m->wipe_timer > 0)
@@ -1005,8 +998,11 @@ static void wipe_confirmed(fw89_screen *s, bool yes) {
 }
 
 static void list_choice(fw89_screen *s, int index) {
+	struct messages *m = fw89_screen_data(s);
 	if (index)
 		return;
+	for (m->wipe_n = 0; m->wipe_n < m->n; m->wipe_n++)
+		m->wipe_ids[m->wipe_n] = m->rows[m->wipe_n].id;
 	struct fw89_dialog d = {.icon = FW89_ICON_TRASH, .tone = FW89_DIALOG_DANGER,
 	        .title = fw89_tr("messages.remove_all"), .accept_label = fw89_tr("messages.delete"),
 	        .dismiss_label = fw89_tr("ui.cancel"), .answered = wipe_confirmed};

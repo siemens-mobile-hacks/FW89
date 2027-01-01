@@ -172,7 +172,7 @@ FFmpeg's 14. The EL71's column is the S75's image compared in larger blocks. Sor
 change saves 2 and 3 blocks of the larger update and none of the smaller.
 
 The ARM linker can append short branch sequences after the last executable input.
-The placement tool keeps the final 4 KiB of the text area free for them when allocating
+The placement tool keeps the final 8 KiB of the text area free for them when allocating
 new sections. Existing section addresses still have priority.
 
 ## When the link fails

@@ -65,6 +65,7 @@ struct srt_reader {
 	int32_t repeats; /* passes of the block still to count; -1: no block in progress */
 	uint8_t voices;
 	uint32_t loops; /* how often SRT_LOOP went back */
+	uint32_t commands; /* followed so far */
 	bool ended; /* an end was reported; the next call returns 0 */
 };
 
@@ -76,6 +77,7 @@ static inline void srt_reader_init(struct srt_reader *r, const uint8_t *words, s
 	r->repeats = -1;
 	r->voices = 1;
 	r->loops = 0;
+	r->commands = 0;
 	r->ended = false;
 }
 

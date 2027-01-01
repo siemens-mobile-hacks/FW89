@@ -21,6 +21,12 @@ struct writer {
 	char buffer[8192];
 };
 
+/* Why libarchive couldn't write. */
+static int unwritable(struct archive *a) {
+	int err = archive_errno(a);
+	return err == ENOSPC || err == EROFS || err == ENODEV ? -err : -EIO;
+}
+
 static int pack_file(struct writer *w, off_t size) {
 	int fd = open(w->path, O_RDONLY);
 	if (fd < 0)
@@ -32,8 +38,12 @@ static int pack_file(struct writer *w, off_t size) {
 			break;
 		}
 		ssize_t n = read(fd, w->buffer, sizeof(w->buffer));
-		if (n <= 0 || n > size || archive_write_data(w->a, w->buffer, (size_t)n) != n) {
+		if (n <= 0 || n > size) {
 			err = -EIO;
+			break;
+		}
+		if (archive_write_data(w->a, w->buffer, (size_t)n) != n) {
+			err = unwritable(w->a);
 			break;
 		}
 		size -= n;
@@ -47,8 +57,10 @@ static int pack(struct writer *w, unsigned depth) {
 		return -EINVAL;
 	if (w->cancel && w->cancel(w->ctx))
 		return -ECANCELED;
-	if (depth > 16 || ++w->count > 2048)
-		return -EFBIG;
+	if (depth > 16)
+		return -ELOOP;
+	if (++w->count > 2048)
+		return -E2BIG;
 	struct stat st;
 	if (lstat(w->path, &st))
 		return -errno;
@@ -67,7 +79,7 @@ static int pack(struct writer *w, unsigned depth) {
 	int r = archive_write_header(w->a, e);
 	archive_entry_free(e);
 	if (r != ARCHIVE_OK)
-		return -EIO;
+		return unwritable(w->a);
 	if (!dir) {
 		w->left -= (size_t)st.st_size;
 		return pack_file(w, st.st_size);
@@ -167,12 +179,12 @@ int archive_pack(const char *path, bool (*cancel)(void *), void *ctx) {
 		        archive_write_open_fd(w.a, fd) == ARCHIVE_OK) {
 			r = lines ? pack_lines(&w, lines + 1) : pack(&w, 0);
 			if (archive_write_close(w.a) != ARCHIVE_OK && !r)
-				r = -EIO;
+				r = unwritable(w.a);
 		}
 		archive_write_free(w.a);
 	}
 	if (close(fd) && !r)
-		r = -EIO;
+		r = -errno;
 	if (r)
 		unlink(dest);
 	return r;

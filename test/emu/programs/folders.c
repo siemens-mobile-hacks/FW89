@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /* An app that writes into its own folder from the UI thread and from a thread of its own, and
-   prints each path (fw89_app_get_path). With LIBRARY, its library too. */
+   prints each path (fw89_app_get_path), with a large file's (fw89_app_get_large_path) and what
+   the file "moved" has. With LIBRARY, its library too. */
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -16,9 +18,10 @@ FW89_REQUIRES("folderlib", "1.0");
 #define NAME "folders"
 #endif
 
-static void keep(const char *who, const char *name) {
+static void keep(const char *who, const char *name, bool large) {
 	char path[128], back[8] = "";
-	int err = fw89_app_get_path(name, path, sizeof(path));
+	int err = large ? fw89_app_get_large_path(name, path, sizeof(path))
+	                : fw89_app_get_path(name, path, sizeof(path));
 	if (!err)
 		err = fw89_file_replace(path, "kept", 4);
 	if (!err)
@@ -28,7 +31,7 @@ static void keep(const char *who, const char *name) {
 
 static void *thread(void *arg) {
 	(void)arg;
-	keep("thread", "a/b/thread");
+	keep("thread", "a/b/thread", false);
 	return NULL;
 }
 
@@ -41,7 +44,13 @@ static const struct fw89_screen_definition main_def = {.id = "main", .build = bu
 static int create(fw89_app *app) {
 	pthread_t t;
 	pthread_attr_t attr;
-	keep("ui", "state");
+	char moved[128], text[8] = "";
+	int found = fw89_app_get_path("moved", moved, sizeof(moved));
+	if (!found)
+		found = fw89_file_read_all(moved, text, sizeof(text));
+	printf("folders: moved %s %s %d\n", moved, text, found);
+	keep("ui", "state", false);
+	keep("large", "cache/picture", true);
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, 16384); /* writing a file takes more than the default 4 KiB */
 	if (!pthread_create(&t, &attr, thread, NULL))

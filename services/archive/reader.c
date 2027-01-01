@@ -101,6 +101,10 @@ static int extract(struct archive *a, const char *dest, const char *name, bool d
 		return -ENAMETOOLONG;
 	if (dir && path[strlen(path) - 1] == '/')
 		path[strlen(path) - 1] = 0;
+	/* What safe() lets through but the card's FAT refuses. */
+	if (!strncmp(dest, "/card/", 6))
+		for (char *p = path + strlen(dest); (p = strpbrk(p, "*?\"<>|")); p++)
+			*p = '_';
 	for (char *p = path + strlen(dest) + 1; *p; p++) {
 		if (*p != '/')
 			continue;

@@ -5,7 +5,8 @@ import javax.microedition.lcdui.Image;
 
 /*
  * The Siemens API's sprite: frames one below the other, each width x height, with a mask
- * (1: drawn, 0: transparent). Bitmaps: 1 bit per pixel (1 black); an Image's own colours are
+ * (1: drawn, 0: transparent). Bitmaps: 1 bit per pixel (1 black), from the byte at the array's
+ * offset (an assumption, doc/java-siemens-api.md); an Image's own colours are
  * kept, a mask Image's dark pixels are drawn.
  */
 public class Sprite extends GraphicObject {
@@ -18,19 +19,24 @@ public class Sprite extends GraphicObject {
 	        int mask_offset, int numFrames) {
 		check(width, height * numFrames, numFrames);
 		int n = width * height * numFrames;
-		if (pixels.length * 8 < n || (mask != null && mask.length * 8 < n))
+		if (outside(pixels, pixel_offset, n / 8) || mask != null && outside(mask, mask_offset, n / 8))
 			throw new IllegalArgumentException("size");
 		w = width;
 		h = height;
 		frames = numFrames;
 		argb = new int[n];
 		for (int i = 0; i < n; i++) {
-			boolean on = mask == null || (mask[i >> 3] >> (7 - (i & 7)) & 1) != 0;
+			boolean on = mask == null || (mask[mask_offset + (i >> 3)] >> (7 - (i & 7)) & 1) != 0;
 			if (on)
-				argb[i] = (pixels[i >> 3] >> (7 - (i & 7)) & 1) != 0 ? ExtendedImage.BLACK : ExtendedImage.WHITE;
+				argb[i] = (pixels[pixel_offset + (i >> 3)] >> (7 - (i & 7)) & 1) != 0 ?
+				        ExtendedImage.BLACK : ExtendedImage.WHITE;
 		}
 		cw = w;
 		ch = h;
+	}
+
+	private static boolean outside(byte[] bits, int offset, int bytes) {
+		return offset < 0 || offset > bits.length - bytes;
 	}
 
 	public Sprite(Image pixels, Image mask, int numFrames) {

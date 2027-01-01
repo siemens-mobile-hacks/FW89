@@ -115,3 +115,17 @@ target_compile_options(test_market_app PRIVATE -g -O1 -Wall -Wextra -Werror ${MA
 target_link_options(test_market_app PRIVATE ${MARKET_SANITIZE})
 target_link_libraries(test_market_app PRIVATE fw89_mbedtls fw89_miniz)
 add_test(NAME apps.test_market_app COMMAND test_market_app)
+
+add_executable(test_store_space test_store_space.c "${FW89_ROOT}/lib/appstore/src/relocs.c"
+	"${FW89_ROOT}/lib/appstore/src/release.c" "${FW89_ROOT}/lib/elfload/src/elfload.c")
+set_target_properties(test_store_space PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_store_space PRIVATE "${FW89_ROOT}/lib/appstore/src"
+	"${FW89_ROOT}/lib/appstore/include" "${FW89_ROOT}/lib/elfload/include")
+target_compile_definitions(test_store_space PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_store_space PRIVATE -g -O1 -Wall -Wextra -Werror
+	-ffunction-sections ${MARKET_SANITIZE})
+target_link_options(test_store_space PRIVATE ${MARKET_SANITIZE} -Wl,--gc-sections)
+target_link_libraries(test_store_space PRIVATE fw89_miniz)
+add_test(NAME apps.test_store_space COMMAND test_store_space)
+set_tests_properties(apps.test_store_space PROPERTIES TIMEOUT 120 ENVIRONMENT
+	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")

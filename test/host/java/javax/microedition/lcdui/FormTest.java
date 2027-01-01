@@ -500,6 +500,92 @@ public final class FormTest {
 		        tel.equals("+1*"), n + " " + dec + " " + neg + " " + tel);
 	}
 
+	private static int count(int rgb) {
+		int n = 0;
+		for (int i = 0; i < d.screen.length; i++)
+			if ((d.screen[i] & 0xffffff) == rgb)
+				n++;
+		return n;
+	}
+
+	private static void fields() {
+		int line = Font.getDefaultFont().getHeight();
+		String text = "";
+		for (int i = 0; i < 20; i++)
+			text += "a long text ";
+		String[][] cases = {{null, ""}, {"Name", ""}, {null, "abc"}, {"Name", text}};
+		for (int i = 0; i < cases.length; i++) {
+			Form f = new Form("f");
+			TextField field = new TextField(cases[i][0], cases[i][1], 300, 0);
+			/* The first one has the focus, which colours its row: the other must show without. */
+			f.append(new TextField(null, "", 5, 0));
+			f.append(field);
+			show(f);
+			int w = f.width(), box = field.height(f, w) - field.labelHeight(f, w);
+			check("a text field is a framed line, " + cases[i][0] + " " + cases[i][1].length(), box == line + 3 &&
+			        count(0x808080) == 2 * (2 * w + 2 * line), box + " " + count(0x808080));
+		}
+	}
+
+	/* Whether the line above the soft keys ends with MARK and has nothing else there. */
+	private static boolean marked(TextBox box, String mark) {
+		show(box);
+		for (int i = mark.equals("123") ? 2 : 1; i > 0; i--)
+			press(Canvas.KEY_STAR, 1);
+		Font f = Font.getDefaultFont();
+		int w = f.stringWidth(mark) + 2, h = f.getHeight(), y = box.contentTop() + box.contentHeight() - h;
+		Image want = Image.createImage(w, h);
+		want.getGraphics().drawString(mark, 0, 0, Graphics.TOP | Graphics.LEFT);
+		for (int i = 0; i < w * h; i++)
+			if (((d.screen[(y + i / w) * d.sw + d.sw - w + i % w] ^ want.px[i]) & 0xffffff) != 0)
+				return false;
+		return true;
+	}
+
+	private static void modes() {
+		int star = Canvas.KEY_STAR, two = Canvas.KEY_NUM2;
+		String digits = typed(0, new int[] {star, star, two, Canvas.KEY_NUM0, two, Canvas.KEY_NUM7}),
+		        mixed = typed(0, new int[] {two, star, star, two, two, star, Canvas.KEY_NUM3});
+		check("the digits stay until the next *", digits.equals("2027") && mixed.equals("a22d"), digits + " " + mixed);
+		for (int i = 0; i < 2; i++) {
+			String mark = i == 0 ? "Abc" : "123";
+			TextBox full = new TextBox("t", lines(60), 1000, 0);
+			full.addCommand(new Command("c", Command.OK, 1));
+			check("the text box shows its mode, " + mark, marked(new TextBox(null, "", 9, 0), mark) &&
+			        marked(new TextBox("t", "secret", 9, TextField.PASSWORD), mark) && marked(full, mark), "");
+		}
+	}
+
+	private static void russian() {
+		List two = new List("", Choice.IMPLICIT);
+		two.addCommand(new Command("a", Command.SCREEN, 1));
+		two.addCommand(new Command("b", Command.SCREEN, 2));
+		String english = two.leftLabel(), wide = "";
+		System.setProperty("com.siemens.language", "ru");
+		try {
+			TextBox editor = new TextBox(new TextField("", "", 9, 0), two);
+			String[] words = {two.leftLabel(), editor.okCommand.label, editor.clearCommand.label};
+			check("the library's soft keys speak Russian", english.equals("Menu") && words[0].equals("Меню") &&
+			        words[1].equals("ОК") && words[2].equals("Стереть"), words[0] + " " + words[1] + " " + words[2]);
+			/* Two labels share the width of the smallest screen, 130 pixels (Display.drawSoftkeys). */
+			for (int i = 0; i < words.length; i++)
+				if (Font.getDefaultFont().stringWidth(words[i]) > 130 / 2 - 4)
+					wide += words[i] + " ";
+			check("they fit on 130 pixels", wide.length() == 0, wide);
+		} finally {
+			System.getProperties().remove("com.siemens.language");
+		}
+	}
+
+	private static void pictures() {
+		Image wide = Image.createImage(Display.instance().sw + 20, 10);
+		Graphics g = wide.getGraphics();
+		g.setColor(0xff0000);
+		g.fillRect(0, 0, wide.getWidth(), 10);
+		show(new Alert("", "x", wide, null));
+		check("an alert's picture wider than the screen is cut", count(0xff0000) == d.sw * 10, "" + count(0xff0000));
+	}
+
 	/* The screen with a text box of these constraints, the caret at its end. */
 	private static int[] boxed(String text, int constraints) {
 		show(new TextBox("", text, 20, constraints));
@@ -522,15 +608,6 @@ public final class FormTest {
 				}
 		check("the field editor's soft keys have labels", left > 10 && right > 10 && box.leftLabel().equals("OK"),
 		        left + " " + right);
-		/* Two labels share the width of the smallest phone, 132 pixels; the Russian words are
-		   those of assets/strings/ru.toml. */
-		String[] words = {"OK", "Clear", "\u0413\u043e\u0442\u043e\u0432\u043e",
-		        "\u0421\u0442\u0435\u0440\u0435\u0442\u044c"};
-		String wide = "";
-		for (int i = 0; i < words.length; i++)
-			if (Font.getDefaultFont().stringWidth(words[i]) > 132 / 2 - 4)
-				wide += words[i] + " ";
-		check("they fit on 132 pixels", wide.length() == 0, wide);
 		press(Keys.softRight(), 1);
 		press(Keys.softLeft(), 1);
 		check("the right one clears, the left one ends the editing", d.getCurrent() == f &&
@@ -677,10 +754,18 @@ public final class FormTest {
 
 	public static int run() {
 		Display before = Display.instance();
-		for (int i = 0; i < 11; i++) {
+		for (int i = 0; i < 15; i++) {
 			try {
 				if (i == 0)
 					choices();
+				else if (i == 11)
+					fields();
+				else if (i == 12)
+					modes();
+				else if (i == 13)
+					russian();
+				else if (i == 14)
+					pictures();
 				else if (i == 1)
 					forms();
 				else if (i == 2)

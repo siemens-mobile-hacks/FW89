@@ -29,7 +29,7 @@ target_include_directories(fw89_ui_assets PRIVATE include)
 
 if(FW89_SGOLD_SHELL)
 	list(REMOVE_ITEM FW89_UI_SOURCES ${FW89_UI_DIR}/theme/icon_pack.c ${FW89_UI_DIR}/theme/java_icons.c ${FW89_UI_DIR}/theme/fonts.c)
-	add_library(fw89_ui STATIC ${FW89_UI_SOURCES} port/port_sgold.c port/no_icon_packs.c port/no_fonts.c port/no_files.c appmgr/sgold_apps.c "${gen}/ui_tokens.h")
+	add_library(fw89_ui STATIC ${FW89_UI_SOURCES} port/port_sgold.c port/no_icon_packs.c port/no_fonts.c port/no_files.c port/no_jars.c appmgr/sgold_apps.c "${gen}/ui_tokens.h")
 	target_include_directories(fw89_ui PUBLIC include PRIVATE "${gen}" "${FW89_ROOT}/sdk/src")
 	foreach(service audiod mediad powerd telephony storaged)
 		target_include_directories(fw89_ui PRIVATE "${FW89_ROOT}/services/${service}/include")
@@ -71,7 +71,7 @@ updater_program_end:
 	.section .note.GNU-stack, "", %progbits
 ]])
 	set_source_files_properties("${updater_asm}" PROPERTIES OBJECT_DEPENDS "${updater}")
-	target_sources(fw89_ui PRIVATE "${updater_asm}")
+	target_sources(fw89_ui PRIVATE sdk/update_page.c "${updater_asm}")
 	target_link_libraries(fw89_ui PRIVATE fw89_upd89 fw89_miniz)
 endif()
 if(TARGET fw89_bluetooth)

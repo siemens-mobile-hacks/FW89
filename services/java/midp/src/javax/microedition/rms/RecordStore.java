@@ -116,16 +116,8 @@ public class RecordStore {
 		if (recordStoreName == null)
 			throw new NullPointerException();
 		synchronized (OPEN) {
-			RecordStore rs = findOpen(recordStoreName);
-			if (rs != null) {
-				OPEN.removeElement(rs);
-				synchronized (rs) {
-					rs.opens = 0;
-					if (rs.fd >= 0)
-						Native.close(rs.fd);
-					rs.fd = -1;
-				}
-			}
+			if (findOpen(recordStoreName) != null)
+				throw new RecordStoreException("open");
 			String path = StoreFiles.path(recordStoreName);
 			/* The backup first: alone, it would bring the store back. */
 			int backup = Native.exists(path + StoreFiles.BACKUP) == 1 ?

@@ -1,20 +1,36 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Notes (apps/notes/notes.c) with more than one editor open: Calculator sends notes while another
- * is edited, and each is saved in its own file.
+ * is edited, and each is saved in its own file. Saves cut by a power loss. Notes that SDK 1.1 kept on
+ * the memory card come to the phone, also after a cut in between.
  *
  *   test_notes WORKDIR
  */
+#include <sys/wait.h>
+
 #include "sdk_stand_in_edit.h"
 
-#undef FW89_FOLDER_APPS
-#define FW89_FOLDER_APPS work
-static bool full; /* /data refuses the next save */
+#undef FW89_FOLDER_CARD
+#define FW89_FOLDER_CARD card_root
+static char card_root[100];
+static bool full;      /* /data refuses the next save */
+static int steps = -1; /* changes of files until the power is cut */
+static void step(void) {
+	if (steps >= 0 && !steps--)
+		_exit(0);
+}
 static int replace(const char *path, const void *data, size_t len) {
+	step();
 	return full ? -ENOSPC : fw89_file_replace(path, data, len);
 }
+static int remove_file(const char *path) {
+	step();
+	return unlink(path);
+}
 #define fw89_file_replace replace
+#define unlink            remove_file
 #include "notes.c"
+#undef unlink
 
 static bool is(unsigned id, const char *want) {
 	char file[128], got[NOTE_BYTES + 1] = "";
@@ -23,10 +39,195 @@ static bool is(unsigned id, const char *want) {
 	return !strcmp(got, want);
 }
 
+static char phone_dir[260], card_dir[130];
+
+/* Empties the phone and the card. */
+static void fresh(void) {
+	char cmd[1100];
+	snprintf(cmd, sizeof(cmd), "rm -rf '%s' '%s' && mkdir -p '%s' '%s'", phone_dir, card_root,
+	        phone_dir, card_dir);
+	CHECK(system(cmd) == 0);
+	work = phone_dir;
+}
+static fw89_screen *open_notes(void) {
+	CHECK(fw89_app_notes.create(&the_app) == 0);
+	return the_app.top;
+}
+static void write_note(const char *value) {
+	fw89_app_notes.open(&the_app, value);
+	CHECK(editor_save(value));
+}
+static unsigned listed(const char *title) {
+	unsigned n = 0;
+	for (unsigned i = 0; i < count; i++)
+		n += !strcmp(notes[i].title, title);
+	return n;
+}
+static void choose_note(fw89_screen *list, const char *title, int action) {
+	for (unsigned i = 0; i < count; i++)
+		if (!strcmp(notes[i].title, title)) {
+			activate(list, i);
+			sheet_chosen(list, action);
+			return;
+		}
+	CHECK(!"no such note");
+}
+
+/* A power cut before the last step of a save: the old file is gone, the new one is "<name>.~fw". */
+static void test_cut(void) {
+	fresh();
+	fw89_screen *list = open_notes();
+	write_note("zero");
+	write_note("one");
+	char file[128], ready[140];
+	CHECK(path(file, 0) == 0);
+	snprintf(ready, sizeof(ready), "%s.~fw", file);
+	CHECK(rename(file, ready) == 0 && taken(0));
+	fw89_screen_rebuild(list);
+	CHECK(count == 2 && listed("zero") && is(0, "zero") && access(ready, F_OK));
+	CHECK(rename(file, ready) == 0);
+	write_note("two");
+	CHECK(count == 3 && is(0, "zero") && is(1, "one") && is(2, "two"));
+	/* Cut before that step, in a note's first save, it is none yet. */
+	CHECK(path(file, 3) == 0);
+	snprintf(ready, sizeof(ready), "%s.~fw.tmp", file);
+	write_all(ready, "thr", 3);
+	fw89_screen_rebuild(list);
+	CHECK(count == 3);
+	write_note("three");
+	CHECK(count == 4 && is(3, "three"));
+	fw89_screen_pop(list);
+}
+
+static char *on_card(const char *name) {
+	static char file[200];
+	snprintf(file, sizeof(file), "%s/%s", card_dir, name);
+	return file;
+}
+static void put(const char *name, const char *value) {
+	write_all(on_card(name), value, strlen(value));
+}
+static bool there(const char *name) {
+	return !access(on_card(name), F_OK);
+}
+static int phone_pin(void) {
+	char file[128];
+	CHECK(pin_path(file) == 0);
+	return pinned(file);
+}
+/* Two of the phone's notes, and five on the card: of three numbers that are free and two that aren't. */
+static void both(void) {
+	static const unsigned char pin = 3;
+	char file[140];
+	fresh();
+	CHECK(path(file, 0) == 0);
+	write_all(file, "phone zero", 10);
+	CHECK(path(file, 3) == 0);
+	strcat(file, ".~fw");
+	write_all(file, "phone three", 11);
+	put("0.txt", "card zero");
+	put("1.txt", "card one");
+	put("2.txt.~fw", "card two");
+	put("3.txt", "card three");
+	put("7.txt", "card seven");
+	write_all(on_card("pin"), &pin, 1);
+}
+static void test_take_over(void) {
+	both();
+	fw89_screen *list = open_notes();
+	CHECK(count == 7 && is(0, "phone zero") && is(3, "phone three"));
+	CHECK(is(1, "card one") && is(2, "card two") && is(7, "card seven"));
+	CHECK(is(4, "card zero") && is(5, "card three") && phone_pin() == 5);
+	CHECK(rmdir(card_dir) == 0);
+	fw89_screen_pop(list);
+	/* Once: what is deleted or changed afterwards stays so, and a new note is the phone's. */
+	CHECK(mkdir(card_dir, 0777) == 0);
+	list = open_notes();
+	choose_note(list, "card one", 1);
+	dialog_done(list, true);
+	write_note("new");
+	CHECK(count == 7 && is(1, "new") && rmdir(card_dir) == 0);
+	fw89_screen_pop(list);
+
+	/* The phone's own pin stays, and without one on the card there is none. */
+	both();
+	char file[128];
+	unsigned char value = 0;
+	CHECK(pin_path(file) == 0);
+	write_all(file, &value, 1);
+	fw89_screen_pop(open_notes());
+	CHECK(phone_pin() == 0 && !there("pin"));
+	both();
+	CHECK(unlink(on_card("pin")) == 0);
+	fw89_screen_pop(open_notes());
+	CHECK(phone_pin() == -1);
+
+	/* No room: all wait on the card. */
+	both();
+	full = true;
+	list = open_notes();
+	CHECK(count == 2 && there("0.txt") && there("1.txt") && there("2.txt.~fw") &&
+	      there("3.txt") && there("pin"));
+	full = false;
+	fw89_screen_pop(list);
+	list = open_notes();
+	CHECK(count == 7 && phone_pin() == 5 && rmdir(card_dir) == 0);
+	fw89_screen_pop(list);
+
+	/* One number is free: the next waits, and what isn't a whole note stays on the card. */
+	fresh();
+	for (unsigned id = 0; id < MAX_NOTES; id++) {
+		CHECK(path(file, id) == 0);
+		if (id != 100)
+			write_all(file, "p", 1);
+	}
+	put("5.txt", "card five");
+	put("6.txt", "card six");
+	char big[NOTE_BYTES + 1];
+	memset(big, 'b', NOTE_BYTES);
+	big[NOTE_BYTES] = 0;
+	put("100.txt", big);
+	list = open_notes();
+	CHECK(count == MAX_NOTES && is(100, "card five") && !there("5.txt"));
+	CHECK(is(6, "p") && there("6.txt") && there("100.txt"));
+	slot = 9;
+	remove_done(list, true);
+	fw89_screen_pop(list);
+	list = open_notes();
+	CHECK(count == MAX_NOTES && is(9, "card six") && !there("6.txt") && there("100.txt"));
+	fw89_screen_pop(list);
+}
+/* A cut before each change: every note is in the list once afterwards, and the pin is on its own. */
+static void test_take_over_cut(void) {
+	static const char *const all[] = {"phone zero", "phone three", "card zero", "card one",
+	        "card two", "card three", "card seven"};
+	for (int at = 0; at < 14; at++) {
+		both();
+		fflush(stderr);
+		pid_t child = fork();
+		if (!child) {
+			steps = at;
+			take_over();
+			_exit(at < 12 ? 1 : 0); /* five notes written and removed, and the pin */
+		}
+		int status = -1;
+		CHECK(child > 0 && waitpid(child, &status, 0) == child && status == 0);
+		fw89_screen *list = open_notes();
+		CHECK(count == 7 && rmdir(card_dir) == 0);
+		for (unsigned i = 0; i < sizeof(all) / sizeof(all[0]); i++)
+			CHECK(listed(all[i]) == 1);
+		CHECK(is((unsigned)phone_pin(), "card three") && is(0, "phone zero") && is(3, "phone three"));
+		fw89_screen_pop(list);
+	}
+}
+
 int main(int argc, char **argv) {
 	if (argc < 2)
 		return 2;
 	work = argv[1];
+	snprintf(phone_dir, sizeof(phone_dir), "%s/phone", argv[1]);
+	CHECK(snprintf(card_root, sizeof(card_root), "%s/card", argv[1]) < (int)sizeof(card_root));
+	snprintf(card_dir, sizeof(card_dir), "%s/fw89var/apps/notes", card_root);
 	char cmd[300];
 	snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir -p '%s'", work, work);
 	CHECK(system(cmd) == 0);
@@ -105,6 +306,10 @@ int main(int argc, char **argv) {
 	fw89_screen_rebuild(the_app.top);
 	CHECK(count == 3 && is(0, "two, edited") && access(tmp, F_OK));
 	fw89_screen_pop(the_app.top);
+
+	test_cut();
+	test_take_over();
+	test_take_over_cut();
 
 	printf("test_notes: %s\n", failures ? "FAIL" : "OK");
 	return failures ? 1 : 0;

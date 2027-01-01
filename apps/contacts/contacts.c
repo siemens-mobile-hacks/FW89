@@ -822,7 +822,7 @@ static void work(void *ctx) {
 		export(st);
 	} else if (!import(s)) {
 		/* Keys, calls and the screen have their turn between two steps. */
-		if ((st->timer = fw89_timer_start_once(st->app, 5, work, s)))
+		if ((st->timer = fw89_timer_start_once(st->app, 5, work, s)) > 0)
 			return;
 		fw89_contact_import_cancel(st->job);
 		st->job = NULL;

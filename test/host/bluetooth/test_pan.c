@@ -215,6 +215,20 @@ static void burst(void) {
 	assert(!next() && !slot);
 }
 
+/* A frame for which the stack has no buffers is lost, and the link stays. */
+static void no_buffers(void) {
+	uint8_t sdu[60] = {0};
+	memcpy(sdu + 1, mac, 6);
+	memcpy(sdu + 7, nap, 6);
+	sdu[13] = 8;
+	for (int i = 0; i < 2; i++) {
+		write_rc = i ? -ENOMEM : -ENOBUFS;
+		assert(!bt_pan_receive(sdu, sizeof(sdu)) && !next());
+	}
+	write_rc = 0;
+	assert(!bt_pan_receive(sdu, sizeof(sdu)) && frame_size == 59);
+}
+
 static void tcp(bool rx, unsigned flags, unsigned offset, unsigned bytes, unsigned window) {
 	uint8_t sdu[1515] = {0};
 	uint8_t *ip = sdu + 15, *t = ip + 20;
@@ -296,6 +310,7 @@ int main(void) {
 	assert(active && bt_pan_ipv4(ip) && !strcmp(ip, "192.168.44.2"));
 	packets();
 	download();
+	no_buffers();
 	now = 300000;
 	assert(next() == 343 && out[43 + 12] == 192);
 	make_offer(5);

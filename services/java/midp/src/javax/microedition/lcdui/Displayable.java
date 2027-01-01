@@ -129,7 +129,12 @@ public abstract class Displayable {
 	/* The left soft key's label, with commands to offer. */
 	String leftLabel() {
 		Vector commands = softCommands();
-		return commands.size() == 1 ? ((Command)commands.elementAt(0)).label : "Menu";
+		return commands.size() == 1 ? ((Command)commands.elementAt(0)).label : word("Menu", "Меню");
+	}
+
+	/* A word of the library's own in the phone's language. */
+	static String word(String english, String russian) {
+		return "ru".equals(System.getProperty("com.siemens.language")) ? russian : english;
 	}
 
 	/* A soft key: the right one runs the leaving command, the left one opens the menu; with

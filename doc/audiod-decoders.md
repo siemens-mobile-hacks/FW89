@@ -182,8 +182,9 @@ PS makes them stereo.
 ### iMelody
 
 Music routes .imy files through the phone tone decoder. The [iMelody specification](https://www.irda.org/standards/pubs/iMelody.pdf)
-defines the text commands. The CLASS1.0 parser in `lib/srt/src/render.c` reads the name,
-beat, volume and articulation, then expands notes, rests and non-nested repeats. Commands
+defines the text commands. The library reads the name in the encodings of any other tag
+([mediad.md](mediad.md)). The CLASS1.0 parser in `lib/srt/src/render.c` reads the name, beat,
+volume and articulation, then expands notes, rests and non-nested repeats. Commands
 for lights and vibration have no effect. The decoder uses the same oscillator as SRT.
 Sample counts use the cumulative event boundaries to prevent drift at 44.1 kHz.
 An endless repeat stops at the end of a pass after 20 seconds. The parser rejects

@@ -67,9 +67,36 @@ static uint32_t stamp(const struct files_prefs *p) {
 	return value;
 }
 static bool valid_path(const char *path) {
-	return memchr(path, 0, FOP_PATH_MAX) &&
-	       (!*path || (files_drive_of(path) != DRIVE_NONE && !strstr(path, "/..") &&
-	                          !strstr(path, "//")));
+	if (!memchr(path, 0, FOP_PATH_MAX) || (*path && files_drive_of(path) == DRIVE_NONE))
+		return false;
+	for (const char *p = strchr(path, '/'); p; p = strchr(p + 1, '/'))
+		if (p[1] == '/' || (!strncmp(p, "/..", 3) && (!p[3] || p[3] == '/')))
+			return false;
+	return true;
+}
+/* A bad entry is cleared, and the rest of the settings is kept. */
+static void check_entries(struct files_prefs *p) {
+	for (struct panel *v = p->panels; v < p->panels + COUNT(p->panels); v++) {
+		if (!p->restore || !valid_path(v->path) || !memchr(v->name, 0, sizeof(v->name)))
+			v->path[0] = v->name[0] = 0;
+		if (!memchr(v->mask, 0, sizeof(v->mask)))
+			v->mask[0] = 0;
+		if (v->view > GALLERY)
+			v->view = COMPACT;
+		if (v->sort > MODIFIED)
+			v->sort = NAME;
+		v->reverse = v->reverse == 1;
+	}
+	unsigned n = 0;
+	for (unsigned i = 0; i < FAVORITES; i++) {
+		const struct favorite *v = p->favorites + i;
+		if (v->path[0] && valid_path(v->path) && memchr(v->name, 0, sizeof(v->name))) {
+			if (n != i)
+				p->favorites[n] = *v;
+			n++;
+		}
+	}
+	memset(p->favorites + n, 0, (FAVORITES - n) * sizeof(*p->favorites));
 }
 static bool complete(const char *path, void *ctx) {
 	(void)ctx;
@@ -85,18 +112,8 @@ void files_prefs_load(struct files *f) {
 			bool ok = read(fd, p, sizeof(*p)) == sizeof(*p) &&
 			          (p->version == VERSION || p->version == 2) && p->active < 2;
 			close(fd);
-			for (int i = 0; i < 2; i++) {
-				struct panel *v = p->panels + i;
-				ok = ok && valid_path(v->path) && memchr(v->name, 0, sizeof(v->name)) &&
-				     memchr(v->mask, 0, sizeof(v->mask)) && v->sort <= MODIFIED && v->reverse < 2 &&
-				     v->view <= GALLERY;
-				if (!p->restore)
-					v->path[0] = v->name[0] = 0;
-			}
-			for (int i = 0; i < FAVORITES; i++)
-				ok = ok && valid_path(p->favorites[i].path) &&
-				     memchr(p->favorites[i].name, 0, sizeof(p->favorites[i].name));
 			if (ok) {
+				check_entries(p);
 				for (unsigned j = 0; j < 2; j++)
 					for (unsigned i = 0; i < 12; i++)
 						if (p->version == 2 && p->bindings[j][i] == CREATE_ZIP)
@@ -202,36 +219,39 @@ static const char *plain(unsigned c) {
 }
 /* Keep a form's changes separate from the live browser until Save succeeds. */
 struct files_form {
-	struct files_folder *folder;
+	char path[FOP_PATH_MAX]; /* of the folder it was opened in */
+	unsigned panel;
 	unsigned mode;
+	unsigned binding, hold; /* the key that gets another action */
 	uint8_t restore, full, drives, hidden, keep_lit, bindings[2][12];
 	uint8_t sort, reverse;
 	char mask[64];
 };
 
+/* Several forms can be open, each above its folder. Its key pages and filter editor share it. */
 static struct files_form *editing(fw89_screen *s) {
-	return files_of(s)->form;
+	return fw89_screen_data(s);
+}
+static struct files_folder *form_folder(fw89_screen *s) {
+	struct files_folder *d = files_of(s)->folders;
+	return d && !strcmp(d->path, editing(s)->path) ? d : NULL;
 }
 static void discard(fw89_screen *s) {
-	struct files *f = files_of(s);
-	if (fw89_screen_data(s) == f->form) {
-		free(f->form);
-		f->form = NULL;
-	}
+	free(editing(s));
 }
 static void apply_form(fw89_screen *s, bool yes) {
 	if (!yes)
 		return;
 	struct files *f = files_of(s);
-	struct files_form *a = f->form;
-	struct files_folder *d = a->folder;
+	struct files_form *a = editing(s);
+	struct files_folder *d = form_folder(s);
 	struct files_prefs *next = malloc(sizeof(*next));
 	if (!next) {
 		fw89_error_show(fw89_tr("tools.failed"));
 		return;
 	}
 	*next = f->prefs;
-	struct panel *panel = next->panels + next->active;
+	struct panel *panel = next->panels + a->panel;
 	bool clear = false;
 	if (a->mode == SORT) {
 		clear = strcmp(panel->mask, a->mask) != 0;
@@ -259,9 +279,9 @@ static void apply_form(fw89_screen *s, bool yes) {
 	f->prefs = *next;
 	free(next);
 	f->prefs_stamp = stamp(&f->prefs);
-	if (clear && d->selecting)
+	if (d && clear && d->selecting)
 		files_select_end(d->screen);
-	if (a->mode == SORT || clear)
+	if (d && (a->mode == SORT || clear))
 		d->stale = true;
 	if (clear && f->other)
 		f->other->stale = true;
@@ -271,8 +291,8 @@ static bool form_key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->role != FW89_KEY_ROLE_SOFT_LEFT || k->type != FW89_KEY_PRESS)
 		return false;
 	struct files_form *a = editing(s);
-	struct files_folder *d = a->folder;
-	if (d->marked && (a->mode == SORT ? strcmp(a->mask, d->panel->mask) != 0
+	struct files_folder *d = form_folder(s);
+	if (d && d->marked && (a->mode == SORT ? strcmp(a->mask, d->panel->mask) != 0
 	                                  : a->hidden != files_of(s)->prefs.hidden)) {
 		struct fw89_dialog dialog = {.title = tr(a->mode),
 		        .text = fw89_tr("files.clear_marks"),
@@ -287,9 +307,8 @@ static bool form_key(fw89_screen *s, const struct fw89_key *k) {
 static const char *const digits[] = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "#"};
 /* The sheet copies its labels. Keep key assignments independent of translations.
  * A leading ~ marks a hold in the key legend. */
-static const char *key_hint(fw89_screen *s, unsigned c, char *text) {
-	struct files *f = files_of(s);
-	const uint8_t (*map)[12] = f->form ? f->form->bindings : f->prefs.bindings;
+static const char *key_hint(
+        const struct files_prefs *prefs, const uint8_t (*map)[12], unsigned c, char *text) {
 	char *at = text;
 	for (unsigned how = 0; how < 2; how++) {
 		for (unsigned k = 0; k < 12; k++) {
@@ -305,7 +324,7 @@ static const char *key_hint(fw89_screen *s, unsigned c, char *text) {
 		memcpy(at, "\tSend", 5);
 		at += 5;
 	}
-	if ((c == PREV || c == NEXT) && f->prefs.panels[f->prefs.active].view != GALLERY) {
+	if ((c == PREV || c == NEXT) && prefs->panels[prefs->active].view != GALLERY) {
 		*at++ = '\t';
 		*at++ = c == PREV ? '<' : '>';
 	}
@@ -314,6 +333,7 @@ static const char *key_hint(fw89_screen *s, unsigned c, char *text) {
 }
 void files_menu(fw89_screen *s, const char *title, const char *const *keys, unsigned n,
         void (*done)(fw89_screen *, int)) {
+	const struct files_prefs *prefs = &files_of(s)->prefs;
 	const char *items[32] = {0};
 	char *owned[32] = {0};
 	if (n > COUNT(items))
@@ -329,7 +349,7 @@ void files_menu(fw89_screen *s, const char *title, const char *const *keys, unsi
 				if (strcmp(labels[c], keys[i]))
 					continue;
 				items[i] = plain(c);
-				key_hint(s, c, hint);
+				key_hint(prefs, prefs->bindings, c, hint);
 				break;
 			}
 		if (!hint[0])
@@ -366,21 +386,21 @@ static void keys_build(fw89_screen *s) {
 		fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 static void assign(fw89_screen *s, unsigned cmd) {
-	struct files *f = files_of(s);
-	editing(s)->bindings[f->hold][f->binding] = cmd;
+	struct files_form *a = editing(s);
+	a->bindings[a->hold][a->binding] = cmd;
 	fw89_screen_rebuild(s);
 }
 static void action_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static char hint[80];
 	r->label = plain(i);
 	if (i < COUNT_COMMANDS)
-		r->number = key_hint(s, i, hint);
+		r->number = key_hint(&files_of(s)->prefs, editing(s)->bindings, i, hint);
 }
 static void actions_build(fw89_screen *s) {
-	struct files *f = files_of(s);
-	fw89_screen_set_title(s, fw89_tr(f->hold ? "keys.hold" : "keys.press"));
+	struct files_form *a = editing(s);
+	fw89_screen_set_title(s, fw89_tr(a->hold ? "keys.hold" : "keys.press"));
 	fw89_screen_set_list(s, COUNT_COMMANDS + 1, FW89_ROW_SINGLE, action_row,
-	        editing(s)->bindings[f->hold][f->binding]);
+	        a->bindings[a->hold][a->binding]);
 	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 static void action_chosen(fw89_screen *s, unsigned i) {
@@ -392,8 +412,8 @@ static const struct fw89_screen_definition actions_def = {
 static void press_chosen(fw89_screen *s, int i) {
 	if (i < 0)
 		return;
-	files_of(s)->hold = i;
-	fw89_screen_push(fw89_screen_app(s), &actions_def, NULL);
+	editing(s)->hold = i;
+	fw89_screen_push(fw89_screen_app(s), &actions_def, editing(s));
 }
 static void reset_keys(fw89_screen *s, bool yes) {
 	if (!yes)
@@ -411,15 +431,20 @@ static void key_chosen(fw89_screen *s, unsigned i) {
 		fw89_dialog_show(s, &dlg);
 		return;
 	}
-	files_of(s)->binding = i;
+	editing(s)->binding = i;
 	const char *items[] = {fw89_tr("keys.press"), fw89_tr("keys.hold")};
 	fw89_sheet(s, digits[i], items, 2, 0, press_chosen);
 }
 static bool keys_key(fw89_screen *s, const struct fw89_key *k) {
 	return editing(s)->mode == HELP && form_key(s, k);
 }
+/* From the settings they are a page of that form. */
+static void keys_destroy(fw89_screen *s) {
+	if (editing(s)->mode == HELP)
+		discard(s);
+}
 static const struct fw89_screen_definition keys_def = {.key = keys_key,
-        .destroy = discard,
+        .destroy = keys_destroy,
         .id = "shortcuts",
         .build = keys_build,
         .row_chosen = key_chosen};
@@ -506,6 +531,7 @@ static unsigned setting(unsigned i) {
 }
 static void form_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct files_form *a = editing(s);
+	const struct files_prefs *prefs = &files_of(s)->prefs;
 	r->label_scrolls = true;
 	r->second_line_scrolls = true;
 	static char hint[128];
@@ -517,7 +543,7 @@ static void form_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		} else if (i == 2) {
 			r->label = tr(FILTER);
 			r->second_line = a->mask[0] ? a->mask : fw89_tr("files.filter_hint");
-			r->number = key_hint(s, FILTER, hint);
+			r->number = key_hint(prefs, a->bindings, FILTER, hint);
 		} else {
 			r->tail = FW89_ROW_TAIL_NONE;
 			r->label = fw89_tr("files.clear_filter");
@@ -535,7 +561,7 @@ static void form_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			break;
 		case SCREEN:
 			r->on = a->full;
-			r->number = key_hint(s, FULL, hint);
+			r->number = key_hint(prefs, a->bindings, FULL, hint);
 			break;
 		case CONFIG:
 		case CARD:
@@ -555,7 +581,7 @@ static void form_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			break;
 		case KEYS:
 			r->tail = FW89_ROW_TAIL_ARROW;
-			r->number = key_hint(s, HELP, hint);
+			r->number = key_hint(prefs, a->bindings, HELP, hint);
 			break;
 	}
 }
@@ -579,8 +605,8 @@ static void direction_chosen(fw89_screen *s, int i) {
 	}
 }
 static bool mask_done(fw89_screen *s, const char *text, const char **why, void *context) {
-	(void)context;
-	struct files_form *a = editing(s);
+	(void)s;
+	struct files_form *a = context;
 	if (strlen(text) >= sizeof(a->mask)) {
 		*why = fw89_tr("files.name_long");
 		return false;
@@ -601,7 +627,7 @@ static void form_activate(fw89_screen *s, unsigned i) {
 		} else if (i == 2) {
 			struct fw89_editor_definition def = {
 			        .title = tr(FILTER), .text = a->mask, .max_characters = 63, .done = mask_done};
-			fw89_editor_push(files_of(s)->app, &def, NULL);
+			fw89_editor_push(files_of(s)->app, &def, a);
 		} else {
 			a->mask[0] = 0;
 			fw89_list_set_focused_row(s, 2);
@@ -634,7 +660,7 @@ static void form_activate(fw89_screen *s, unsigned i) {
 			a->keep_lit ^= 1;
 			break;
 		case KEYS:
-			fw89_screen_push(files_of(s)->app, &keys_def, NULL);
+			fw89_screen_push(files_of(s)->app, &keys_def, a);
 			return;
 	}
 	fw89_list_refresh_visible_rows(s);
@@ -651,16 +677,14 @@ static const struct fw89_screen_definition sort_def = {.id = "sort",
         .destroy = discard};
 static void edit_preferences(fw89_screen *s, int c) {
 	struct files *f = files_of(s);
-	if (f->form)
-		return;
 	struct files_form *a = calloc(1, sizeof(*a));
 	if (!a) {
 		fw89_error_show(fw89_tr("tools.failed"));
 		return;
 	}
 	struct files_folder *d = fw89_screen_data(s);
-	f->form = a;
-	a->folder = d;
+	strcpy(a->path, d->path);
+	a->panel = f->prefs.active;
 	a->mode = c == FILTER ? SORT : c;
 	a->sort = d->panel->sort;
 	a->reverse = d->panel->reverse;
@@ -677,8 +701,7 @@ static void edit_preferences(fw89_screen *s, int c) {
 	                          : &settings_def,
 	        a);
 	if (!form) {
-		free(f->form);
-		f->form = NULL;
+		free(a);
 		return;
 	}
 	if (c == FILTER) {
@@ -686,13 +709,23 @@ static void edit_preferences(fw89_screen *s, int c) {
 		form_activate(form, 2);
 	}
 }
+/* The list can change while a sheet or an editor is open: in another folder above it. */
+static struct favorite *favorite_of(struct files *f, const struct files_edit *ed) {
+	for (struct favorite *v = f->prefs.favorites; ed && v < f->prefs.favorites + FAVORITES; v++)
+		if (v->path[0] && !strcmp(v->path, ed->dir) && !strcmp(v->name, ed->old))
+			return v;
+	return NULL;
+}
 static bool favorite_edited(fw89_screen *s, const char *text, const char **why, void *context) {
-	(void)context;
-	struct files *f = files_of(s);
-	struct favorite *v = f->prefs.favorites + f->favorite;
-	bool path = fw89_screen_data(s) != NULL;
+	const struct files_edit *ed = context;
+	struct favorite *v = favorite_of(files_of(s), ed);
+	bool path = ed->file;
+	if (!v) {
+		*why = fw89_tr("files.err_gone");
+		return false;
+	}
 	if (!*text || strlen(text) >= (path ? sizeof(v->path) : sizeof(v->name)) ||
-	        (path && (files_drive_of(text) == DRIVE_NONE || strstr(text, "/..")))) {
+	        (path && !valid_path(text))) {
 		*why = fw89_tr("files.name_bad");
 		return false;
 	}
@@ -701,8 +734,11 @@ static bool favorite_edited(fw89_screen *s, const char *text, const char **why, 
 }
 static void favorite_action(fw89_screen *s, int i) {
 	struct files *f = files_of(s);
-	unsigned n = f->favorite;
-	struct favorite *v = f->prefs.favorites + n;
+	struct files_folder *d = fw89_screen_data(s);
+	struct favorite *v = favorite_of(f, d->edit);
+	if (!v)
+		return;
+	unsigned n = v - f->prefs.favorites;
 	if (i == 0) {
 		struct stat st;
 		if (stat(v->path, &st))
@@ -716,7 +752,8 @@ static void favorite_action(fw89_screen *s, int i) {
 		        .text = i == 1 ? v->name : v->path,
 		        .max_characters = i == 1 ? 79 : 255,
 		        .done = favorite_edited};
-		fw89_editor_push(f->app, &def, i == 1 ? NULL : v);
+		d->edit->file = i == 2;
+		fw89_editor_push(f->app, &def, d->edit);
 	} else if (i == 3 && n) {
 		struct favorite swap = *v;
 		*v = v[-1];
@@ -772,7 +809,11 @@ static void favorite_choose(fw89_screen *s, int i) {
 		run(s, ADD_FOLDER);
 		return;
 	}
-	f->favorite = i;
+	struct files_edit *ed = files_edit_new(fw89_screen_data(s));
+	if (!ed)
+		return;
+	strcpy(ed->dir, f->prefs.favorites[i].path);
+	strcpy(ed->old, f->prefs.favorites[i].name);
 	const char *items[] = {fw89_tr("files.open"), tr(RENAME), tr(PATH), fw89_tr("files.move_up"),
 	        fw89_tr("files.remove_link")};
 	fw89_sheet(s, f->prefs.favorites[i].name, items, COUNT(items), 0, favorite_action);
@@ -798,7 +839,7 @@ static void favorites(fw89_screen *s, int c) {
 	if (c == FAVORITES_LIST) {
 		char label[160], hint[80];
 		if (n < FAVORITES) {
-			key_hint(s, ADD_FOLDER, hint);
+			key_hint(&f->prefs, f->prefs.bindings, ADD_FOLDER, hint);
 			snprintf(label, sizeof(label), "%s%s", tr(ADD_FOLDER), hint);
 			items[n++] = label;
 		}
@@ -913,7 +954,8 @@ static void run(fw89_screen *s, int c) {
 			if (c == DRIVE) {
 				uint64_t avail, total;
 				if (!files_space(drive, &avail, &total, NULL) || !total || avail > total) {
-					fw89_error_show(fw89_tr("files.read_only"));
+					fw89_error_show(files_error_text(text, sizeof(text),
+					        files_drive_readonly(drive) ? -EROFS : -EIO, drive));
 					return;
 				}
 				char a[32], b[32], u[32];

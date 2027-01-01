@@ -215,12 +215,18 @@ static long long mono_ms(void) {
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
+
+/* The longest a MIDlet may keep its pause waiting with its hideNotify(). */
+#define HIDE_NOTIFY_MS 2000
+
+/* Pauses the VM and the music it plays while the run is hidden. */
 static void park_hidden(void) {
 	pthread_mutex_lock(&floor_lock);
-	bool pause = floor_hidden && mono_ms() - hidden_at >= pause_delay;
+	long long due = floor_hidden ? mono_ms() - hidden_at - pause_delay : -1;
 	pthread_mutex_unlock(&floor_lock);
-	if (!pause)
+	if (due < 0 || (due < HIDE_NOTIFY_MS && !midp_front_heard()))
 		return;
+	bool music = midp_midi_pause();
 	vm_park_ticks(true);
 	printf("javad: parked\n");
 	for (;;) {
@@ -231,6 +237,8 @@ static void park_hidden(void) {
 			break;
 		midp_wait(-1);
 	}
+	if (music && !running.stop && !midp_exit_requested())
+		midp_midi_resume();
 	vm_park_ticks(false);
 	printf("javad: unparked\n");
 }

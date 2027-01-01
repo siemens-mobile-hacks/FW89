@@ -2,6 +2,7 @@
 /* Edit one field without re-encoding other frames. Unsupported transforms
  * are read-only. The worker streams the original audio and untouched tags. */
 #include <fw89/system/app.h>
+#include <fw89/system/fs.h>
 #include <fw89/system/ui.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -262,18 +263,15 @@ static bool unchanged(const struct tags *t) {
 	       st.st_mtime == t->original.st_mtime && st.st_ino == t->original.st_ino &&
 	       (st.st_mode & S_IWUSR);
 }
-static int write_bytes(int out, const void *data, size_t size) {
-	const uint8_t *p = data;
-	while (size) {
-		ssize_t n = write(out, p, size);
-		if (n <= 0)
-			return n ? -errno : -EIO;
-		p += n;
-		size -= n;
-	}
-	return 0;
+struct output {
+	fw89_file_update *file;
+	off_t size;
+};
+static int write_bytes(struct output *out, const void *data, size_t size) {
+	out->size += (off_t)size;
+	return fw89_file_update_write(out->file, data, size);
 }
-static int copy_region(fop *op, int in, int out, off_t at, off_t end) {
+static int copy_region(fop *op, int in, struct output *out, off_t at, off_t end) {
 	uint8_t block[4096];
 	while (at < end) {
 		if (fop_stopped(op))
@@ -288,32 +286,101 @@ static int copy_region(fop *op, int in, int out, off_t at, off_t end) {
 	}
 	return 0;
 }
+/* Where the sound of a song is in its file. */
+static bool sound_of(int fd, off_t *at, off_t *end) {
+	uint8_t h[10];
+	struct stat st;
+	if (fstat(fd, &st))
+		return false;
+	*at = 0;
+	*end = st.st_size;
+	if (pread(fd, h, sizeof(h), 0) == (ssize_t)sizeof(h) && !memcmp(h, "ID3", 3)) {
+		uint32_t tag = unpack(h + 6, 4, 7);
+		if (tag == UINT32_MAX)
+			return false;
+		*at = (off_t)tag + 10;
+	}
+	if (*end >= 128 && pread(fd, h, 3, *end - 128) == 3 && !memcmp(h, "TAG", 3))
+		*end -= 128;
+	if (*at > *end)
+		*at = *end;
+	return true;
+}
+/* Earlier firmware wrote a song with its new tag to "<song>.new", and the old one was "<song>.bak"
+   until that had taken its place. True if a file is such a copy of the song whole, complete or cut
+   by a power loss: nothing but that tag goes with it. */
+static bool copy_of(const char *path, const char *whole) {
+	uint8_t x[1024], y[sizeof(x)];
+	struct stat st;
+	off_t at, end, from, stop;
+	if (lstat(path, &st) || !S_ISREG(st.st_mode))
+		return false;
+	int a = open(path, O_RDONLY), b = open(whole, O_RDONLY);
+	bool same = a >= 0 && b >= 0 && sound_of(a, &at, &end) && sound_of(b, &from, &stop) &&
+	            end - at <= stop - from;
+	for (unsigned last = 0; same && last < 2; last++) {
+		off_t skip = last && end - at > (off_t)sizeof(x) ? end - at - (off_t)sizeof(x) : 0;
+		ssize_t n = end - at - skip < (off_t)sizeof(x) ? end - at - skip : (off_t)sizeof(x);
+		same = pread(a, x, n, at + skip) == n && pread(b, y, n, from + skip) == n && !memcmp(x, y, n);
+	}
+	if (a >= 0)
+		close(a);
+	if (b >= 0)
+		close(b);
+	return same;
+}
+/* path, a file "<song>.bak" without its song, is all that earlier firmware left of it when a power
+   loss came just before the new one took its place. Returns the song's path, the caller's to
+   free, or NULL. */
+char *files_tags_interrupted(const char *path) {
+	size_t n = strlen(path);
+	struct stat st;
+	if (n < 8 || strcasecmp(path + n - 8, ".mp3.bak"))
+		return NULL;
+	char *song = strdup(path);
+	if (!song)
+		return NULL;
+	strcpy(song + n - 4, ".new");
+	bool copy = copy_of(song, path);
+	song[n - 4] = 0;
+	if (copy && lstat(song, &st) && errno == ENOENT)
+		return song;
+	free(song);
+	return NULL;
+}
+bool files_tags_put_back(const char *song) {
+	char whole[FOP_PATH_MAX], copy[FOP_PATH_MAX];
+	if (snprintf(whole, sizeof(whole), "%s.bak", song) >= (int)sizeof(whole))
+		return false;
+	char *cut = files_tags_interrupted(whole);
+	free(cut);
+	if (!cut || rename(whole, song))
+		return false;
+	snprintf(copy, sizeof(copy), "%s.new", song);
+	unlink(copy);
+	return true;
+}
 static int save(fop *op, void *ctx) {
 	struct tags *t = ctx;
 	if (!unchanged(t))
 		return -EBUSY;
-	char temp[FOP_PATH_MAX], backup[FOP_PATH_MAX];
-	if (snprintf(temp, sizeof(temp), "%s.new", t->path) >= (int)sizeof(temp) ||
-	        snprintf(backup, sizeof(backup), "%s.bak", t->path) >= (int)sizeof(backup))
-		return -ENAMETOOLONG;
-	struct stat st;
-	if (!lstat(backup, &st) || errno != ENOENT)
-		return -EEXIST;
+	char left[FOP_PATH_MAX];
+	if (snprintf(left, sizeof(left), "%s.new", t->path) < (int)sizeof(left) && copy_of(left, t->path))
+		unlink(left);
+	struct output out = {0};
 	int in = open(t->path, O_RDONLY);
 	if (in < 0)
 		return -errno;
-	int out = open(temp, O_WRONLY | O_CREAT | O_EXCL, t->original.st_mode & 0777);
-	if (out < 0) {
-		int r = -errno;
+	int r = fw89_file_update_begin(t->path, &out.file);
+	if (r) {
 		close(in);
 		return r;
 	}
-	int r = 0;
 	off_t size = t->original.st_size, expected = size;
 	if (t->version == 1) {
-		r = copy_region(op, in, out, 0, size - (t->v1 ? 128 : 0));
+		r = copy_region(op, in, &out, 0, size - (t->v1 ? 128 : 0));
 		if (!r)
-			r = write_bytes(out, t->legacy, 128);
+			r = write_bytes(&out, t->legacy, 128);
 		if (!t->v1)
 			expected += 128;
 	} else {
@@ -327,36 +394,26 @@ static int save(fop *op, void *ctx) {
 			r = -EFBIG;
 		pack(header + 6, len, 4, 7);
 		if (!r)
-			r = write_bytes(out, header, 10);
+			r = write_bytes(&out, header, 10);
 		if (!r)
-			r = copy_region(op, in, out, 10, start);
+			r = copy_region(op, in, &out, 10, start);
 		if (!r)
-			r = write_bytes(out, t->replacement, t->len);
+			r = write_bytes(&out, t->replacement, t->len);
 		if (!r)
-			r = copy_region(op, in, out, end, size - (t->sync ? 128 : 0));
+			r = copy_region(op, in, &out, end, size - (t->sync ? 128 : 0));
 		if (!r && t->sync)
-			r = write_bytes(out, t->legacy, 128);
+			r = write_bytes(&out, t->legacy, 128);
 	}
-	if (!r && (fsync(out) || fstat(out, &st) || st.st_size != expected))
-		r = -EIO;
-	if (close(out) && !r)
-		r = -EIO;
 	close(in);
+	if (!r && out.size != expected)
+		r = -EIO;
 	if (!r && fop_stopped(op))
 		r = -ECANCELED;
-	if (!r && (!unchanged(t) || !lstat(backup, &st) || errno != ENOENT))
+	if (!r && !unchanged(t))
 		r = -EBUSY;
-	if (!r && rename(t->path, backup))
-		r = -errno;
-	if (!r && rename(temp, t->path)) {
-		r = -errno;
-		if (rename(backup, t->path))
-			return r; /* Leave both complete copies for recovery. */
-	}
-	if (r)
-		unlink(temp);
-	else
-		unlink(backup);
+	if (!r)
+		return fw89_file_update_commit(out.file);
+	fw89_file_update_cancel(out.file);
 	return r;
 }
 static void saved(fw89_screen *s, struct fop_list *l, const struct fop_progress *p) {
@@ -378,7 +435,8 @@ static const struct files_job job = {.run = save,
         .cant = "files.edit_tags"};
 static void confirm(fw89_screen *s, bool yes) {
 	struct files *f = files_of(s);
-	struct tags *t = f->tags;
+	struct files_folder *d = fw89_screen_data(s);
+	struct tags *t = d->tags;
 	if (!yes || !t || files_busy(f))
 		return;
 	struct fw89_media_now_playing now;
@@ -391,13 +449,16 @@ static void confirm(fw89_screen *s, bool yes) {
 	struct fop_list *l = fop_list_of(t->path, false);
 	if (!l)
 		return;
-	f->tags = NULL;
+	d->tags = NULL;
 	files_run(s, l, &job, t);
 	fop_list_put(l);
 }
+static struct tags *tags_of(fw89_screen *s) {
+	return ((struct files_folder *)fw89_screen_data(s))->tags;
+}
 /* Synchronisation is explicit, and only offered for a lossless single-field change. */
 static void sync_choice(fw89_screen *s, int i) {
-	struct tags *t = files_of(s)->tags;
+	struct tags *t = tags_of(s);
 	if (!t || i < 0)
 		return;
 	t->sync = i == 1;
@@ -424,9 +485,9 @@ static bool prepare_sync(struct tags *t, const char *value) {
 }
 static void ask(void *ctx) {
 	struct files *f = ctx;
-	struct tags *t = f->tags;
-	if (!t || !f->folders || f->front != f->folders->screen)
+	if (!f->folders || !f->folders->tags || f->front != f->folders->screen)
 		return;
+	struct tags *t = f->folders->tags;
 	if (t->can_sync) {
 		const char *items[] = {fw89_tr("files.only_v2"), fw89_tr("files.both_tags")};
 		char title[176];
@@ -444,21 +505,18 @@ static void ask(void *ctx) {
 	fw89_dialog_show(f->front, &d);
 }
 static bool edited(fw89_screen *s, const char *text, const char **why, void *context) {
-	(void)context;
 	struct files *f = files_of(s);
-	if (!f->tags)
-		return true;
-	if (!encode(f->tags, text)) {
+	struct tags *t = context;
+	if (!encode(t, text)) {
 		*why = fw89_tr("files.tag_legacy");
 		return false;
 	}
-	struct tags *t = f->tags;
 	snprintf(t->change, sizeof(t->change), "%s", text);
 	t->can_sync = prepare_sync(t, text);
 	return fw89_timer_start_once(f->app, 1, ask, f) > 0;
 }
 static void field_chosen(fw89_screen *s, int i) {
-	struct tags *t = files_of(s)->tags;
+	struct tags *t = tags_of(s);
 	if (i < 0 || !t)
 		return;
 	if (t->blocked[i]) {
@@ -470,10 +528,10 @@ static void field_chosen(fw89_screen *s, int i) {
 	        .text = t->values[i],
 	        .max_characters = t->version == 1 ? (i == TRACK || i == GENRE ? 3 : widths[i]) : 255,
 	        .done = edited};
-	fw89_editor_push(files_of(s)->app, &def, NULL);
+	fw89_editor_push(files_of(s)->app, &def, t);
 }
 static void version_chosen(fw89_screen *s, int i) {
-	struct tags *t = files_of(s)->tags;
+	struct tags *t = tags_of(s);
 	if (i < 0 || !t)
 		return;
 	if (i == 0 && !t->version)
@@ -513,11 +571,12 @@ static void version_chosen(fw89_screen *s, int i) {
 }
 void files_tags(fw89_screen *s, const char *path) {
 	struct files *f = files_of(s);
+	struct files_folder *d = fw89_screen_data(s);
 	if (strcasecmp(fw89_path_extension(path), "mp3") || files_drive_readonly(files_drive_of(path)) ||
 	        files_busy(f))
 		return;
-	free(f->tags);
-	struct tags *t = f->tags = calloc(1, sizeof(*t));
+	free(d->tags);
+	struct tags *t = d->tags = calloc(1, sizeof(*t));
 	if (!t)
 		return;
 	snprintf(t->path, sizeof(t->path), "%s", path);

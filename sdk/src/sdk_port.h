@@ -97,9 +97,6 @@ const char *sdk_port_card_apps_dir(void);
 bool sdk_port_card_is_mounted(void);
 const char *sdk_port_settings_dir(void);
 const char *sdk_port_apps_dir(void);
-
-/* fw89_app_path_of for what is only read: makes no folder (the idle screen reads at every start). */
-int sdk_app_path_to_read(const char *app_id, const char *name, char *buf, size_t len);
 /* The commit this image was built from, and the day in *DATE (ui/sdk/build.c). */
 const char *sdk_port_build(const char **date);
 
@@ -134,8 +131,9 @@ unsigned sdk_audio_stock_tones(void);
 /* A request to powerd and its answer, in req (ui/sdk/sdk_ui.c). 0 or -errno. */
 struct powerd_req;
 int sdk_powerd_call(uint16_t type, struct powerd_req *req);
-/* The volume audiod reported in an event, so fw89_audio_volume() needs no call. */
-void sdk_audio_volume_heard(unsigned level);
+/* The volume audiod reported in an event, so fw89_audio_volume() needs no call. True if it was
+ * another one before. */
+bool sdk_audio_volume_heard(unsigned level);
 /* A side key must not wait for the service to save the volume. */
 unsigned sdk_audio_volume_step(int delta);
 /* The calls' own level: the new one, and in *levels how many this phone has. */

@@ -30,11 +30,13 @@
  *   JAVA_REQ_KEY    struct java_key: a key of the MIDlet's screen, queued for its event loop
  *   JAVA_REQ_SHOWN  struct java_shown: whether the run's screen is in front. Hidden (its app
  *                   in the background), javad's floor for the idle waits is 6.5 MHz instead
- *                   of 52 (D70); nothing else changes. Every run starts shown.
- * and publishes on BUS_TOPIC_JAVA
+ *                   of 52 (D70), and a suite set to pause when minimized pauses. Every run
+ *                   starts shown
  *   JAVA_REQ_FRONT  struct java_shown: whether the user sees the MIDlet (the UI's app manager): not
  *                   while its app is minimized, nor behind a call, the switcher or a dialog of
- *                   the phone. The MIDlet's canvas gets hideNotify() and showNotify()
+ *                   the phone. The MIDlet's canvas gets hideNotify() and showNotify(), once for
+ *                   both requests
+ * and publishes on BUS_TOPIC_JAVA
  *   JAVA_EVT_OUTPUT  output is waiting in the buffer
  *   JAVA_EVT_STATE   struct java_status: the VM started, exited or failed
  *   JAVA_EVT_FRAME   a MIDlet put a new frame in the frame buffer (java_frame_take); at most one

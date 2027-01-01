@@ -415,6 +415,77 @@ static void retry_deletions(void) {
 	assert(!unlink("data/hidden/invalid:name") && !rmdir("data/hidden") && !rmdir("data"));
 }
 
+/* A full volume refused to take a changed sector of a folder. Everything else is saved, and what
+ * the folder has on the volume stays, as does a file the PC moved into it. */
+static void unread_folder(bool root) {
+	char name[32], seed[32];
+	const char *dir = root ? "" : "Album/";
+	assert(!mkdir("data", 0700) && !mkdir("data/Album", 0700) && !mkdir("data/Empty", 0700));
+	for (unsigned i = 0; i < 40; i++) {
+		snprintf(name, sizeof(name), "data/%sphoto %u.jpg", dir, i);
+		snprintf(seed, sizeof(seed), "contents %u", i);
+		put(name, seed);
+	}
+	put("data/Album/out.txt", "out");
+	put("data/Album/in.txt", "in");
+	put("data/Album/deleted.txt", "deleted");
+	struct usb_disk disk = {.label = "data"};
+	usb_files_open(&disk, "data", poll, &disk);
+	FATFS host;
+	assert(f_mount(&host, "", 1) == FR_OK);
+	/* The new entries are in the folder's last sectors. */
+	if (root) {
+		assert(f_rename("Album/in.txt", "in.txt") == FR_OK);
+		fill("new.bin", 1, 30000, true);
+	} else {
+		assert(f_rename("Album/out.txt", "out.txt") == FR_OK);
+		assert(f_rename("Album/in.txt", "Empty/in.txt") == FR_OK);
+		assert(f_rename("Empty/in.txt", "Album/a name that needs more than one entry, in.txt") == FR_OK);
+		assert(f_unlink("Album/photo 39.jpg") == FR_OK && f_mkdir("Before") == FR_OK);
+		fill("Before/new.bin", 1, 30000, true);
+	}
+	assert(f_unlink("Album/deleted.txt") == FR_OK);
+	uint8_t sector[512];
+	FAT_DIR folder;
+	assert(f_opendir(&folder, root ? "" : "Album") == FR_OK);
+	uint32_t lba = folder.sect + 1; /* still in its first cluster */
+	assert(f_closedir(&folder) == FR_OK);
+	assert(disk.transfer(disk.ctx, false, lba, 1, sector));
+	assert(!disk.transfer(disk.ctx, true, lba, 1, NULL) && !disk.transfer(disk.ctx, false, lba, 1, data));
+	for (unsigned attempt = 0; attempt < 2; attempt++) {
+		assert(!save(&disk) && disk.dirty(disk.ctx));
+		for (unsigned i = 0; i < 40; i++) {
+			snprintf(name, sizeof(name), "data/%sphoto %u.jpg", dir, i);
+			snprintf(seed, sizeof(seed), "contents %u", i);
+			check(name, seed);
+		}
+		check("data/Album/in.txt", "in");
+		if (!root) {
+			check("data/out.txt", "out");
+			check("data/Album/out.txt", "out");
+			filled("data/Before/new.bin", 1, 30000);
+		}
+		assert(f_mount(&host, "", 1) == FR_OK);
+	}
+	/* The PC writes the sector again, and the folder is as it has it. */
+	assert(disk.transfer(disk.ctx, true, lba, 1, sector));
+	assert(save(&disk) && !disk.dirty(disk.ctx));
+	for (unsigned i = 0; i < 39u + root; i++) {
+		snprintf(name, sizeof(name), "data/%sphoto %u.jpg", dir, i);
+		snprintf(seed, sizeof(seed), "contents %u", i);
+		check(name, seed);
+		assert(!unlink(name));
+	}
+	const char *in = root ? "data/in.txt" : "data/Album/a name that needs more than one entry, in.txt";
+	const char *out = root ? "data/Album/out.txt" : "data/out.txt", *made = root ? "data/new.bin" : "data/Before/new.bin";
+	check(in, "in");
+	check(out, "out");
+	filled(made, 1, 30000);
+	disk.release(disk.ctx);
+	assert(!unlink(in) && !unlink(out) && !unlink(made) && (root || !rmdir("data/Before")));
+	assert(!rmdir("data/Empty") && !rmdir("data/Album") && !rmdir("data"));
+}
+
 /* A blocked replacement must not cost a file moved into it, even on unplug. */
 static void blocked_move(bool folder) {
 	assert(!mkdir("data", 0700));
@@ -626,6 +697,8 @@ int main(void) {
 	quota = 0;
 	background_save();
 	retry_deletions();
+	unread_folder(false);
+	unread_folder(true);
 	blocked_move(true);
 	blocked_move(false);
 	random_files(30, 0);

@@ -142,7 +142,9 @@ const char *files_error_text(char *buf, size_t len, int err, int drive) {
 		case -EBUSY:
 			return fw89_tr("files.err_busy");
 		case -EROFS:
-			return fw89_tr(files_drive_readonly(drive) ? "files.read_only" : "files.err_readonly");
+			return fw89_tr(drive == DRIVE_CARD ? "files.err_readonly" : "files.read_only");
+		case -ENOMEM:
+			return fw89_tr("ui.no_memory");
 		case -ENAMETOOLONG:
 			return fw89_tr("files.err_path");
 		case -EEXIST:
@@ -371,9 +373,7 @@ static void files_destroy(fw89_app *app) {
 			free(f->location[i][j]);
 	files_clip_free(f);
 	free(f->archive_arg);
-	fop_list_put(f->zip);
 	files_release(f->other);
-	free(f->tags);
 	free(f);
 }
 

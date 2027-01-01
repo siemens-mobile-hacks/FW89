@@ -3,7 +3,8 @@
  * Every app started with too little memory (test/ui/app-memory.walk): the sources of this program
  * allocate through app_malloc() and its likes, which fail from the Nth call of an app's create on,
  * for every N up to the first create that needs no more. An app that couldn't start must close
- * without a trace, one that got by without the memory must run and close.
+ * without a trace and leave the app that started it in front, one that got by without the memory
+ * must run and close.
  */
 #include <fw89/system/app.h>
 #include <errno.h>
@@ -108,11 +109,12 @@ __attribute__((constructor)) static void fill(void) {
 }
 
 static int command(fw89_app *app, int argc, char *argv[]) {
-	(void)app, (void)argc, (void)argv;
+	(void)argc, (void)argv;
 	int bad = 0;
 	for (int i = 0; i < N_APPS; i++) {
 		unsigned refused = 0;
 		for (first_failure = 1; first_failure < 500; first_failure++) {
+			fw89_app_start(home.id, NULL);
 			int ret = fw89_app_start(defs[i].id, NULL);
 			bool done = calls < first_failure;
 			struct fw89_app *a = started->running ? started : NULL;
@@ -120,6 +122,10 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 			if ((ret < 0) != !a || (done && ret < 0 && ret != -EIO)) {
 				printf("app-memory: FAIL %s: start %d with %u allocations, %s\n", defs[i].id, ret,
 				        first_failure - 1, a ? "runs" : "not running");
+				bad++;
+			}
+			if (ret < 0 && ui_front()->app != app) {
+				printf("app-memory: FAIL %s: refused, and its caller is gone\n", defs[i].id);
 				bad++;
 			}
 			lv_refr_now(NULL);

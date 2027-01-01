@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 package javax.microedition.lcdui;
 
+import fw89.midp.Native;
+
 /* A line of text at the top of a Screen (drawn by the screen). One wider than the screen runs
    to the left and comes round again. */
 public class Ticker {
@@ -58,7 +60,7 @@ public class Ticker {
 		Display d = Display.instance();
 		if (!waiting && d != null) {
 			waiting = true;
-			d.schedule(step, System.currentTimeMillis() + STEP_MS);
+			d.schedule(step, Native.monotonicMs() + STEP_MS);
 		}
 	}
 }

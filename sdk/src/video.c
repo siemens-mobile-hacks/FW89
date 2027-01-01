@@ -35,7 +35,16 @@ struct fw89_video {
 	bool direct;
 };
 
+enum { NOTHING, A_VIDEO, A_PREVIEW };
 static atomic_uint open_one;
+#define PREVIEW_WAIT_MS 2000 /* longer than an app shows one */
+
+/* NOTHING: the caller has the player now. Else what is open. */
+static unsigned take(unsigned what) {
+	unsigned was = NOTHING;
+	atomic_compare_exchange_strong(&open_one, &was, what);
+	return was;
+}
 
 bool fw89_video_name(const char *name) {
 	return video_name(name);
@@ -79,11 +88,16 @@ int fw89_video_open(const char *path, uint32_t flags, fw89_video **out) {
 	bool preview = flags & FW89_VIDEO_SILENT_PREVIEW;
 	if (preview && flags != FW89_VIDEO_SILENT_PREVIEW)
 		return -EINVAL;
-	if (atomic_exchange(&open_one, true))
-		return -EBUSY;
+	/* A preview is over soon, at once if its app was just left. */
+	unsigned was;
+	for (int ms = 0; (was = take(preview ? A_PREVIEW : A_VIDEO)) != NOTHING; ms += 10) {
+		if (preview || was != A_PREVIEW || ms >= PREVIEW_WAIT_MS)
+			return -EBUSY;
+		usleep(10000);
+	}
 	fw89_video *w = calloc(1, sizeof(*w));
 	if (!w) {
-		open_one = false;
+		open_one = NOTHING;
 		return -ENOMEM;
 	}
 	if (!preview)
@@ -103,7 +117,7 @@ int fw89_video_open(const char *path, uint32_t flags, fw89_video **out) {
 	}
 	if (err) {
 		free(w);
-		open_one = false;
+		open_one = NOTHING;
 		return err;
 	}
 	*out = w;
@@ -121,7 +135,7 @@ void fw89_video_close(fw89_video *w) {
 		return;
 	video_close(w->v);
 	free(w);
-	open_one = false;
+	open_one = NOTHING;
 }
 
 int fw89_video_sound_error(fw89_video *w) {
@@ -250,10 +264,10 @@ void fw89_video_get_statistics(fw89_video *w, struct fw89_video_statistics *out)
 }
 
 int fw89_video_use_ffmpeg(const char *package) {
-	if (atomic_exchange(&open_one, true))
+	if (take(A_VIDEO) != NOTHING)
 		return -EBUSY;
 	int err = video_ffmpeg_use(package);
-	open_one = false;
+	open_one = NOTHING;
 	return err;
 }
 
@@ -290,13 +304,13 @@ int fw89_video_decode_all(
 	int w, h;
 
 	*frames = *busy_ms = *wall_ms = 0;
-	if (atomic_exchange(&open_one, true))
+	if (take(A_VIDEO) != NOTHING)
 		return -EBUSY;
 	cfg.screen_w = fw89_theme_size(FW89_SIZE_SCREEN_W);
 	cfg.screen_h = fw89_theme_size(FW89_SIZE_SCREEN_H);
 	int err = video_open(path, &cfg, &v);
 	if (err) {
-		open_one = false;
+		open_one = NOTHING;
 		return err;
 	}
 	video_set_view(v, cfg.screen_w, cfg.screen_h, 0, &w, &h);
@@ -308,7 +322,7 @@ int fw89_video_decode_all(
 	*busy_ms = (uint32_t)((busy_us() - b0) / 1000);
 	*wall_ms = (uint32_t)((now_us() - t0) / 1000);
 	video_close(v);
-	open_one = false;
+	open_one = NOTHING;
 	return s == VIDEO_ENDED ? 0 : -EIO;
 }
 

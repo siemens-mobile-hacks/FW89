@@ -152,6 +152,15 @@ static int fill_folder(void) {
 	return fw89_file_replace(path, items, sizeof(items));
 }
 
+/* A power cut in the folder's save, before the new file had its name. */
+static int cut_folder(void) {
+	char path[128], left[136];
+	if (fw89_app_get_file_path("mainmenu", "folder0", path, sizeof(path)))
+		return -1;
+	snprintf(left, sizeof(left), "%s.~fw", path);
+	return rename(path, left);
+}
+
 static int listed(const char *label) {
 	fw89_screen *s = ui_front();
 	for (unsigned i = 0; s && s->list.row && i < s->list.count; i++) {
@@ -185,6 +194,8 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 	}
 	if (!strcmp(what, "fill-folder"))
 		return fill_folder();
+	if (!strcmp(what, "cut-folder"))
+		return cut_folder();
 	if (!strcmp(what, "restart")) {
 		menu_store_forget();
 		ui_keys_forget();
