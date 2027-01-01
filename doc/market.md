@@ -32,16 +32,14 @@ App details show the version, download size, description and screenshots.
 Scroll down for the previews. Use Left and Right to change the selected screenshot,
 Centre to open it full screen in Pictures, and Back to return to the same selection.
 
-**System updates** shows [Release and Testing options](system-updates.md).
+**Updates** has the [system updates](system-updates.md) and every build to install by hand.
 The Store checks space before requesting any payloads. It streams changed default
 packages straight to flash and can reopen after reboot to finish an approved update.
-Empty channels are hidden. The manual lists have the latest release and testing builds, each channel's
-history and a list of one-off builds. A different Git revision can be older.
-Check the release and version before installing. A release can offer a
-matching bundle of apps as a separate package under Options. The details
-show its size separately. After a matching bundle or coordinated app update
-succeeds, press **OK** to close the Store. One-off builds show the uploaded filename so
-you can distinguish builds in the same folder. Installing the
+**All builds** marks the installed build and the newer ones of its channel. A build's details
+show its channel, the installed build and the sizes. A release can offer a
+matching bundle of apps as a separate package under Options. After a matching bundle or
+coordinated app update succeeds, press **OK** to close the Store. A one-off build is in the
+Testing tab under its file name. Installing the
 firmware alone leaves the installed apps in place for the new core to relink.
 
 ## Store settings
@@ -142,8 +140,9 @@ below are relative to the configured store's base URL, with any prefix preserved
   server answers with the newest version of each app that runs on it, and leaves out
   apps with none ([limits](../sdk/guide.md#sdk-versions-in-the-app-store)).
 - GET `/v1/PLATFORM/channels.json` lists available channels for each model and indicates
-  which channels have automatic update plans. A 404 from an older server leaves manual feeds available.
-  A failed or invalid index cannot advertise automatic updates.
+  which channels have automatic update plans. `releases` has the names of the builds by channel
+  and commit, such as `{"stable":{"4e59af1":"0.2.0"}}`. Older servers don't send it. The release manifest
+  has no names, since phones refuse one with a field they don't know.
 - GET `/v1/PLATFORM/{stable,testing}/{latest,history}.json` and
   `/v1/PLATFORM/one-offs.json` return updates. PLATFORM is sgold2-240x320
   for E71 and EL71, sgold2-132x176 for S75, S68 and C81, and sgold for SGOLD.

@@ -41,7 +41,12 @@ def inventory(work, image):
     commit, = re.findall(r'#define FW89_BUILD_COMMIT "([^"]+)"',
                          (image / 'cmake/ui/gen/fw89_build.h').read_text())
     core = work / 'core.upd89'
-    upd89.pack(core, 'FW89', commit, '', [], [(upd89.FW_OFFSET, image / f'fw89-{image.name}.img')])
+    firmware = image / f'fw89-{image.name}.img'
+    if image.name == 'sgold':
+        from tools.sgold import update
+        update.pack(core, firmware.read_bytes(), commit)
+    else:
+        upd89.pack(core, 'FW89', commit, '', [], [(upd89.FW_OFFSET, firmware)])
     body = release.generate(image, core, ROOT / 'tools/appstore/updates.toml').read_bytes()
     # A build with local changes has a commit that is no number. Updating the apps alone ignores it.
     body = body.replace(f'"commit":"{commit}"'.encode(), b'"commit":"0123456"')

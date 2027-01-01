@@ -1,40 +1,63 @@
 # System updates
 
-The Store has three choices for the Release channel (the stable feed).
+**App store → Updates** has three rows.
 
-* **Release · System** checks the stable firmware and all managed applications. The
-  confirmation includes the transfer total, component count, removals and restart.
-  If the apps cannot fit, the Store checks a firmware-only offer separately.
-* **Release · Firmware only** checks the existing modules against the target export table and SDK,
-  including any space needed to relink them. It leaves app updates for another time.
-* **Release · Apps** uses the installed firmware. If an update needs a newer SDK, the
-  Store offers a system update with explicit firmware consent. App-only installs stay
-  in the current boot.
+* **Check for updates** asks the chosen channel for its newest release. The row shows the build
+  the phone has.
+* **Channel** is **Stable** or **Testing**. The phone remembers the choice. Stable is the default.
+* **All builds** lists the builds of each channel under its own tab, newest first, to
+  install one by hand. It opens on the chosen channel. Left and Right change the tab.
 
-**Testing · System** checks the testing feed. The offer identifies its channel
-and counts a firmware change as one component. Pending updates show a Resume
-action for the approved channel. Finish or stop the pending update to choose a
-different automatic plan. History, one-offs and local installs
-remain manual. Their files do not grant permission to retire managed apps.
+A build goes by its name with the commit next to it, such as `0.2.0 · 4e59af1`. The names come from
+`channels.json` ([store server](market.md#protocol)). Without them a build goes by its commit.
 
-## Installation choices
+## A found update
 
-Select **Options** after reviewing the update.
+**Update found** shows the offered and the installed build, and whether the phone restarts. It names
+the apps that would be removed and the reason for a smaller offer.
 
-* **Install directly** keeps the firmware archive in RAM and streams compressed
-  app packages straight to flash. If RAM is insufficient, choose the disk option.
-* **Download, then install** checks the combined space for all required files,
-  preferring a mounted card and then internal storage. It downloads the firmware
-  and verifies every required package before starting the firmware installer or
-  changing the apps area. Keep the card inserted through the restart. The phone
-  checks saved packages again before installing them and deletes them on success.
-  Temporary packages live in `/card/Downloads/.fw89-update` or
-  `/data/fw89var/updates/packages`.
+* **Install now** starts the update. The row shows how much there is to download.
+* **What** is **Firmware and apps**, **Only the firmware** or **Only the apps**. The row is there only
+  when both have changed.
+  * **Firmware and apps** is the default. If the new apps cannot fit, the Store offers the
+    firmware alone and says why.
+  * **Only the firmware** checks the installed modules against the target export table and SDK,
+    including any space needed to relink them.
+  * **Only the apps** keeps the installed firmware. If the apps need a newer SDK, the Store
+    offers both. This choice installs without a restart.
+* **How** is one of two ways.
+  * **Install directly** keeps the firmware archive in RAM and streams compressed
+    app packages straight to flash. It needs no free disk space.
+  * **Download, then install** checks the combined space for all required files,
+    preferring a mounted card and then internal storage. It downloads the firmware
+    and verifies every required package before starting the firmware installer or
+    changing the apps area. Keep the card inserted through the restart. The phone
+    checks saved packages again before installing them and deletes them on success.
+    Temporary packages live in `/card/Downloads/.fw89-update` or
+    `/data/fw89var/updates/packages`.
+
+If the chosen way lacks space or memory, the message names the other one.
+
+## An unfinished update
+
+After an interruption **Updates** is called **Update not finished**. It shows the approved build and the
+number of apps still to update.
+
+* **Continue update** installs the remaining apps. The phone also
+  [does this by itself](#space-and-recovery) once it is online.
+* **Cancel update** asks first, then leaves the remaining apps as they are and relinks them for
+  the installed firmware. Completed changes stay installed.
+* **All builds** stays available.
+
+If the phone has other firmware than the approved build and that build's export table isn't at hand, the
+update cannot continue. This happens when the power failed before the firmware was written, or when
+another build was installed by hand. The Store then cancels it, relinks the apps and asks to
+check for updates again.
 
 With a firmware change the phone restarts once. The new core relinks surviving
 apps and defers obsolete records identified by their installed sequence and
 body CRC. An app that still needs relinking cannot run until the Store finishes
-or the phone successfully relinks it. **Stop automatic retry** attempts that
+or the phone successfully relinks it. **Cancel update** attempts that
 relink immediately. If there is too little room for a second copy of an old
 app, free space or finish updating to use it again.
 
@@ -166,6 +189,5 @@ end of a Store job and an idle home or Store screen, and doesn't open the Store 
 It retries unfinished app updates at one-minute intervals.
 The planner compares receipts again and restarts an incomplete package.
 Success clears pending consent and cached update files. After the apps finish,
-the Store waits for OK and closes. Preferences survive. **Stop automatic retry** clears consent if the
-user wants to select a fresh plan. Completed changes stay installed. The
+the Store waits for OK and closes. Preferences survive. The
 firmware flash operation has its own [power-loss limits](updates.md).

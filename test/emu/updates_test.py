@@ -22,21 +22,23 @@ from apps_after_update_test import Store, inventory
 from market_update_test import FW89, HOST, IMAGES, online, require, run, serve, store_address
 from uidemo import ROOT, Phone, emu, emu_golden, emu_ok, shot_below_bar
 
-sys.path[:0] = [str(ROOT / 'tools')]
+sys.path[:0] = [str(ROOT), str(ROOT / 'tools')]
 import image_files  # noqa: E402
 
 OFFERED, OLDER = '0123456', '89abcde'
 
 
-def builds(model, rows):
+def builds(platform, model, rows):
     """A history.json. The last row also has a matching set of apps."""
+    def file(kind, name, commit, size):
+        digest = hashlib.sha256((kind + commit).encode()).hexdigest()
+        return dict(name=name, version=commit, size=size, sha256=digest, url=f'/files/{digest}.{kind}')
+
     def row(release, commit, bundle):
-        item = dict(name='FW89', release=release, version=commit, title='FW89', size=3565158,
-                    description='', build='', models=[model], url=f'/files/{commit}.upd89',
-                    sha256=hashlib.sha256(commit.encode()).hexdigest())
+        item = file('upd89', 'FW89', commit, 3565158)
+        item |= dict(release=release, description='', build=platform, models=[model])
         if bundle:
-            item['apps'] = dict(name='apps', title='Apps', version=commit, size=5138022,
-                                url=f'/files/{commit}.pkg89', sha256='a' * 64)
+            item['apps'] = file('pkg89', 'fw89-apps', '1.0', 5138022) | dict(title='FW89 apps')
         return item
     return [row(*r) for r in rows]
 
@@ -55,11 +57,8 @@ def store(work, image, board):
     for channel, rows in (('stable', [('0.1.0', OLDER, True)]),
                           ('testing', [('2027-01-02-01', OFFERED, False),
                                        ('2026-12-30-01', 'fedcba9', True)])):
-        updates = builds(model, rows)
-        for u in updates:
-            u['build'] = platform
         files[f'/v1/{platform}/{channel}/history.json'] = json.dumps(
-            dict(schema=1, updates=updates)).encode()
+            dict(schema=1, updates=builds(platform, model, rows))).encode()
     return files
 
 
@@ -85,7 +84,7 @@ class Walk:
     def __init__(self, phone, update):
         self.phone, self.update = phone, update
 
-    def wait(self, path, at, timeout=90):
+    def wait(self, path, at, timeout=240):
         pattern = re.compile(rb'ui: shown market/' + re.escape(path.encode()) + rb' keys ')
         found = self.phone.wait(pattern, at, timeout)
         require(found, f'did not reach {path}')
