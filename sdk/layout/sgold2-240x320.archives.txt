@@ -3,6 +3,7 @@
 # Where this package's module has its functions, constants and variables (tools/sdk/layout.py,
 # doc/image-layout.md): region, library, object, section, offset in the region, room. Written by
 # "layout.py save" when a branch is merged into main.
+.bss - obj/archives/archives.o .bss.owner 0x1f8 8
 .bss - obj/archives/archives.o .bss.size 0x0 52
 .bss end 0x280 0
 .bss libfw89_readers.a archive_random.c.obj .bss.arc4_count 0xd4 8
@@ -18,6 +19,7 @@
 .data libfw89_readers.a randtable.c.obj .data.BZ2_rNums 0x42c 2136
 .rodata - obj/archives/archivejob.o .rodata.archive_run.str1 0x4ac 24
 .rodata - obj/archives/archivejob.o .rodata.archive_wrote.str1 0x4a4 8
+.rodata - obj/archives/archivejob.o .rodata.pack.str1 0xf67c 16
 .rodata - obj/archives/archives.o .rodata.archive_command.str1 0x208 112
 .rodata - obj/archives/archives.o .rodata.build.str1 0x104 224
 .rodata - obj/archives/archives.o .rodata.cancelled.str1 0xf0 20
@@ -309,8 +311,10 @@
 .text - obj/archives/archivejob.o .text.archive_put 0x275c 72
 .text - obj/archives/archivejob.o .text.archive_run 0x27a4 336
 .text - obj/archives/archivejob.o .text.archive_selected 0x29e8 40
-.text - obj/archives/archivejob.o .text.archive_visit 0x2458 156
+.text - obj/archives/archivejob.o .text.archive_visit 0x2324 192
+.text - obj/archives/archivejob.o .text.archive_wanted 0x22d4 80
 .text - obj/archives/archivejob.o .text.archive_wrote 0x2654 208
+.text - obj/archives/archivejob.o .text.pack 0x3c940 496
 .text - obj/archives/archivejob.o .text.start_job 0x24f4 352
 .text - obj/archives/archives.o .text.activate 0xf6c 208
 .text - obj/archives/archives.o .text.archive_command 0x14b0 1172
@@ -322,11 +326,11 @@
 .text - obj/archives/archives.o .text.clean_preview 0xa7c 156
 .text - obj/archives/archives.o .text.clear 0x1de8 164
 .text - obj/archives/archives.o .text.command 0x0 120
-.text - obj/archives/archives.o .text.create 0x1b0 140
+.text - obj/archives/archives.o .text.create 0x21ac 152
 .text - obj/archives/archives.o .text.descending_name 0xb80 44
 .text - obj/archives/archives.o .text.descending_size 0xbfc 52
 .text - obj/archives/archives.o .text.destination 0xb4 252
-.text - obj/archives/archives.o .text.destroy 0x1e8c 36
+.text - obj/archives/archives.o .text.destroy 0x1c8 52
 .text - obj/archives/archives.o .text.free_dirs 0x78 60
 .text - obj/archives/archives.o .text.key 0x3c5a8 868
 .text - obj/archives/archives.o .text.open_archive 0x1eb0 528
@@ -340,8 +344,10 @@
 .text - obj/archives/archives.o .text.resume 0xb18 28
 .text - obj/archives/archives.o .text.retry 0x318 84
 .text - obj/archives/archives.o .text.row 0x790 220
+.text - obj/archives/archives.o .text.show_options.part 0x2244 144
 .text - obj/archives/archives.o .text.size_order 0xbac 80
 .text - obj/archives/archives.o .text.start 0x1114 764
+.text - obj/archives/archives.o .text.translation 0x1b0 24
 .text - obj/archives/archives.o .text.tree 0xc30 756
 .text - obj/archives/archives.o .text.tree_focus 0xf24 72
 .text - obj/archives/archives.o .text.tree_order 0xb34 76
@@ -1047,8 +1053,13 @@
 .text libfw89_readers.a zstddeclib.c.obj .text.readSkippableFrameSize 0x2f83c 80
 .text libfw89_readers.a zutil.c.obj .text.zcalloc 0x3c468 12
 .text libfw89_readers.a zutil.c.obj .text.zcfree 0x3c474 12
+.text libfw89_sdk_archive.a archive.c.obj .text.fw89_archive_create_zip 0x3cd44 380
+.text libfw89_sdk_archive.a archive.c.obj .text.fw89_archive_extract 0x3cc6c 216
+.text libfw89_sdk_archive.a archive.c.obj .text.fw89_archive_list 0x2458 112
 .text libfw89_sdk_archive.a archive.c.obj .text.fw89_archive_read 0x2a10 40
 .text libfw89_sdk_archive.a archive.c.obj .text.fw89_archive_zip 0x2a38 16
+.text libfw89_sdk_archive.a archive.c.obj .text.request_canceled 0x1fc 60
+.text libfw89_sdk_archive.a archive.c.obj .text.request_item 0x3cb30 316
 .text libfw89_utf8_package.a utf8.c.obj .text.tx_decode 0x1f33c 372
 .text libfw89_utf8_package.a utf8.c.obj .text.tx_utf8_encode 0x1f4b0 228
 .text libfw89_utf8_package.a utf8.c.obj .text.tx_utf8_valid 0x1f594 108
