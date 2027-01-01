@@ -168,7 +168,7 @@ def walk(phone, server, update):
     require(not error, error)
     require(phone.wait(re.compile(rb'store: step finish'), at, 180), 'the apps were not updated')
     w.wait('market-release+dialog', at)
-    w.shot('complete')
+    w.shot('complete', frame=True)
     fetched = [p for p in server.fetched if p.endswith('.pkg89')]
     require(len(fetched) == 1, f'expected the missing package alone, fetched {fetched}')
 
