@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # The icon packs' pictures and the stored choice (ctest ui.icon_art.<board>, test/host/ui/icon_art.c):
 # "play APP" shows an app's icon and starts its animation, "played FRAMES FPS" checks when each frame
-# was drawn, "ended FRAMES" that the still picture came after so many, "decoded N" how many pictures
-# were since the last time, "still APP RED" the picture an app gets, "in-image ID"
+# was drawn, "play-none APP" shows the same picture on a tile without an app, "ended FRAMES" that the
+# still picture came after so many, "decoded N" how many pictures were since the last time, "still APP RED" the picture an app gets, "in-image ID"
 # the rules for a pack of the image, "large package|none|gone" draws large icons that the image
 # lacks, with or without the package's file.
 cfg noanim=0 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed free=fixed
@@ -24,6 +24,10 @@ ui icon_art played 3 12
 ui icon_art play twelve
 wait 2500
 ui icon_art played 12 6
+# --- A tile that is no app: only its still picture
+ui icon_art play-none two
+wait 600
+ui icon_art ended 0
 # --- Ten icons passed over quickly: the still picture and one frame each; nothing after leaving
 ui icon_art decoded
 ui icon_art play pass0

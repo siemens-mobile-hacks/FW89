@@ -990,7 +990,7 @@ static void frames_done(lv_anim_t *anim) {
 void ui_app_icon_play(lv_obj_t *obj, const char *app) {
 	struct art *a = art_of(obj);
 	char key[APP_KEY_LEN], second[APP_KEY_LEN];
-	if (!a || !a->im || ui_test.noanim || a->shown)
+	if (!app || !a || !a->im || ui_test.noanim || a->shown)
 		return;
 	if (fw89_target_is(app, FW89_TARGET_JAVA)) {
 		if (!a->im->pack)

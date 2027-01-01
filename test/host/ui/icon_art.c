@@ -115,6 +115,16 @@ static int play(const char *app) {
 	return decoded - before <= 1 ? 0 : bad("decoded at once", decoded - before, 1);
 }
 
+/* A tile that is no app, such as a page of Settings, has a pack's picture but nothing to play. */
+static int play_none(const char *app) {
+	show(app);
+	if (!icon)
+		return bad(app, 0, 1);
+	ndrawn = 0;
+	ui_app_icon_play(icon, NULL);
+	return 0;
+}
+
 /* Each frame has its time, 1/fps, and one drawing; the still picture follows once. */
 static int played(unsigned frames, unsigned fps) {
 	for (unsigned i = 0; i < ndrawn; i++) {
@@ -235,6 +245,8 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		return install(arg);
 	if (!strcmp(step, "play"))
 		return play(arg);
+	if (!strcmp(step, "play-none"))
+		return play_none(arg);
 	if (!strcmp(step, "played"))
 		return played((unsigned)atoi(arg), n);
 	if (!strcmp(step, "ended"))
