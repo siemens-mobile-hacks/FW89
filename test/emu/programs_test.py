@@ -16,8 +16,8 @@ it and, through the terminal (its debug command mirrors its output to the consol
     "./hello.elf") and opens counter.elf, a UI app, as an app;
   - paths, a console program, and folders, a UI app, get a folder of their own, from any of their
     threads, run from RAM and installed; a library's is its package's; Notes, one of FW89's
-    apps, moves what older firmware kept beside its folder into it. With --card the folders are
-    on the memory card, and Notes, which has files in the phone, stays there;
+    apps, moves what older firmware kept beside its folder into it. With --card an app's large
+    files are on the memory card, and a small one that is there moves to the phone;
   - Files opens hello.elf in the terminal and counter.elf as an app, which counts with Centre,
     is unloaded when closed and opens again; Install is in an .elf's options.
 No assertion, no unclaimed fault and no "program: ... did not reach its own code" in the run.
@@ -69,11 +69,11 @@ def main():
     p.add_argument('--name', help='emulator instance (default: programs-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--card', action='store_true',
-                   help='with a memory card, which then has the folders; only those are tested')
+                   help='with a memory card, for large files; only the folders are tested')
     p.add_argument('--update-goldens', action='store_true',
                    help="save counter's screen as the golden instead of comparing it")
     a = p.parse_args()
-    apps = '/card/fw89var/apps' if a.card else APPS
+    large = '/card/fw89var/apps' if a.card else APPS
     board, name = a.board, a.name or f'programs-{a.board}'
     out = ROOT / 'build/check' / f'programs-{board}{"-card" if a.card else ""}'
     out.mkdir(parents=True, exist_ok=True)
@@ -154,6 +154,9 @@ def main():
             image = out / 'card.img'
             image.unlink(missing_ok=True)
             run(['mkfs.vfat', '-C', image, 64 * 1024], check=True)
+            (data / 'moved').write_text('card')
+            run(['mmd', '-i', image, '::fw89var', '::fw89var/apps', '::fw89var/apps/folders'], check=True)
+            run(['mcopy', '-i', image, data / 'moved', '::fw89var/apps/folders/moved'], check=True)
             card = ['--sdcard', image]
         emu('start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial', *card)
         try:
@@ -166,14 +169,17 @@ def main():
             def app_folders():
                 def folders(app, start, library=None):
                     """What folders printed: each path in APP's folder, written and read back."""
-                    ok = wait(rf'folders: ui {apps}/{app}/state kept 4$', start) and \
-                        wait(rf'folders: thread {apps}/{app}/a/b/thread kept 4$', start)
+                    ok = wait(rf'folders: ui {APPS}/{app}/state kept 4$', start) and \
+                        wait(rf'folders: large {large}/{app}/cache/picture kept 4$', start) and \
+                        wait(rf'folders: thread {APPS}/{app}/a/b/thread kept 4$', start)
+                    if a.card and app == 'folders':
+                        ok = ok and wait(rf'folders: moved {APPS}/folders/moved card 4$', start)
                     if library:
-                        ok = ok and wait(rf'folders: library {apps}/{library}/lib 0$', start)
+                        ok = ok and wait(rf'folders: library {APPS}/{library}/lib 0$', start)
                     emu('key', name, keys['soft_right'])
                     phone_sleep(name, 1)
                     return ok
-                ok, start = term('/data/bin/paths.elf', rf'paths: {apps}/paths/sub/file 0$')
+                ok, start = term('/data/bin/paths.elf', rf'paths: {APPS}/paths/sub/file 0$')
                 check(ok and wait(r'paths: outside -22$', start), 'a console program has its folder only')
                 start = mark()
                 send('fw89 files open /data/bin/folders.elf', r'files: (OK|FAIL)')
@@ -188,6 +194,9 @@ def main():
                 phone_sleep(name, 1)
                 emu('key', name, keys['soft_right'])
                 check(send(f'fw89 fs ls {APPS}/notes', r'0\.txt', 5), "Notes moved the old note to its folder")
+                if a.card:
+                    check(not send(f'fw89 fs ls {large}/folders', r'\bmoved\b', 5),
+                          'the small file is not on the card any more')
 
             if a.card:
                 app_folders()
