@@ -34,6 +34,93 @@ static uint32_t get32(const uint8_t *b) {
 	return (uint32_t)get16(b) << 16 | get16(b + 2);
 }
 
+#ifdef FW89_DIAGNOSTICS
+/* Observe the latest IPv4 HTTPS connection on this PAN. The HCI worker owns
+ * both directions. Only relative positions and counts go to the phone log. */
+static struct {
+	uint32_t peer, base, high, ack;
+	unsigned port, acks, repeats, window, zeros, ahead, behind, fin, rst;
+	unsigned queue_drop, no_buf, peak, low;
+	uint64_t progress, last_report;
+	bool pending;
+} trace;
+
+static void report(unsigned credits) {
+	printf("pan: rx-end=%u ack=%u acks=%u repeats=%u window=%u zero=%u ahead=%u behind=%u fin=%u rst=%u\n",
+	       (unsigned)trace.high, (unsigned)trace.ack, trace.acks, trace.repeats, trace.window,
+	       trace.zeros, trace.ahead, trace.behind, trace.fin, trace.rst);
+	printf("pan: queue=%u peak=%u queue-drop=%u no-buf=%u free-min=%u free=%u credits=%u\n",
+	       (unsigned)p.waiting_size, trace.peak, trace.queue_drop, trace.no_buf, trace.low,
+	       pan_net_buffers(), credits);
+	trace.last_report = pan_net_time_ms();
+	trace.pending = false;
+}
+
+void bt_pan_trace(unsigned credits) {
+	if (!trace.pending)
+		return;
+	uint64_t now = pan_net_time_ms();
+	if (now - trace.progress >= 5000 && now - trace.last_report >= 5000)
+		report(credits);
+}
+
+static void observe(const uint8_t *frame, size_t len, bool rx) {
+	if (len < 54 || get16(frame + 12) != 0x0800)
+		return;
+	const uint8_t *ip = frame + 14;
+	unsigned size = get16(ip + 2), ihl = (ip[0] & 15) * 4;
+	if (ip[0] >> 4 != 4 || ip[9] != 6 || (get16(ip + 6) & 0x3fff) ||
+	    ihl < 20 || size > len - 14 || size < ihl + 20)
+		return;
+	const uint8_t *tcp = ip + ihl;
+	unsigned hdr = (tcp[12] >> 4) * 4, flags = tcp[13];
+	if (hdr < 20 || hdr > size - ihl || get16(tcp + (rx ? 0 : 2)) != 443)
+		return;
+	uint32_t peer = get32(ip + (rx ? 12 : 16));
+	unsigned port = get16(tcp + (rx ? 2 : 0));
+	if (rx && (flags & 0x12) == 0x12) {
+		memset(&trace, 0, sizeof(trace));
+		trace.peer = peer;
+		trace.port = port;
+		trace.base = get32(tcp + 4) + 1;
+		trace.low = pan_net_buffers();
+		trace.progress = pan_net_time_ms();
+		return;
+	}
+	if (!trace.port || trace.port != port || trace.peer != peer)
+		return;
+	unsigned available = pan_net_buffers();
+	if (available < trace.low)
+		trace.low = available;
+	if (rx) {
+		unsigned bytes = size - ihl - hdr;
+		uint32_t start = get32(tcp + 4) - trace.base;
+		if (bytes) {
+			trace.ahead += start > trace.high;
+			trace.behind += start < trace.high;
+		}
+		uint32_t end = start + bytes + (flags & 1);
+		if (end > trace.high && (bytes || (flags & 1)))
+			trace.high = end;
+		trace.fin += flags & 1;
+		trace.rst += !!(flags & 4);
+	} else if (flags & 16) {
+		uint32_t ack = get32(tcp + 8) - trace.base;
+		trace.acks++;
+		trace.repeats += ack == trace.ack;
+		if (ack > trace.ack) {
+			trace.ack = ack;
+			trace.progress = pan_net_time_ms();
+			trace.pending = trace.high >= 32768 || trace.queue_drop || trace.no_buf;
+		}
+		trace.window = get16(tcp + 14);
+		trace.zeros += !trace.window;
+	}
+	if (trace.high > trace.ack || trace.zeros || trace.rst)
+		trace.pending = true;
+}
+#endif
+
 static void put16(uint8_t *b, unsigned v) {
 	b[0] = v >> 8;
 	b[1] = v;
@@ -64,6 +151,9 @@ static void transition(enum phase phase) {
 }
 
 void bt_pan_stop(void) {
+#ifdef FW89_DIAGNOSTICS
+	memset(&trace, 0, sizeof(trace));
+#endif
 	if (p.state >= BOUND)
 		pan_net_close();
 	memset(&p, 0, sizeof(p));
@@ -376,14 +466,34 @@ static int control(const uint8_t *b, size_t n) {
 static int deliver(size_t len) {
 	for (;;) {
 		int rc = pan_net_write(p.frame, len);
+#ifdef FW89_DIAGNOSTICS
+		if (rc == -ENOBUFS || rc == -ENOMEM) {
+			/* ENOMEM can end the link before the periodic report. */
+			if (++trace.no_buf == 1 || rc == -ENOMEM)
+				printf("pan: TAP buffer error %d free=%u\n", rc, pan_net_buffers());
+			trace.pending = true;
+		}
+#endif
+		if (rc == -ENOBUFS)
+			return 0;
 		if (rc != -EAGAIN)
 			return rc;
 		size_t at = p.waiting_size + 2;
 		int n = at < sizeof(p.waiting) ? pan_net_read(p.waiting + at, sizeof(p.waiting) - at) : 0;
-		if (n <= 0)
+		if (n <= 0) {
+#ifdef FW89_DIAGNOSTICS
+			if (++trace.queue_drop == 1)
+				printf("pan: reply blocked queue=%u read=%d\n", (unsigned)p.waiting_size, n);
+			trace.pending = true;
+#endif
 			return 0;
+		}
 		put16(p.waiting + at - 2, (unsigned)n);
 		p.waiting_size = at + (size_t)n;
+#ifdef FW89_DIAGNOSTICS
+		if (trace.peak < p.waiting_size)
+			trace.peak = (unsigned)p.waiting_size;
+#endif
 	}
 }
 
@@ -431,6 +541,9 @@ int bt_pan_receive(const uint8_t *sdu, size_t len) {
 	if (p.host && proto == 0x0800 && serve_dhcp(b, size))
 		return 0;
 	memcpy(p.frame + 14, b, size);
+#ifdef FW89_DIAGNOSTICS
+	observe(p.frame, size + 14, true);
+#endif
 	return deliver(size + 14);
 }
 
@@ -477,8 +590,15 @@ int bt_pan_next(uint8_t *out, size_t capacity) {
 		memcpy(out + 1, p.waiting + 2, size);
 		p.waiting_size -= size + 2;
 		memmove(p.waiting, p.waiting + size + 2, p.waiting_size);
+#ifdef FW89_DIAGNOSTICS
+		observe(out + 1, size, false);
+#endif
 		return (int)size + 1;
 	}
 	int n = pan_net_read(out + 1, PAN_FRAME);
+#ifdef FW89_DIAGNOSTICS
+	if (n > 0)
+		observe(out + 1, (size_t)n, false);
+#endif
 	return n > 0 ? n + 1 : n;
 }

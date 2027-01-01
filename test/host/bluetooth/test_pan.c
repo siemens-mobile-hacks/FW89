@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <stdbool.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -17,7 +18,23 @@ static size_t frame_size;
 /* reply: the size of the stack's answer to a frame; slot: the one it holds, by its frame's last byte. */
 static size_t reply, slot_size;
 static uint8_t slot, taken;
-static int open_rc;
+static int open_rc, write_rc;
+static unsigned available = 88;
+static char logbuf[1024];
+
+int pan_test_printf(const char *fmt, ...) {
+	va_list args;
+	va_start(args, fmt);
+	size_t n = strlen(logbuf);
+	int rc = vsnprintf(logbuf + n, sizeof(logbuf) - n, fmt, args);
+	va_end(args);
+	assert(rc >= 0 && (size_t)rc < sizeof(logbuf) - n);
+	return rc;
+}
+
+unsigned pan_net_buffers(void) {
+	return available;
+}
 
 uint64_t pan_net_time_ms(void) {
 	return now;
@@ -38,6 +55,8 @@ void pan_net_close(void) {
 
 int pan_net_write(const uint8_t *data, size_t len) {
 	assert(active && len <= sizeof(frame));
+	if (write_rc)
+		return write_rc;
 	if (slot)
 		return -EAGAIN;
 	if (reply) {
@@ -177,6 +196,76 @@ static void burst(void) {
 	assert(!next() && !slot);
 }
 
+static void tcp(bool rx, unsigned flags, unsigned offset, unsigned bytes, unsigned window) {
+	uint8_t sdu[1515] = {0};
+	uint8_t *ip = sdu + 15, *t = ip + 20;
+	sdu[13] = 8;
+	ip[0] = 0x45;
+	ip[2] = (40 + bytes) >> 8;
+	ip[3] = 40 + bytes;
+	ip[9] = 6;
+	ip[rx ? 15 : 19] = 42;
+	t[rx ? 0 : 2] = 1;
+	t[rx ? 1 : 3] = 187;
+	t[rx ? 3 : 1] = 33;
+	/* Cross the TCP sequence wrap during the transfer. */
+	uint32_t seq = 0xfffff000u + offset;
+	for (int i = 0; i < 4; i++)
+		t[(rx ? 4 : 8) + i] = seq >> (24 - 8 * i);
+	t[12] = 0x50;
+	t[13] = flags;
+	t[14] = window >> 8;
+	t[15] = window;
+	if (rx) {
+		assert(!bt_pan_receive(sdu, 55 + bytes));
+	} else {
+		frame_size = 54;
+		memcpy(frame, sdu + 1, frame_size);
+		tx = true;
+		assert(next() == 55 && !memcmp(out, sdu, 55));
+	}
+}
+
+static void download(void) {
+	tcp(true, 0x12, 0, 0, 0);
+	for (unsigned i = 1; i <= 556000; i += 1000) {
+		tcp(true, 16, i, 1000, 0);
+		tcp(false, 16, i + 1000, 0, 8192);
+	}
+	available = 0;
+	write_rc = -ENOBUFS;
+	tcp(true, 16, 556001, 680, 0);
+	write_rc = 0;
+	available = 77;
+	tcp(true, 16, 557001, 1000, 0);
+	tcp(false, 16, 556001, 0, 0);
+	burst();
+	assert(strstr(logbuf, "TAP buffer error") && strstr(logbuf, "free=0"));
+	assert(strstr(logbuf, "reply blocked queue=1512"));
+	logbuf[0] = 0;
+	now += 4999;
+	bt_pan_trace(0);
+	assert(!logbuf[0]);
+	now++;
+	bt_pan_trace(0);
+	assert(strstr(logbuf, "rx-end=558000 ack=556000 acks=557 repeats=1 window=0 zero=1 ahead=1"));
+	assert(strstr(logbuf, "peak=1512 queue-drop=2 no-buf=1 free-min=0 free=77 credits=0"));
+	logbuf[0] = 0;
+	bt_pan_trace(0);
+	assert(!logbuf[0]);
+	tcp(true, 17, 556001, 680, 0);
+	tcp(false, 16, 556682, 0, 8192);
+	now += 5000;
+	bt_pan_trace(6);
+	assert(strstr(logbuf, "ack=556681 ") && strstr(logbuf, "window=8192 "));
+	assert(strstr(logbuf, "behind=1 fin=1 rst=0"));
+	logbuf[0] = 0;
+	tcp(true, 0x12, 0, 0, 0);
+	now += 5000;
+	bt_pan_trace(6);
+	assert(!logbuf[0]);
+}
+
 int main(void) {
 	char ip[16];
 	assert(bt_pan_start(local, peer, 128) == -EINVAL);
@@ -187,7 +276,7 @@ int main(void) {
 	assert(!bt_pan_receive(offer, sizeof(offer)));
 	assert(active && bt_pan_ipv4(ip) && !strcmp(ip, "192.168.44.2"));
 	packets();
-	burst();
+	download();
 	now = 300000;
 	assert(next() == 343 && out[43 + 12] == 192);
 	make_offer(5);

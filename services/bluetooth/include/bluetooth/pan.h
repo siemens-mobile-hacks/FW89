@@ -16,5 +16,9 @@ int bt_pan_next(uint8_t *out, size_t capacity);
 /* Returns 1 and a dotted address after DHCP, or 0 while pending. */
 int bt_pan_ipv4(char out[16]);
 void bt_pan_stop(void);
+#ifdef FW89_DIAGNOSTICS
+/* Called even when the controller has no transmit credits. */
+void bt_pan_trace(unsigned credits);
+#endif
 
 void bt_pan_addresses(char peer[16], char gateway[16]);

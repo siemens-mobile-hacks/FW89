@@ -14,6 +14,7 @@
 
 #include <nuttx/fs/fs.h>
 #include <nuttx/mutex.h>
+#include <nuttx/mm/iob.h>
 #include <nuttx/net/dns.h>
 #include <nuttx/net/ioctl.h>
 #include <net/route.h>
@@ -215,11 +216,15 @@ int pan_net_read(uint8_t *frame, size_t capacity) {
 	return n >= 0 ? (int)n : errno == EAGAIN || errno == EINTR ? 0 : -errno;
 }
 
+unsigned pan_net_buffers(void) {
+	return (unsigned)iob_navail(true);
+}
+
 int pan_net_write(const uint8_t *frame, size_t len) {
 	ssize_t n = write(pan.tap, frame, len);
 	/* A pending stack reply can occupy the driver's input slot (-EAGAIN: pan_net_read() frees it).
 	 * Never block the HCI event loop. */
 	if (n < 0)
-		return errno == EINTR ? -EAGAIN : errno == ENOBUFS ? 0 : -errno;
+		return errno == EINTR ? -EAGAIN : -errno;
 	return (size_t)n == len ? 0 : -EIO;
 }

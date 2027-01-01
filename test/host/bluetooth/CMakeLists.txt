@@ -49,6 +49,7 @@ endforeach()
 add_executable(test_bluetooth_pan test_pan.c "${FW89_ROOT}/services/bluetooth/src/pan.c")
 target_include_directories(test_bluetooth_pan PRIVATE "${FW89_ROOT}/services/bluetooth/include"
 	"${FW89_ROOT}/platform/include")
+target_compile_definitions(test_bluetooth_pan PRIVATE FW89_DIAGNOSTICS=1 printf=pan_test_printf)
 target_compile_options(test_bluetooth_pan PRIVATE -Wall -Wextra -Werror -UNDEBUG
 	-fsanitize=address,undefined -fno-sanitize-recover=all)
 target_link_options(test_bluetooth_pan PRIVATE -fsanitize=address,undefined)

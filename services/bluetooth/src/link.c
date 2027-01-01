@@ -1772,6 +1772,10 @@ int bt_link_run(struct bt_request *req) {
 		} while (!rc && l->credits && l->credits < before);
 		if (!rc)
 			rc = save_power(l);
+#ifdef FW89_DIAGNOSTICS
+		if (l->pan)
+			bt_pan_trace(l->credits);
+#endif
 		if (!rc && !received) {
 			uint32_t start = micros();
 

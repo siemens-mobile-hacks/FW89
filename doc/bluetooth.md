@@ -120,6 +120,31 @@ timeout and when the device is found again.
 - **Headphones** makes FW89 open A2DP to the chosen sink; **Play audio on PC** lets the computer
   configure and open the stream. See [Audio](#audio).
 
+### Diagnosing a stalled Store download over PAN
+
+Diagnostic images print two `pan:` lines after five seconds without an advancing
+TCP acknowledgement on a large transfer (32 KiB or more) or after signs of
+congestion. A completed transfer can also produce this summary. Compare it
+with the Store's `fetch: idle` line. The trace follows the most recent IPv4 TCP
+connection with a server on port 443, starting at its SYN-ACK. It omits addresses,
+ports, absolute sequence numbers and packet contents.
+
+- `rx-end` is the furthest sequence position seen from the peer before delivery
+  to the network stack. `ack` is the furthest cumulative acknowledgement taken
+  from the stack for Bluetooth transmission. Both start at zero after the SYN
+  and include TLS overhead and any FIN. An ACK here does not prove radio delivery.
+- `ahead` counts segments starting beyond the previous high point. `behind`
+  counts overlaps, including retransmissions and late arrivals. `acks` includes
+  repeated ACKs (`repeats`) and window updates. `window` is the last advertised
+  receive window and `zero` counts zero-window advertisements. `fin` and `rst`
+  count peer close and reset flags.
+- The queue and buffer counters cover the whole PAN since that SYN-ACK.
+  `queue` and `peak` measure queued reply bytes. `queue-drop` counts incoming
+  frames discarded when the stack's reply slot could not be drained.
+  `no-buf` counts buffer allocation errors from TAP. `free-min` and `free`
+  sample the shared read-ahead buffer pool, excluding its reserve.
+  `credits` counts controller transmit credits when the summary was logged.
+
 ### Receive files
 
 The phone takes files that another device shares over Bluetooth ("Share → Bluetooth"): an Object Push
