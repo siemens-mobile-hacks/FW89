@@ -58,6 +58,7 @@
 #include <fw89/system/program.h>
 #include <fw89/timer.h>
 #include <fw89/system/download.h>
+#include <fw89/system/rate.h>
 #include <fw89/system/store.h>
 #include <fw89/version.h>
 
@@ -75,6 +76,7 @@ static struct {
 	fw89_screen *s;
 	int poll;
 	unsigned shown;
+	struct fw89_rate rate;
 	char *temporary;
 	char name[48], title[96]; /* what goes, or a temporary file: as the terminal and the user know it */
 	void (*done)(fw89_screen *s, int ret, const char *why);
@@ -3253,10 +3255,18 @@ static void received_block(unsigned bytes) {
 	atomic_fetch_add(&g_pr.read, bytes);
 }
 
+static atomic_uint g_cached;
+
+static void cached_block(unsigned bytes) {
+	atomic_fetch_add(&g_cached, bytes);
+	atomic_fetch_add(&g_pr.read, bytes);
+}
+
 static int update_job(char *why, size_t len) {
 	lock();
 	progress_start(g_release->r.bytes - (g_release->r.firmware ? g_release->r.core_bytes : 0));
 	g_release->received = received_block;
+	g_release->cached = cached_block;
 	int ret = -EBUSY;
 	if (!refuse_writes(why, len)) {
 		step_to(ST_CHECK);
@@ -3380,6 +3390,7 @@ static int job_start(
 	atomic_store(&g_pr.all, 0);
 	atomic_store(&g_pr.before, 0);
 	atomic_store(&g_relink_bytes, 0);
+	atomic_store(&g_cached, 0);
 	atomic_store(&g_job.ended, false);
 	atomic_store(&g_job_short, kind == FW89_STORE_JOB_RUN);
 	atomic_store(&g_job_running, true);
@@ -3448,6 +3459,17 @@ static void job_size(char *buf, size_t len) {
 	fw89_format_size(part, sizeof(part), done < all ? done : all);
 	snprintf(
 	        buf, len, "%s%s%s", relink || update ? part : "", relink || update ? " / " : "", whole);
+}
+
+/* The download's speed and the time left, "" when the job receives nothing. */
+static void job_rate(struct fw89_rate *rate, char *buf, size_t len) {
+	uint32_t all = atomic_load(&g_job_file), cached = atomic_load(&g_cached);
+	uint32_t done = atomic_load(&g_pr.read);
+	buf[0] = 0;
+	if (g_job.kind != FW89_STORE_JOB_UPDATE || done >= all || done <= cached)
+		return;
+	fw89_rate_add(rate, fw89_uptime_ms(), done - cached);
+	fw89_rate_text(rate, all - done, buf, len);
 }
 
 int fw89_store_job_end(int *ret, char *why, size_t len) {
@@ -3780,6 +3802,11 @@ static void job_size(char *buf, size_t len) {
 		buf[0] = 0;
 }
 
+static void job_rate(struct fw89_rate *rate, char *buf, size_t len) {
+	(void)rate, (void)len;
+	buf[0] = 0;
+}
+
 int fw89_store_job_end(int *ret, char *why, size_t len) {
 	(void)ret, (void)why, (void)len;
 	return -ENOENT;
@@ -3891,9 +3918,10 @@ static void run_poll(void *ctx) {
 		if (pct > g_run.shown)
 			g_run.shown = pct;
 		if (g_run.s) {
-			char size[48];
+			char size[48], rate[64];
 			job_size(size, sizeof(size));
-			fw89_progress_update(g_run.s, run_label(name), step, g_run.shown, size[0] ? size : NULL);
+			job_rate(&g_run.rate, rate, sizeof(rate));
+			fw89_progress_update(g_run.s, run_label(name), rate[0] ? rate : step, g_run.shown, size[0] ? size : NULL);
 		}
 		return;
 	}
@@ -3964,6 +3992,7 @@ static int store_run(fw89_screen *s, int kind, const char *arg,
 	g_run.s = s;
 	g_run.poll = poll;
 	g_run.shown = 0;
+	g_run.rate = (struct fw89_rate){0};
 	g_run.done = done;
 	const char *step = "";
 	fw89_store_job_get(name, sizeof(name), &pct, &step);

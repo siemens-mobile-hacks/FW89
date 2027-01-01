@@ -21,6 +21,7 @@
 #define FW89_FOLDER_PHONE "data"
 
 static bool progress_open, card_there = true;
+static char progress_line[64];
 static void (*progress_cancelled)(fw89_screen *s);
 void fw89_progress_dialog_show(
         fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s)) {
@@ -34,9 +35,9 @@ void fw89_progress_update(
         fw89_screen *s, const char *item, const char *counts, unsigned percent, const char *bytes) {
 	(void)s;
 	(void)item;
-	(void)counts;
 	(void)percent;
 	(void)bytes;
+	snprintf(progress_line, sizeof(progress_line), "%s", counts);
 }
 void fw89_progress_dialog_close(fw89_screen *s) {
 	(void)s;
@@ -201,6 +202,10 @@ const char *fw89_store_titled(
 	(void)said;
 	(void)len;
 	return buf;
+}
+static uint32_t uptime;
+uint32_t fw89_uptime_ms(void) {
+	return uptime;
 }
 void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
 	snprintf(buf, len, "<%llu>", (unsigned long long)bytes);
@@ -488,6 +493,23 @@ static void test_busy(void) {
 	close_store();
 }
 
+/* The speed and the time left take the stage's place once they are known, and go when nothing arrives. */
+static void test_rate(void) {
+	open_details();
+	choose(0);
+	last->p = (struct fetch_progress){.state = FETCH_RECEIVING, .total = 20000};
+	for (int i = 0; i < 4; i++, uptime += 1000) {
+		last->p.bytes += 1000;
+		tick(m);
+		CHECK(!strcmp(progress_line, i < 2 ? "market.receiving" : "<1000>market.per_second, ~0:20"));
+	}
+	for (int i = 0; i < 9; i++, uptime += 1000)
+		tick(m);
+	CHECK(!strcmp(progress_line, "market.receiving"));
+	progress_cancelled(the_app.top);
+	close_store();
+}
+
 static void test_cancel(void) {
 	open_details();
 	for (int action = 0; action < 3; action++) {
@@ -574,6 +596,7 @@ int main(void) {
 	for (int i = 0; i < 2; i++)
 		items[i].description = items[i].release = "";
 	test_busy();
+	test_rate();
 	test_cancel();
 	test_why();
 	test_job();

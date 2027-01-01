@@ -360,8 +360,8 @@ static int stage_all(struct fw89_release *u) {
 		} while (i < r->count && !strcmp(r->items[first].part.bundle, r->items[i].part.bundle));
 		if (missing[first])
 			ret = stage_one(u, &r->items[first]);
-		else if (needed && u->received)
-			u->received(r->items[first].bytes);
+		else if (needed && u->cached)
+			u->cached(r->items[first].bytes);
 	}
 	return ret;
 }

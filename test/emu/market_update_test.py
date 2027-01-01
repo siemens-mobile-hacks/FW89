@@ -97,8 +97,11 @@ class Fixture(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         # Separate TLS records let the download meter advance before the last read.
+        # A package comes slowly, so that the phone has a speed and a time left to show.
         for i in range(0, len(body), 1024):
             self.wfile.write(body[i:i + 1024])
+            if url.path.endswith('.pkg89'):
+                time.sleep(0.1)
 
 
 def serve(server, work):
@@ -142,7 +145,8 @@ def flash(work, image, board, base, port):
 
 
 def progress(phone, step, update):
-    """Require the live bar to advance. Compare the dialog except the moving values."""
+    """Require the live bar to advance. Compare the dialog except the moving values. A download is
+    compared late, when its speed and the time left are in the stage's place."""
     out = phone.log.parent / f'market-{step}.png'
     golden = emu_golden(phone.board, out.name)
     # The square layout has no status bar and fits the dialog more tightly.
@@ -166,7 +170,7 @@ def progress(phone, step, update):
             continue
         if first is None:
             first = filled
-        if filled > first and filled >= len(row) // 3:
+        if filled > first and filled >= len(row) * (2 if step == 'downloading' else 1) // 3:
             break
     else:
         raise RuntimeError(f'{step} meter did not advance')

@@ -524,6 +524,7 @@ int main(int argc, char **argv) {
 	mount_store(sizeof(flash));
 	assert(!fw89_release_check(u, FW89_UPDATE_SYSTEM, &offer) && offer.resume);
 	u->received = received;
+	u->cached = received;
 	assert(!sdk_state_load(&u->r.state));
 	u->r.digest[0] ^= 1;
 	assert(release_plan(&u->r, &store, u->commit, RELEASE_SYSTEM) == -EBUSY);

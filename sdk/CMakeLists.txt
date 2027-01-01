@@ -585,6 +585,7 @@ add_library(fw89_sdk_impl STATIC
 	src/settings.c
 	src/pkgzip.c
 	src/store.c
+	src/rate.c
 	src/release.c
 	src/release_json.c
 	src/update_state.c

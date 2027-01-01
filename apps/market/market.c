@@ -14,6 +14,7 @@
 #include <fw89/picture.h>
 #include <fw89/system/download.h>
 #include <fw89/system/store.h>
+#include <fw89/system/rate.h>
 #include <fw89/system/release.h>
 #include <fw89/system/update.h>
 #include <fw89/system/fetch.h>
@@ -90,6 +91,7 @@ struct market {
 	char path[DOWNLOAD_PATH], preview[DOWNLOAD_PATH];
 	int timer;
 	fetch *request;
+	struct fw89_rate rate;
 	void *download;
 	struct fw89_download_buffer ram;
 	enum action action;
@@ -665,12 +667,18 @@ static void tick(void *ctx) {
 			snprintf(progress, sizeof(progress), "%s%s%s", bytes, p.total ? " / " : "",
 			        p.total ? total : "");
 		}
+		const char *stage = fw89_tr(stages[p.state]);
+		char speed[64] = "";
+		if (p.bytes && p.total) {
+			fw89_rate_add(&m->rate, fw89_uptime_ms(), p.bytes);
+			fw89_rate_text(&m->rate, p.total - p.bytes, speed, sizeof(speed));
+		}
 		const char *label = !m->download           ? m->endpoint.host
 		                    : m->action == CORE    ? fw89_tr("market.core_only")
 		                    : m->action == PREVIEW ? fw89_tr("market.shots")
 		                    : m->bundle            ? fw89_tr("market.bundle")
 		                                           : m->item->file.title;
-		fw89_progress_update(s, label, fw89_tr(stages[p.state]),
+		fw89_progress_update(s, label, speed[0] ? speed : stage,
 		        p.total ? (unsigned)((uint64_t)p.bytes * 100 / p.total) : 0, progress);
 		return;
 	}
@@ -769,7 +777,9 @@ static void start(struct market *m, fw89_screen *s, const char *path, unsigned s
 	err = -ENOMEM;
 	stop_background(m);
 	m->owner = s;
-	m->timer = fw89_app_listen(m->app, tick, m);
+	m->rate = (struct fw89_rate){0};
+	/* Every second also without news from the request, for its speed. */
+	m->timer = fw89_timer_start_repeating(m->app, 1000, tick, m);
 	if (m->timer > 0)
 		m->request = m->action == UPLOAD ? fetch_upload_logs(&url, 80, &err)
 		                                 : fetch_stream(&url, 80, &err, m->download ? &sink : NULL);

@@ -10,6 +10,7 @@ struct fw89_release {
 	struct url endpoint;
 	char commit[16];
 	void (*received)(unsigned bytes);
+	void (*cached)(unsigned bytes); /* instead, for a package that was there already */
 };
 void sdk_clear_packages(unsigned storage);
 size_t sdk_consent_size(void);

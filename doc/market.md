@@ -132,6 +132,11 @@ below are relative to the configured store's base URL, with any prefix preserved
   It checks SHA-256 before renaming the file or handing over the buffer. The digest is supplied by the
   same HTTPS service as the file.
 
+While a file arrives, the progress shows the speed over the last 8 seconds and the time that is left
+("12 KB/s, ~4:05", `sdk/src/rate.c`) in the place of "Receiving…", which comes back while nothing
+arrives. The packages of a system update show the same; there the writing to flash counts too, and packages
+that were downloaded before don't.
+
 ## The HTTP client (`apps/market/fetch.c`)
 
 A GET or log POST on a thread of its own (`fetch_start`, `fetch_get`, `fetch_cancel`, `fetch_finish`, and
