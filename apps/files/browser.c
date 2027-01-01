@@ -79,7 +79,7 @@ static bool complete(const char *path, void *ctx) {
 void files_prefs_load(struct files *f) {
 	struct files_prefs *p = &f->prefs;
 	char path[128];
-	if (!fw89_app_get_path("prefs", path, sizeof(path))) {
+	if (!fw89_app_path_to_read_of(FW89_BUILTIN_APP, "prefs", path, sizeof(path))) {
 		int fd = fw89_file_open_legacy(path, complete, NULL);
 		if (fd >= 0) {
 			bool ok = read(fd, p, sizeof(*p)) == sizeof(*p) &&

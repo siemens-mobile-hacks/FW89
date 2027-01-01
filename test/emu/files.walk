@@ -19,7 +19,6 @@ key soft_left
 shot empty-options
 key soft_right
 key soft_right
-key down                        # fw89var
 key down
 key center                      # Music
 shot music
@@ -147,7 +146,6 @@ shot copied-back
 key soft_right
 key up
 key center                      # Memory card
-key down                        # fw89var
 key down
 key center                      # Music
 
@@ -410,7 +408,6 @@ key soft_right
 expect files/drives
 key up
 key center                      # Memory card
-key down                        # fw89var
 key down
 key center                      # Music
 expect files/folder
