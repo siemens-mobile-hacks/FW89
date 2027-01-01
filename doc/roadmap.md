@@ -79,7 +79,7 @@ Planned for later (owner, 2026-12-27), not started. With the cable in, the phone
 without a Bluetooth controller most (CX65, CX70, M65, C65, C6V, C72, SL65, C75, ME75, CF75): besides GPRS it
 is their only way online. It is meant for every phone with FW89's USB disk.
 
-- **What gets online:** the App store with updates and Upload logs, Internet time, and Agave where it is
+- **What gets online:** the App store with updates and Send logs, Internet time, and Agave where it is
   installed. Apps need no change: they use the IPv4 stack.
 - **What is there already:** Bluetooth PAN's *PC as gateway* does the same over the radio.
   `platform/pan_net.h` takes Ethernet frames of up to 1514 bytes and an address lease. The DHCP client is

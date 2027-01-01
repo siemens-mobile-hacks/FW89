@@ -18,7 +18,7 @@
 #define FETCH_MAX         (64u * 1024u) /* body bytes kept; the rest of a longer page is dropped */
 #define FETCH_HEADERS_MAX 4096          /* bytes of status line and headers read */
 #ifndef FETCH_TIMEOUT_MS
-#define FETCH_TIMEOUT_MS 60000 /* without a byte for this long: failed */
+#define FETCH_TIMEOUT_MS (20 * 60 * 1000) /* without a byte for this long: failed */
 #endif
 #define FETCH_STACK_SIZE (32 * 1024) /* getaddrinfo, the socket calls and the TLS handshake */
 
@@ -87,7 +87,7 @@ struct fetch_sink {
 };
 fetch *fetch_stream(const struct url *u, int prio, int *err, const struct fetch_sink *sink);
 /* Pack the system log directory on the worker, then POST the ZIP over HTTPS. */
-fetch *fetch_upload_logs(const struct url *u, int prio, int *err);
+fetch *fetch_upload_logs(const struct url *u, int prio, int *err, const char *description);
 /* Worker only. On success the caller frees the compressed snapshot. */
 int fw89_log_zip(void **data, size_t *size, bool (*cancel)(void *), void *ctx);
 

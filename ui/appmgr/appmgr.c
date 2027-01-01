@@ -64,6 +64,7 @@
 #include <platform/paths.h>
 
 #define APP_MAX (UI_APPS_BUILTIN + UI_APPS_FILES)
+#define CARD_MAX (APP_MAX + 4) /* idle, menu, dialler, call */
 
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 #define S66_RAM_UI 1
@@ -111,26 +112,53 @@ static struct held {
 	bool alarm;  /* an alarm rang when it was pressed */
 } held_role[FW89_KEY_ROLE_COUNT], held_hash, held_star;
 static int last_min = -1;
-/* The switcher's card for the idle screen (with the main menu and the dialler), as XTask lists
-   it: never closed; used is when it last came in front. */
+/* System screens have no app stack. Their cards own only a snapshot and use order. */
 static const struct fw89_app_definition idle_def = {
         .id = "idle", .name = "ui.idle_card", .icon = FW89_ICON_CLOCK};
+static const struct fw89_app_definition menu_card_def = {
+        .id = "mainmenu", .name = "mainmenu.name", .icon = FW89_ICON_SQUARES_FOUR};
+static const struct fw89_app_definition dial_card_def = {
+        .id = "dial", .name = "ui.dialler", .icon = FW89_ICON_KEYBOARD};
+static const struct fw89_app_definition call_card_def = {
+        .id = "call", .name = "ui.call", .icon = FW89_ICON_DEVICE_MOBILE};
 static struct fw89_app idle_card = {.def = &idle_def, .running = true};
-static bool idle_in_front;
+static struct fw89_app menu_card = {.def = &menu_card_def, .pinned = true};
+static struct fw89_app call_card = {.def = &call_card_def, .pinned = true};
+static struct fw89_app dial_card = {.def = &dial_card_def, .pinned = true};
 
 static void show_front(void);
 
-/* --- Running apps --------------------------------------------------------------------------- */
+static struct fw89_app *system_card(fw89_screen *s) {
+	if (s == menu_s)
+		return &menu_card;
+	if (is_home(s))
+		return &idle_card;
+	if (s == ui_call_screen())
+		return &call_card;
+	if (s == ui_dial_screen())
+		return fg && ui_ussd_over(fg) ? fg : &dial_card;
+	return NULL;
+}
 
-/* The switcher's cards, most recently used first: the running apps and the idle screen, or
-   nothing when no app runs. */
 static unsigned running(struct fw89_app **out) {
 	unsigned n = 0;
 	for (unsigned i = 0; i < napps; i++)
-		if (apps[i].running && &apps[i] != launcher)
+		if (apps[i].running && (&apps[i] != launcher || (launcher->top && launcher->top->below)))
 			out[n++] = &apps[i];
-	if (n)
-		out[n++] = &idle_card;
+	idle_card.top = home_s;
+	out[n++] = &idle_card;
+	if (menu_open) {
+		menu_card.top = menu_s;
+		out[n++] = &menu_card;
+	}
+	if (ui_call_shown || ui_call.st.state == FW89_CALL_ACTIVE) {
+		call_card.top = ui_call_screen();
+		out[n++] = &call_card;
+	}
+	if (ui_dial_shown) {
+		dial_card.top = ui_dial_screen();
+		out[n++] = &dial_card;
+	}
 	for (unsigned i = 1; i < n; i++)
 		for (unsigned j = i; j > 0 && out[j]->used > out[j - 1]->used; j--) {
 			struct fw89_app *t = out[j];
@@ -146,9 +174,7 @@ static inline uint32_t spread565(uint16_t px) {
 	return (px | ((uint32_t)px << 16)) & 0x07e0f81fu;
 }
 
-/* The app's screen as it was, shrunk for the switcher (box filter, RGB565). From the port's copy
-   of the panel once the screen has been drawn (a key that leaves it pays no rendering), else
-   rendered again without its overlay. */
+/* Use the last frame when available. Render dialogs and progress with their owner. */
 static void snapshot(struct fw89_app *a, fw89_screen *s) {
 	if (!s->obj)
 		return;
@@ -159,7 +185,7 @@ static void snapshot(struct fw89_app *a, fw89_screen *s) {
 	int32_t sw = UI_SCREEN_W, sh = UI_SCREEN_H;
 	void *px = NULL;
 	if (!frame || frames == s->built_frames || s->ovobj) {
-		if (s->ovobj)
+		if (s->ovobj && s->ov != UI_OV_PROGRESS && s->ov != UI_OV_DIALOG)
 			lv_obj_set_hidden(s->ovobj, true);
 		/* Rendered into memory of the system heap: a whole screen would crowd LVGL's own. */
 		lv_draw_buf_t snap, *db = &snap;
@@ -169,7 +195,7 @@ static void snapshot(struct fw89_app *a, fw89_screen *s) {
 		          lv_draw_buf_init(db, UI_SCREEN_W, UI_SCREEN_H, LV_COLOR_FORMAT_RGB565,
 		                  UI_SCREEN_W * 2, px, (uint32_t)size) == LV_RESULT_OK &&
 		          lv_snapshot_take_to_draw_buf(s->obj, LV_COLOR_FORMAT_RGB565, db) == LV_RESULT_OK;
-		if (s->ovobj)
+		if (s->ovobj && s->ov != UI_OV_PROGRESS && s->ov != UI_OV_DIALOG)
 			lv_obj_set_hidden(s->ovobj, false);
 		if (!ok) {
 			free(px);
@@ -575,6 +601,8 @@ int fw89_app_start_from_file(const char *path, const char *arg, char *why, size_
 }
 
 static void go_idle(void) {
+	if (sw_open && ui_call.st.state == FW89_CALL_ACTIVE)
+		ui_call_shown = false;
 	fw89_theme_cancel(); /* END is a "no" to the colours on trial, too */
 	fw89_screen *f = ui_front();
 	if (f->ov != UI_OV_NONE) {
@@ -669,18 +697,16 @@ static void show_front(void) {
 	if (built == home_s)
 		ui_power_menu_close();
 	if (built) {
-		if (!ui_status.locked && built->app && built == built->app->top)
+		struct fw89_app *card = system_card(built);
+		if (card)
+			snapshot(card, built);
+		else if (!ui_status.locked && built->app && built == built->app->top)
 			snapshot(built->app, built);
-		else if (built == home_s)
-			snapshot(&idle_card, built);
 		ui_screen_unbuild(built);
 	}
-	if (fg)
-		idle_in_front = false;
-	else if (!idle_in_front && !sw_open) {
-		idle_in_front = true;
-		idle_card.used = ++use_seq;
-	}
+	struct fw89_app *card = system_card(f);
+	if (card)
+		card->used = ++use_seq;
 	built = f;
 	new_front = true;
 	ui_screen_build(f);
@@ -1475,7 +1501,8 @@ int ui_app_background(const char *id) {
 	struct fw89_app *a = app_by_id(id);
 	int err = a ? start_background(a) : -ENOENT;
 	/* What is in front stays the switcher's first card. */
-	(fg ? fg : &idle_card)->used = ++use_seq;
+	struct fw89_app *card = system_card(ui_front());
+	(card ? card : fg ? fg : &idle_card)->used = ++use_seq;
 	return err;
 }
 
@@ -2140,19 +2167,17 @@ static const struct fw89_screen_definition menu_def = {
 /* --- App switcher --------------------------------------------------------------------------- */
 
 static void sw_body(fw89_screen *s, lv_obj_t *body) {
-	struct fw89_app *run[APP_MAX + 1];
+	struct fw89_app *run[CARD_MAX];
 	unsigned n = running(run);
-	if (n && sw_focus >= n)
+	if (sw_focus >= n)
 		sw_focus = n - 1;
 	sw_view_build(s, body, &(struct sw_view){run, n, sw_focus, &idle_card});
 }
 
 static void sw_build(fw89_screen *s) {
-	struct fw89_app *run[APP_MAX + 1];
-	unsigned n = running(run);
 	fw89_screen_set_title(s, ui_tr("ui.running_apps"));
 	s->body = UI_BODY_CUSTOM;
-	fw89_screen_set_softkeys(s, ui_tr("ui.idle"), n ? FW89_ICON_CHECK : FW89_ICON_NONE, ui_tr("ui.back"));
+	fw89_screen_set_softkeys(s, ui_tr("ui.idle"), FW89_ICON_CHECK, ui_tr("ui.back"));
 }
 
 static void sw_redraw(void) {
@@ -2213,7 +2238,7 @@ void fw89_screenrec_hide(void) {
 static void sw_open_now(void) {
 	zero_down = false;
 	release_pressed();
-	struct fw89_app *run[APP_MAX + 1];
+	struct fw89_app *run[CARD_MAX];
 	unsigned n = running(run);
 	fw89_screen *f = ui_front();
 	if (!UI_SHELL_ONLY)
@@ -2231,9 +2256,9 @@ static void sw_open_now(void) {
 
 /* The app in focus comes to the front. */
 static void sw_choose(void) {
-	struct fw89_app *run[APP_MAX + 1];
+	struct fw89_app *run[CARD_MAX];
 	unsigned n = running(run);
-	if (sw_s->ov != UI_OV_NONE || !n)
+	if (sw_s->ov != UI_OV_NONE)
 		return;
 	if (sw_focus >= n) {
 		sw_redraw();
@@ -2244,16 +2269,28 @@ static void sw_choose(void) {
 		return;
 	}
 	sw_open = false;
-	if (fg != run[sw_focus]) {
+	if (run[sw_focus] == &call_card) {
+		ui_call_shown = true;
+		show_front();
+		return;
+	}
+	if (ui_call.st.state == FW89_CALL_ACTIVE)
+		ui_call_shown = false;
+	if (run[sw_focus] == &menu_card || run[sw_focus] == &dial_card) {
 		leave_fg();
-		menu_open = false;
+		if (run[sw_focus] == &menu_card)
+			ui_call_close_dialler();
+	} else if (fg != run[sw_focus]) {
+		if (fg)
+			menu_open = false;
+		leave_fg();
 		user_open(run[sw_focus]);
 	}
 	show_front();
 }
 
 static void sw_close_others(fw89_screen *s, bool yes) {
-	struct fw89_app *run[APP_MAX + 1];
+	struct fw89_app *run[CARD_MAX];
 	unsigned n = running(run);
 	(void)s;
 	if (!yes || sw_focus >= n)
@@ -2272,7 +2309,7 @@ static void sw_close_others(fw89_screen *s, bool yes) {
 }
 
 static void sw_key(const struct fw89_key *k) {
-	struct fw89_app *run[APP_MAX + 1];
+	struct fw89_app *run[CARD_MAX];
 	unsigned n = running(run);
 	const struct sw_view v = {run, n, sw_focus, &idle_card};
 	bool press = k->type == FW89_KEY_PRESS;
@@ -2328,8 +2365,6 @@ static void sw_key(const struct fw89_key *k) {
 		go_idle();
 		return;
 	}
-	if (!n)
-		return;
 	if (sw_focus >= n) {
 		sw_redraw();
 		return;
@@ -2751,7 +2786,7 @@ static void run_action(enum ui_act act, const struct fw89_target *t) {
 		case UI_ACT_SWITCHER:
 			if (sw_open)
 				sw_choose();
-			else if (!store_progress_shown())
+			else
 				sw_open_now();
 			break;
 		case UI_ACT_IDLE_MENU:
@@ -2869,7 +2904,7 @@ static void end_held(const struct fw89_key *k) {
 		return;
 	} else if (ui_error_shown()) {
 		ui_error_close();
-	} else if (ui_call_shown) {
+	} else if (ui_call_shown && !sw_open) {
 		go_idle(); /* behind the call */
 	} else if (m != UI_SYS_NONE) {
 		sysmodal_key(&back);
@@ -2929,7 +2964,13 @@ static void dispatch(const struct fw89_key *k, bool held) {
 		ui_error_key(k);
 		return;
 	}
-	if (ui_call_takes_keys() && ui_sysmodal_under_call()) {
+	if (!sw_open && ui_call_takes_keys() && ui_sysmodal_under_call()) {
+		if (act == UI_ACT_SWITCHER && ui_call.st.state == FW89_CALL_ACTIVE &&
+		        !ui_call.st.cause && !ui_status.locked && ui_sysmodal_get() == UI_SYS_NONE) {
+			if (k->type == FW89_KEY_PRESS)
+				sw_open_now();
+			return;
+		}
 		/* Answered or ended with the keypad locked or a dialog up too. */
 		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT)
 			ui_call_key(k);

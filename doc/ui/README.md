@@ -234,7 +234,7 @@ The idle screen and the main menu are not apps.
   running and shows the file on a screen it had: a picture opened in Gallery returns to Gallery.
   Bringing the opened app to the front from the menu or the switcher ends that.
 - **The switcher** (`switcher`): a full screen titled "Running apps" with a position counter, with the
-  running apps and the idle screen ("Idle screen", the clock icon; with the main menu and the dialler),
+  running apps, the open main menu and dialler, and the idle screen (the clock icon),
   most recent first (the one in front first). Its look is a setting (Settings → Appearance → Task Switcher):
   - **Cards,** the default on the 240 × 320 screens: each is a thumbnail of the app's screen, or of the
     idle screen as it was last shown, with the neighbours peeking in at the sides. Below the card in
@@ -263,8 +263,11 @@ The idle screen and the main menu are not apps.
     the square screens' list it takes the place of the title and the counter. The
     first is left out where `#` does nothing, the second in the SGOLD shell, without screenshots.
   - Right softkey, or END held: back. Over the question a held END closes only the question.
-  - With no app running, it shows "No apps running" (no lone idle card).
-  - It doesn't open while the progress of installing, updating or removing packages is on the screen.
+  - The idle screen always has a card, even when it is the only one.
+  - During an active call the switcher key opens the task list. Choose Call to return.
+    Incoming calls and the keypad lock retain priority.
+  - Dialogs and progress appear on their owning task, including package installation,
+    updates and removal. Switching away keeps the job running.
 - **Thumbnails** are snapshots taken when an app leaves the foreground, in RGB565: 108 × 144 on the
   240 × 320 screens, 53 × 70 on the 132 × 176 ones and 36 × 36 on the square ones; 30.4, 7.2 or 2.5 KB per
   app, and one more for the idle screen.

@@ -1083,7 +1083,8 @@ bool ui_call_ringing(void) {
 }
 
 bool ui_call_live(void) {
-	return (ui_call_shown || aside) && !call_over();
+	/* An active call continues while another task is in front. */
+	return (ui_call_shown || aside || ui_call.st.state == FW89_CALL_ACTIVE) && !call_over();
 }
 
 /* Forward the call screen's keys where the lock or a system dialog would stop them. */
@@ -1198,7 +1199,7 @@ void ui_call_state(const struct ui_call_details *c) {
 			call_softkeys(call_s);
 		call_refresh();
 		ui_layer_call();
-	} else {
+	} else if (before != FW89_CALL_ACTIVE || c->state != before || c->cause) {
 		ui_call_shown = true;
 		ui_show_front();
 	}

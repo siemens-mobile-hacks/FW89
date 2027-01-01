@@ -820,7 +820,7 @@ static bool stop_pack(void *ctx) {
 static void test_upload(void) {
 	struct url u = {.host = "127.0.0.1", .path = "/v1/logs"};
 	int err;
-	CHECK(!fetch_upload_logs(&u, 0, &err) && err == -EINVAL);
+	CHECK(!fetch_upload_logs(&u, 0, &err, "") && err == -EINVAL);
 	char dir[] = "upload-XXXXXX";
 	int cwd = open(".", O_RDONLY);
 	if (cwd < 0 || !mkdtemp(dir) || chdir(dir) || mkdir("logs", 0700))
@@ -845,12 +845,14 @@ static void test_upload(void) {
 	unsigned port = py_start(TLS_FIXTURES "/server.pem", TLS_FIXTURES "/server.key", "");
 	snprintf(u.port, sizeof(u.port), "%u", port);
 	u.https = true;
-	fetch *f = fetch_upload_logs(&u, 0, &err);
-	CHECK(f);
-	if (f) {
-		CHECK(!fetch_finish(f, &res));
-		CHECK(res.status == 200 && !res.incomplete);
-		free(res.body);
+	for (int note = 0; note < 2; note++) {
+		fetch *f = fetch_upload_logs(&u, 0, &err, note ? "It froze\nЗависло" : "");
+		CHECK(f);
+		if (f) {
+			CHECK(!fetch_finish(f, &res));
+			CHECK(res.status == 200 && !res.incomplete);
+			free(res.body);
+		}
 	}
 	py_stop();
 	CHECK(!unlink("logs/link"));

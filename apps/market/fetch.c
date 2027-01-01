@@ -47,6 +47,7 @@ struct fetch {
 #ifdef FW89_DIAGNOSTICS
 	uint32_t t0, t_dns, t_connect, t_tls, t_request, t_answer; /* the timeline's milestones */
 #endif
+	char description[];
 };
 
 #ifdef FW89_DIAGNOSTICS
@@ -559,6 +560,14 @@ static int send_zip(struct fetch *f, int fd, const char *zip, size_t size) {
 	return 0;
 }
 
+#define LOG_BOUNDARY "FW89-7d1f858f245b46cdbe4be548"
+static const char form_start[] = "--" LOG_BOUNDARY "\r\n"
+        "Content-Disposition: form-data; name=\"description\"\r\n\r\n";
+static const char form_file[] = "\r\n--" LOG_BOUNDARY "\r\n"
+        "Content-Disposition: form-data; name=\"logs\"; filename=\"logs.zip\"\r\n"
+        "Content-Type: application/zip\r\n\r\n";
+static const char form_end[] = "\r\n--" LOG_BOUNDARY "--\r\n";
+
 static void *run(void *arg) {
 	struct fetch *f = arg;
 	struct fetch_result *res = &f->res;
@@ -569,6 +578,7 @@ static void *run(void *arg) {
 	uint32_t last;
 	void *zip = NULL;
 	size_t size = 0;
+	bool form = f->upload && *f->description;
 
 	res->err = -EIO;
 	MILESTONE(f, t0);
@@ -577,11 +587,15 @@ static void *run(void *arg) {
 		err = fw89_log_zip(&zip, &size, cancelled, f);
 		if (err)
 			goto out;
+		size_t length = size;
+		if (form)
+			length += strlen(form_start) + strlen(f->description) + strlen(form_file) + strlen(form_end);
 		snprintf(f->request, sizeof(f->request),
 		        "POST %s HTTP/1.1\r\nHost: %s%s%s\r\nUser-Agent: %s\r\n"
-		        "Content-Type: application/zip\r\nContent-Length: %u\r\nConnection: close\r\n\r\n",
+		        "Content-Type: %s\r\nContent-Length: %u\r\nConnection: close\r\n\r\n",
 		        f->url.path, f->url.host, f->url.port[0] ? ":" : "", f->url.port, f->agent,
-		        (unsigned)size);
+		        form ? "multipart/form-data; boundary=" LOG_BOUNDARY : "application/zip",
+		        (unsigned)length);
 		if (cancelled(f)) {
 			err = -ECANCELED;
 			goto out;
@@ -620,7 +634,17 @@ static void *run(void *arg) {
 	set_state(f, FETCH_SENDING);
 	err = send_all(f, fd, f->request, strlen(f->request));
 	if (!err && f->upload) {
-		err = send_zip(f, fd, zip, size);
+		if (form) {
+			err = send_all(f, fd, form_start, strlen(form_start));
+			if (!err)
+				err = send_all(f, fd, f->description, strlen(f->description));
+			if (!err)
+				err = send_all(f, fd, form_file, strlen(form_file));
+		}
+		if (!err)
+			err = send_zip(f, fd, zip, size);
+		if (!err && form)
+			err = send_all(f, fd, form_end, strlen(form_end));
 		free(zip);
 		zip = NULL;
 	}
@@ -801,8 +825,8 @@ fetch *fetch_start(const struct url *u, int prio, int *err) {
 }
 
 static fetch *launch(const struct url *u, int prio, int *err, const struct fetch_sink *sink,
-        bool upload, int (*transform)(struct fetch_result *)) {
-	struct fetch *f = calloc(1, sizeof(*f));
+        const char *description, int (*transform)(struct fetch_result *)) {
+	struct fetch *f = calloc(1, sizeof(*f) + (description ? strlen(description) + 1 : 0));
 	pthread_attr_t attr;
 	int r;
 
@@ -810,13 +834,15 @@ static fetch *launch(const struct url *u, int prio, int *err, const struct fetch
 	if (!f)
 		return NULL;
 	f->url = *u;
-	f->upload = upload;
+	f->upload = description != NULL;
+	if (description)
+		strcpy(f->description, description);
 	f->transform = transform;
 	snprintf(f->agent, sizeof(f->agent), "FW89/%s (%s)", fw89_build_commit(),
 	        fw89_device_model());
 	if (sink)
 		f->sink = *sink;
-	if (!upload)
+	if (!f->upload)
 		snprintf(f->request, sizeof(f->request),
 		        "GET %s HTTP/1.1\r\n"
 		        "Host: %s%s%s\r\n"
@@ -855,20 +881,20 @@ static fetch *launch(const struct url *u, int prio, int *err, const struct fetch
 }
 
 fetch *fetch_stream(const struct url *u, int prio, int *err, const struct fetch_sink *sink) {
-	return launch(u, prio, err, sink, false, NULL);
+	return launch(u, prio, err, sink, NULL, NULL);
 }
 
 fetch *fetch_transform(
         const struct url *u, int prio, int *err, int (*transform)(struct fetch_result *)) {
-	return launch(u, prio, err, NULL, false, transform);
+	return launch(u, prio, err, NULL, NULL, transform);
 }
 
-fetch *fetch_upload_logs(const struct url *u, int prio, int *err) {
+fetch *fetch_upload_logs(const struct url *u, int prio, int *err, const char *description) {
 	if (!u->https) {
 		*err = -EINVAL;
 		return NULL;
 	}
-	return launch(u, prio, err, NULL, true, NULL);
+	return launch(u, prio, err, NULL, description ? description : "", NULL);
 }
 
 void fetch_get(fetch *f, struct fetch_progress *out) {

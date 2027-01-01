@@ -100,7 +100,8 @@ fetch *fetch_transform(
 	(void)transform;
 	return fetch_stream(u, prio, err, NULL);
 }
-fetch *fetch_upload_logs(const struct url *u, int prio, int *err) {
+fetch *fetch_upload_logs(const struct url *u, int prio, int *err, const char *description) {
+	(void)description;
 	return fetch_stream(u, prio, err, NULL);
 }
 void fetch_watch(fetch *f, void (*post)(int), int signal) {
@@ -233,6 +234,18 @@ const char *fw89_language_current_code(void) {
 unsigned fw89_sdk_version(void) {
 	return 0;
 }
+static char launched[64];
+int fw89_app_start_from_file(const char *path, const char *arg, char *why, size_t len) {
+	(void)arg;
+	(void)why;
+	(void)len;
+	snprintf(launched, sizeof(launched), "%s", path);
+	return 0;
+}
+unsigned fw89_list_focused_row(fw89_screen *s) {
+	(void)s;
+	return 0;
+}
 int fw89_app_start(const char *id, const char *arg) {
 	(void)id;
 	(void)arg;
@@ -313,12 +326,13 @@ int fw89_update_read(const char *path, struct fw89_update_info *info, const char
 	*why = "";
 	return -EIO;
 }
+static unsigned firmware_installs;
 int fw89_update_read_ram(const struct fw89_download_buffer *ram, struct fw89_update_info *info,
         const char **why) {
-	(void)ram;
-	(void)info;
-	*why = "";
-	return -EIO;
+	(void)why;
+	CHECK(ram->size == 3 && !memcmp(ram->data, "abc", 3));
+	*info = (struct fw89_update_info){.name = "FW89", .version = "test", .note = "Restart"};
+	return 0;
 }
 int fw89_update_install(const char *path, const char **why) {
 	(void)path;
@@ -326,9 +340,10 @@ int fw89_update_install(const char *path, const char **why) {
 	return -EIO;
 }
 int fw89_update_install_ram(const struct fw89_download_buffer *ram, const char **why) {
-	(void)ram;
-	*why = "";
-	return -EIO;
+	(void)why;
+	firmware_installs++;
+	free(ram->data);
+	return 0;
 }
 
 /* The catalog: two apps, of which "local0" is installed. */
@@ -464,6 +479,45 @@ static bool can_download(void) {
 	return d != NULL;
 }
 
+static void test_catalog_navigation(void) {
+	open_store();
+	unsigned before = fetches;
+	press(FW89_KEY_ROLE_RIGHT);
+	m->list->def->row_chosen(m->list, 0);
+	strcpy(m->local->app, "installed");
+	choose(0);
+	CHECK(!strcmp(launched, "/app/bin/installed"));
+	fw89_screen_pop(m->details);
+	struct market_page *original = m->pages;
+	browse(m, m->list, 1, "find");
+	ends(0, NULL);
+	CHECK(m->cached == original && *m->query);
+	press(FW89_KEY_ROLE_SOFT_RIGHT);
+	CHECK(m->pages == original && !*m->query && m->installed && !m->request);
+	fw89_screen_pop(m->list);
+	home_select(m->home, 0);
+	CHECK(m->pages == original && fetches == before + 1);
+	press(FW89_KEY_ROLE_SOFT_LEFT);
+	sheet_chosen(m->list, 1);
+	CHECK(fetches == before + 2);
+	ends(-EIO, NULL);
+	CHECK(m->pages == original);
+	close_store();
+}
+
+static void test_direct_firmware(void) {
+	open_details();
+	m->channel = 0;
+	asked.answered = NULL;
+	choose(0);
+	ends(0, "bad");
+	CHECK(!firmware_installs && !strcmp(last_error, "market.verify"));
+	choose(0);
+	ends(0, "abc");
+	CHECK(firmware_installs == 1 && !asked.answered && !m->pending_install);
+	close_store();
+}
+
 /* Keys under the progress do nothing, and a second transfer can't take the first one's place. */
 static void test_busy(void) {
 	open_details();
@@ -484,11 +538,9 @@ static void test_busy(void) {
 	CHECK(!strcmp(last_error, "market.busy") && fetches == before);
 	CHECK(m->download == download && m->action == INSTALL_RAM);
 	asked.answered = NULL;
-	ends(0, "abc");
-	CHECK(!progress_open && asked.answered && !m->request && !m->download);
 	installs = 0;
-	if (asked.answered)
-		asked.answered(the_app.top, true);
+	ends(0, "abc");
+	CHECK(!progress_open && !asked.answered && !m->request && !m->download);
 	CHECK(installs == 1 && can_download());
 	close_store();
 }
@@ -595,6 +647,8 @@ int main(void) {
 		        .size = 3};
 	for (int i = 0; i < 2; i++)
 		items[i].description = items[i].release = "";
+	test_catalog_navigation();
+	test_direct_firmware();
 	test_busy();
 	test_rate();
 	test_cancel();

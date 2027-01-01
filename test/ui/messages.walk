@@ -112,7 +112,7 @@ expect messages/editor
 key 7
 key app_switcher
 expect switcher
-key right
+key left
 key hash
 key soft_right
 expect menu

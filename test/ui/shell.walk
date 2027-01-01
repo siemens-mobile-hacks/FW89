@@ -36,14 +36,15 @@ key 2
 expect developer/developer    # resumed
 key app_switcher
 expect switcher
-host-only shot switcher-front           # Developer, Idle screen (focused, 2/3), Messages
+host-only shot switcher-front           # Developer, Main menu (focused), Idle screen, Messages
 emu-only shot-frame switcher-front
 key right
-host-only shot switcher-next            # Messages, 3/3
+key right
+host-only shot switcher-next            # Messages, 4/4
 emu-only shot-frame switcher-next
 key hash                      # closes it
 key hash                      # the idle screen's card: nothing
-host-only shot switcher-idle-card       # Developer and the idle screen, focused
+host-only shot switcher-idle-card       # Idle screen focused after closing Messages
 emu-only shot-frame switcher-idle-card
 key app_switcher              # switches: the idle screen
 expect home

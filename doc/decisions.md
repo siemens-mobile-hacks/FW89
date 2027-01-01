@@ -1033,8 +1033,9 @@ owner before UI code is written. See [ui/README.md](ui/README.md).
   idle screen, the Phone menu. END held: back one screen; on the idle screen it switches the phone off,
   but not while the keypad is locked. In a call END hangs up, and held it goes to the idle screen
   without hanging up. What END does elsewhere is a setting (D213).
-- The switcher lists the running apps and the idle screen, most recent first, and opens on the second
-  one. Its key pressed again switches, a digit goes to that one, END goes to the idle screen; `#`
+- The switcher always lists the idle screen, plus running apps and open system screens such as
+  the main menu and dialler. Dialogs and progress stay with their owner. The most recent task
+  comes first and the second is selected when present. Its key pressed again switches, a digit goes to that one, END goes to the idle screen; `#`
   closes an app, held all the others after a question.
 - Key roles follow the stock key codes, so a role is the same key on every phone, except the EL71's
   play/pause and music keys, which are swapped ([hw/keypad.md](hw/keypad.md) fact 19).

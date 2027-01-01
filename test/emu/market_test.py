@@ -46,7 +46,8 @@ def walk(name, board):
     edit = [('center', settings), ('center', editor)]
     if err := steps(*launch, ('down', home), ('center', 'market/market-search'), ('soft_right', home),
                     ('down', home), ('center', 'market/market-updates'), ('soft_right', home),
-                    ('down', home), ('center', 'market/market+dialog'), ('soft_right', home),
+                    ('down', home), ('center', 'market/market+dialog'), ('soft_left', editor),
+                    ('soft_right', home),
                     ('down', home), *edit, ('2:long', editor), ('center', settings)):
         return err
     if not saved(r'https://fw89\.siepatch\.dev2'):

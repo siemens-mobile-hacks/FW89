@@ -71,7 +71,6 @@ def serve(tls):
     if path == '/v1/logs':
         headers, _, data = req.partition(b'\r\n\r\n')
         assert line == [b'POST', b'/v1/logs', b'HTTP/1.1']
-        assert b'Content-Type: application/zip' in headers
         assert b'User-Agent: FW89/0123456789abcd+ (EL71abc)\r\n' in headers
         length = int(headers.split(b'Content-Length: ')[1].split(b'\r\n')[0])
         assert length > 65536
@@ -81,6 +80,15 @@ def serve(tls):
                 return
             data += block
         assert len(data) == length
+        if b'multipart/form-data' in headers:
+            boundary = headers.split(b'boundary=')[1].split(b'\r\n')[0]
+            start, note, archive, end = data.split(b'--' + boundary)
+            assert not start and end == b'--\r\n'
+            assert b'name="description"' in note and b'name="logs"' in archive
+            assert note.split(b'\r\n\r\n')[1] == 'It froze\nЗависло\r\n'.encode()
+            data = archive.split(b'\r\n\r\n', 1)[1][:-2]
+        else:
+            assert b'Content-Type: application/zip' in headers
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             assert sorted(z.namelist()) == ['logs/dmesg.log', 'logs/sub/crash.log']
             for name in z.namelist():

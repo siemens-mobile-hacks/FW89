@@ -15,7 +15,7 @@ expect home
 key app_switcher
 expect switcher
 shot empty
-key soft_right
+key center
 expect home
 
 # Browser, Market, Music, then Developer in front.
@@ -39,7 +39,8 @@ expect settings/sound
 look cards
 key app_switcher
 expect switcher
-shot cards                    # on the one used before: the idle screen
+shot cards                    # Main menu, then Idle screen
+key right
 key right
 shot cards-music              # which plays
 key right
@@ -53,6 +54,7 @@ look list
 key app_switcher
 expect switcher
 shot list
+key right
 key right
 shot list-music
 key right
@@ -97,11 +99,17 @@ cfg lang=en
 key center
 expect music/probe
 key app_switcher
-key hash
+key hash                      # Main menu stays
 expect switcher
+key right
 shot idle-card
 key right
-key hash
+key hash                      # close Music
+key soft_right
+expect menu
+key soft_right
+expect home
+key app_switcher
 shot empty-again
 key soft_right
 expect home
@@ -111,7 +119,7 @@ key center
 key 2
 key app_switcher
 key app_switcher
-expect home
+expect menu
 key app_switcher
 key app_switcher
 expect alarm/alarm
@@ -119,7 +127,7 @@ key end
 key center
 key 3
 key app_switcher
-key app_switcher
+key 3                         # Contacts, Main menu, Idle screen, Alarm
 expect home
 key app_switcher
 key app_switcher

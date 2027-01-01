@@ -21,7 +21,7 @@ Release and images log the same way; an image prints less, so it logs less. The 
 is made only when `/data` is a mounted sieffs: a `mkdir` on an unmounted `/data` would make a node
 in NuttX's pseudo file system that blocks the next mount.
 
-On phones with the App store, [Upload logs](market.md#upload-logs) sends a ZIP of this folder.
+On phones with the App store, [Send logs](market.md#send-logs) sends a ZIP of this folder.
 
 ## The system log
 

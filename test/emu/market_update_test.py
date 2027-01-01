@@ -247,6 +247,7 @@ def walk(phone, update, queries):
     error = phone.command('app-open market')
     require(not error, error)
     key('center', '-list')
+    shot('all-installed')
     key('right', '-list')
 
     def search(button, expected):
@@ -256,7 +257,8 @@ def walk(phone, update, queries):
         wait('-list', done.end())
         require(queries[-1] == expected, f'expected search for {expected!r}, got {queries[-1]!r}')
 
-    key('soft_left', '-search')
+    key('soft_left', '-list+sheet')
+    key('center', '-search')
     key('2', '-search')
     shot('search-editor')
     search('soft_left', 'A')
@@ -264,14 +266,21 @@ def walk(phone, update, queries):
     key('left', '-list')
     shot('search-empty')
     key('right', '-list')
-    key('soft_left', '-search')
+    key('soft_left', '-list+sheet')
+    key('center', '-search')
     # The editor keeps the query. Alternating keys enter 16 characters without
     # relying on a multi-tap timeout. The old editor stopped at 14.
     for digit in '323232323232323':
         key(digit, '-search')
     search('center', 'A' + 'da' * 7 + 'd')
     shot('search-long')
-    search('hash', '')
+    before = len(queries)
+    key('soft_right', '-list')
+    require(len(queries) == before, 'Back reloaded the catalog')
+    key('soft_left', '-list+sheet')
+    key('down', '-list+sheet')
+    search('center', '')
+    require(len(queries) == before + 1, 'Refresh did not reload the catalog')
     shot('available-update')
     key('down', '-list')
     shot('update-indicator')
@@ -279,7 +288,9 @@ def walk(phone, update, queries):
     detail()
     shot('update')
     key('soft_left', '-detail+sheet')
-    if phone.board in ('s75', 'sl65'):
+    key('down', '-detail+sheet')  # Run precedes the install methods
+    staged = phone.board in ('s75', 'sl65')
+    if staged:
         key('down', '-detail+sheet')
     shot('method')
     at = key('center', '-detail+progress')
@@ -287,9 +298,18 @@ def walk(phone, update, queries):
     for button in ('center', 'soft_left', 'left'):
         key(button, '-detail+progress')
     progress(phone, 'downloading', update)
-    wait('-detail+dialog', at)
-    shot('confirm')
-    at = key('soft_left', '-detail+progress')
+    if staged:
+        wait('-detail+dialog', at)
+        shot('confirm')
+        at = key('soft_left', '-detail+progress')
+        if phone.board == 's75':
+            error = phone.key('app_switcher')
+            require(not error and phone.path == 'switcher', error or f'installer: {phone.path}')
+            key('soft_right', '-detail+progress')
+    else:
+        done = phone.wait(re.compile(rb'fetch: timeline .*?\(err 0\)'), at, 90)
+        require(done, 'no download response')
+        wait('-detail+progress', done.end())
     progress(phone, 'updating', update)
     require(phone.wait(re.compile(rb'store: Alarm updated \(0\)'), at, 90), 'installer failed')
     wait('-list+toast', at)
@@ -303,6 +323,10 @@ def walk(phone, update, queries):
     shot('updated-detail')
     key('soft_left', '-detail+sheet')
     shot('current-options')
+    at = phone.size()
+    error = phone.key('center')  # Run the updated app
+    require(not error, error)
+    require(phone.wait(re.compile(rb'ui: shown alarm/alarm keys '), at), 'Run did not open Alarm')
 
 
 def main():

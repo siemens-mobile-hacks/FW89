@@ -8,6 +8,7 @@
 
 #include <fw89/settings.h>
 
+#include "sdk_port.h"
 #include "switcher.h"
 
 #define THUMB_PCT (UI_SQUARE ? 28 : UI_DENSITY_COMPACT ? 40 : 45)
@@ -24,7 +25,10 @@ int32_t sw_thumb_h(void) {
 }
 
 bool sw_closable(const struct sw_view *v, unsigned i) {
-	return i < v->n && v->run[i] != v->idle && !v->run[i]->pinned;
+	if (i >= v->n || v->run[i] == v->idle || v->run[i]->pinned)
+		return false;
+	const fw89_screen *s = v->run[i]->top;
+	return !s || s->ov != UI_OV_PROGRESS || s->progress.cancelled != sdk_store_screen_closed;
 }
 
 static const char *name_of(const struct fw89_app *a) {
@@ -33,7 +37,11 @@ static const char *name_of(const struct fw89_app *a) {
 
 /* The screen it is on; nothing on its main screen, which has its name. */
 static const char *where(const struct fw89_app *a) {
-	fw89_screen *t = a->top;
+	fw89_screen *t = ui_ussd_over(a) ? ui_ussd_screen() : a->top;
+	if (t && t->ov == UI_OV_PROGRESS && t->progress.title)
+		return t->progress.title;
+	if (t && t->ov == UI_OV_DIALOG && t->dialog.d.title)
+		return t->dialog.d.title;
 	const char *at = !t ? NULL : t->def->switcher_subtitle ? t->def->switcher_subtitle(t) : t->title;
 	return at && strcmp(at, name_of(a)) ? at : "";
 }
@@ -251,16 +259,6 @@ static void list(fw89_screen *s, lv_obj_t *body, const struct sw_view *v) {
 void sw_view_build(fw89_screen *s, lv_obj_t *body, const struct sw_view *v) {
 	int32_t as_list = UI_DENSITY_COMPACT;
 	char buf[16];
-	if (!v->n) {
-		lv_obj_t *empty = body;
-		if (UI_SQUARE && !UI_SHELL_ONLY) {
-			empty = ui_box(body);
-			lv_obj_set_size(empty, UI_SCREEN_W, ui_body_height(s) - HINTS_H);
-		}
-		ui_empty_build(empty, FW89_ICON_CARDS, ui_tr("ui.no_apps"), ui_tr("ui.no_apps_hint"));
-		hints(body, false);
-		return;
-	}
 	if (v->n > 1 && s->counter) {
 		snprintf(buf, sizeof(buf), "%u/%u", v->focus + 1, v->n);
 		lv_label_set_text(s->counter, buf);

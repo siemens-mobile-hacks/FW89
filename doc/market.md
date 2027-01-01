@@ -7,15 +7,20 @@ the clock before connecting so TLS can check certificate dates.
 **Browse apps** shows up to 25 compatible packages on each page. Use Left and Right
 to switch between **Apps** and **Installed**. The phone matches packages locally.
 An up arrow on the right marks an available update. Open the app and press
-**Update** to choose **Update directly** or **Download, then update**. After the
+**Options** to choose **Update directly** or **Download, then update**. After the
 update, the arrow disappears and the details show the new version.
-**Uninstall** in the **Options** or **Update** menu asks for confirmation before
-removing an installed app.
+For installed apps, **Options → Run** starts the local version. **Uninstall** asks
+for confirmation. Libraries and data packages have no Run action.
+
+The store keeps the unfiltered catalog in memory until the app closes or its URL
+changes. **Options → Refresh** fetches the current listing again. A failed refresh
+leaves the existing listing available.
 
 **Search** matches app names, titles and descriptions, including translated listings.
 Type up to 32 characters and press **Search** or Centre. The query stays above the
-results on both tabs, even when there are no matches. Press **Search** to edit it
-or **#** to clear it and return to the unfiltered tab.
+results on both tabs, even when there are no matches. Use **Options → Search** to edit it.
+After searching from a listing, **Back** or **#** returns to the previous tab,
+page and selection without a network request.
 
 App details show the version, download size, description and screenshots.
 Scroll down for the previews. Use Left and Right to change the selected screenshot,
@@ -44,10 +49,12 @@ and IPv4 addresses. Leave out credentials, queries and fragments.
 The Store saves the address when you confirm the editor. **Reset URL** restores
 the default. Both addresses use HTTPS with the phone's normal certificate checks.
 
-## Upload logs
+## Send logs
 
-**Upload logs** asks before sending the contents of `/data/fw89var/logs` to
-the configured store and shows the destination in the confirmation. Review
+**Send logs** asks before sending the contents of `/data/fw89var/logs` to
+the configured store and shows the destination in the confirmation. Enter an
+optional description (up to 256 characters) and press Centre to send. Leave
+the editor blank and press Centre to send the logs alone. Review
 [the logs](logs.md) first. They may contain
 device identifiers, crash reports and saved SIM details. The store sends all
 regular files in that tree, including subfolders, without redaction. It leaves
@@ -73,9 +80,9 @@ individual catalog downloads and manual firmware installs.
   [firmware update](updates.md), the updater needs the file across shutdown.
   The next boot removes it when its volume mounts.
 - **Install directly** downloads an app, matching bundle or system update
-  directly into memory. It asks for the same confirmation and installs to
-  flash as usual. Cancelling releases the buffer. This option never creates
-  a download file or falls back to disk.
+  directly into memory. After verification, installation starts automatically.
+  Cancelling releases the buffer. This option never creates a download file or
+  falls back to disk.
 
 Before requesting the archive, the store checks both free heap and the
 largest free block and allocates the full download. It leaves 512 KiB for
@@ -108,7 +115,9 @@ below are relative to the configured store's base URL, with any prefix preserved
   A retry uses the approved local copy or `/files/<sha256>.json` with its pinned hash.
   The core and changed package files use the same download paths as manual installs.
 - POST `/v1/logs` sends the ZIP as the request body with `Content-Type: application/zip`
-  and a fixed Content-Length. Entries start with `logs/`. The server returns HTTP 200
+  when there is no description. Otherwise it sends `multipart/form-data` with fields
+  `logs` (ZIP) and `description` (UTF-8). Both use a fixed Content-Length.
+  Entries start with `logs/`. The server returns HTTP 200
   after storing the archive privately. The client does not follow redirects or retry.
 - GET `/v1/apps?platform=PLATFORM&screen=WIDTHxHEIGHT&sdk=0.90&page=1&limit=25&lang=en&q=TEXT` returns apps
   and the total number of matches. `lang` selects English or Russian for searching and displaying listings.
@@ -150,7 +159,7 @@ allowed include there):
 
 - The host is a number or a name (`getaddrinfo`, IPv4; `fw89 net`'s DNS client resolves it);
   nothing found is `-ENOENT`.
-- `connect()` non-blocking with `poll()` in 250 ms steps, Cancel heard between them, and a 60 s
+- `connect()` non-blocking with `poll()` in 250 ms steps, Cancel heard between them, and a 20-minute
   limit (NuttX's blocking connect waits for the stack's own 120 s timeout), the result read with
   `SO_ERROR`.
 - For `https`, the session is made before the connect (`fw89_tls_new`: the first one parses the
@@ -172,12 +181,12 @@ allowed include there):
   connection, whichever comes first (a server may keep it open); at most 64 KiB (`FETCH_MAX`, `truncated` says so). A connection that ends before
   the length or the last chunk sets `incomplete`, or for a sink is `-ECONNRESET` (*Connection lost*). Something that isn't HTTP is
   shown as it came (`status` 0).
-- Timeouts: `SO_RCVTIMEO` in 250 ms waits, so that Cancel is heard within one, and 60 s without
+- Timeouts: `SO_RCVTIMEO` in 250 ms waits, so that Cancel is heard within one, and 20 minutes without
   a byte from the server (`FETCH_TIMEOUT_MS`) is `-ETIMEDOUT` (*No answer in time*); a reset
   after data is the end of that answer. Cancel is `-ECANCELED`. The handshake's time and the
   answer's are each counted from their own start (the answer's from the request sent), and over
   TLS every byte the client takes from the socket counts (`fw89_tls_received`), not only whole
-  records: a record is up to 16 KiB, a minute of GPRS. The 60 s are for GPRS: in the emulator's
+  records: a record is up to 16 KiB, a minute of GPRS. The long wait accommodates slow links. In the emulator's
   cell a 1440-byte segment takes about 3.7 s of air, and the server's TCP, whose retransmission
   timer is shorter than that round trip, sends segments again that queue in the cell ahead of
   the new ones; 22 s without a new byte were measured in an 8 KiB download that then completed.
@@ -220,5 +229,5 @@ Images print `fetch: timeline dns <ms> connect <ms> tls <ms> request <ms> answer
   including editing and resetting the URL.
   `emu_test market-update` (`test/emu/market_update_test.py`) updates an installed app
   from a private HTTPS catalog on EL71, S75, S66 and SL65. It checks editing and clearing
-  searches, matching and empty tabs, the update indicator, both download methods, the progress
+  searches, cached navigation and refresh, matching and empty tabs, the update indicator, both download methods, the progress
   dialogs and the new version.
