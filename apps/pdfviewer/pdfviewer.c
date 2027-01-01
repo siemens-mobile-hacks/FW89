@@ -62,6 +62,20 @@ static void clear(struct pdfviewer *d) {
 	free(d->text);
 	d->text = NULL;
 }
+static const char *reason(const struct pdfviewer *d) {
+	switch (d->err) {
+	case -EFBIG:
+		return fw89_tr("documents.pdf_large");
+	case -ENOMEM:
+		return fw89_tr("ui.no_memory");
+	case -EINVAL:
+	case -ENOTSUP:
+		return NULL;
+	}
+	if (fw89_path_is_within(d->path, FW89_FOLDER_CARD) && fw89_card_get_state() != FW89_CARD_MOUNTED)
+		return fw89_tr("files.err_removed");
+	return d->err == -ENOENT ? fw89_tr("files.err_gone") : NULL;
+}
 static void build(fw89_screen *s) {
 	struct pdfviewer *d = fw89_screen_data(s);
 	const char *back = fw89_tr("ui.back");
@@ -71,7 +85,7 @@ static void build(fw89_screen *s) {
 		fw89_screen_set_empty_message(s, FW89_ICON_FILE_PDF, fw89_tr("documents.loading"), NULL);
 	} else if (d->err) {
 		fw89_screen_set_empty_message(s, FW89_ICON_WARNING,
-		        fw89_tr(d->err == -ENOTSUP ? "documents.encrypted" : "documents.error"), NULL);
+		        fw89_tr(d->err == -ENOTSUP ? "documents.encrypted" : "documents.error"), reason(d));
 	} else if (d->pdf) {
 		char pill[24];
 		snprintf(pill, sizeof(pill), "%u/%u", d->page + 1, pdf_pages(d->pdf));

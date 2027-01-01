@@ -226,9 +226,11 @@ unsigned fw89_audio_volume(void) {
 	return volume;
 }
 
-void sdk_audio_volume_heard(unsigned level) {
+bool sdk_audio_volume_heard(unsigned level) {
+	bool other = !volume_known || volume != level;
 	volume = level;
 	volume_known = true;
+	return other;
 }
 
 int fw89_audio_set_equalizer(enum fw89_equalizer eq) {

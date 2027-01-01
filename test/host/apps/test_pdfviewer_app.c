@@ -10,6 +10,10 @@ struct pdf {
 };
 static struct pdf doc;
 static int open_error;
+static enum fw89_card_state card;
+enum fw89_card_state fw89_card_get_state(void) {
+	return card;
+}
 
 struct pdf_job *pdf_job_start(const char *path, struct pdf *pdf, unsigned page,
         const struct fw89_picture_options *box, int *err, fw89_app *app, int notify) {
@@ -107,6 +111,27 @@ int main(void) {
 	CHECK(!d->job && d->page == 0);
 	page_choice(first, 0);
 	CHECK(the_app.top == first);
+
+	/* Why it can't be opened. */
+	static const struct {
+		int err, card;
+		const char *path, *line, *hint;
+	} why[] = {
+	        {-EINVAL, FW89_CARD_MOUNTED, "/data/a.pdf", "documents.error", ""},
+	        {-ENOTSUP, FW89_CARD_MOUNTED, "/data/a.pdf", "documents.encrypted", ""},
+	        {-EFBIG, FW89_CARD_MOUNTED, "/card/a.pdf", "documents.error", "documents.pdf_large"},
+	        {-ENOMEM, FW89_CARD_MOUNTED, "/card/a.pdf", "documents.error", "ui.no_memory"},
+	        {-ENOENT, FW89_CARD_MOUNTED, "/card/a.pdf", "documents.error", "files.err_gone"},
+	        {-ENOENT, FW89_CARD_NONE, "/card/a.pdf", "documents.error", "files.err_removed"},
+	        {-ENOENT, FW89_CARD_NONE, "/data/a.pdf", "documents.error", "files.err_gone"},
+	};
+	for (unsigned i = 0; i < sizeof(why) / sizeof(*why); i++) {
+		open_error = why[i].err;
+		card = why[i].card;
+		app->open(&the_app, why[i].path);
+		finish();
+		CHECK(!strcmp(empty_line, why[i].line) && !strcmp(empty_hint, why[i].hint));
+	}
 
 	open_error = 0;
 	app->open(&the_app, "/data/c.pdf");

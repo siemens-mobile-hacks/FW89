@@ -6,7 +6,32 @@ expect home
 host-only headset volume 10
 expect home+hud
 shot shown
+# Settings' Sound page follows a headset and the phone's keys.
+key center
 key hash
+key 3
+expect settings/sound
+key down
+key down
+key down
+key down
+key down
+host-only headset volume 1
+key down                     # the level on top goes
+key up
+expect settings/sound
+text 1
+key volume_up
+key volume_up
+key down                     # the level on top goes
+key up
+expect settings/sound
+text 3
+key right
+text 4
+key soft_right
+key soft_right
+key soft_right
 expect home
 status locked=1
 host-only headset volume 12

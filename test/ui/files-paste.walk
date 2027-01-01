@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: MIT
+# Files' clipboard at its limits, on the drives of test/host/ui/disk_model.c (host only: ctest
+# ui.files_paste.<board>).
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+ui disk tree
+# --- What is moved on its own drive needs no room there: 20 KiB move, and 5 bytes are copied
+ui disk space card 8
+ui app-open files /card/Big/new.bin
+key 6
+expect files/folder+toast
+wait 3000
+ui app-open files /card/Trips/a.txt
+key 5
+expect files/folder+toast
+wait 3000
+ui app-open files /card/Trips/sub/d.txt
+key send
+expect files/folder+dialog
+key soft_left
+until disk settled
+ui disk has /card/Trips/sub/a.txt new_a
+ui disk has /card/Trips/a.txt new_a
+ui disk none /card/Big/new.bin
+# --- A file whose folder is queued already, and a folder into itself
+ui disk tree
+ui app-open files /card/Trips
+key 5
+wait 3000
+ui app-open files /card/Trips/a.txt
+key 5
+expect files/folder+error
+text @files.clip_has
+key soft_right
+ui app-open files /card/Trips/sub/d.txt
+key send
+expect files/folder+error
+text @files.into_itself
+key soft_right
+# --- Config takes a paste, though the destination picker doesn't offer it
+ui disk config
+ui app-open files /card/note.txt
+key 5
+wait 3000
+ui app-open files /config
+key center
+key send
+expect files/folder+dialog
+key soft_left
+until disk settled
+expect files/folder+toast
+ui disk has /config/note.txt new_note
+ui disk has /config/Trips/a.txt new_a
+# --- Copied on its own drive it does need the room
+ui disk space card 8
+ui app-open files /card/Big/new.bin
+key 5
+ui app-open files /card/Trips/sub/d.txt
+key send
+key soft_left
+until disk settled
+expect files/folder+dialog
+text @files.no_space
+key soft_right
+ui disk none /card/Trips/sub/new.bin

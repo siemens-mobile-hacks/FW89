@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: MIT
+# Files' lists and settings after something went wrong, on the drives of
+# test/host/ui/disk_model.c (host only: ctest ui.files_list.<board>).
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+ui disk tree
+# --- Reading the folder fails at its 5th entry: what was read stays, and it is said once
+ui disk fail list 7
+ui app-open files /card/Trips/a.txt
+await files/folder+error
+text @files.err_io
+text a.txt
+key soft_right
+expect files/folder
+ui disk fail list 0
+# --- A replacement that a power cut interrupted is finished; a file of another program that only
+# looks like one, and a replacement whose old file is there, stay as they are
+ui disk put /card/Trips/list.m3u.~fw new_list
+ui disk put /card/Trips/b.txt.~fw newer_b
+ui disk put /card/Trips/x.~fwd other
+ui disk put /card/Trips/.~fw nameless
+ui app-open files /card/Trips/list.m3u
+expect files/folder
+ui disk has /card/Trips/list.m3u new_list
+ui disk none /card/Trips/list.m3u.~fw
+ui disk has /card/Trips/b.txt new_b
+ui disk has /card/Trips/b.txt.~fw newer_b
+ui disk has /card/Trips/x.~fwd other
+ui disk has /card/Trips/.~fw nameless
+# --- A new file that can't be made
+ui app-open files /data/Big/old.txt
+key 7:long
+expect files/editor
+key 2
+wait 1500
+ui disk lose /data/Big
+key soft_left
+expect files/folder+dialog
+text @files.cant_create_file
+text @files.err_gone
+key soft_right
+# --- A folder "...And" among the favorites is no way out of the drive, and one that is stays out
+# of the list, the others kept
+ui disk put /card/Trips/sub/...x.txt dots
+ui app-open files /card/note.txt
+key hash:long
+expect files/folder+toast
+wait 3000
+ui app-open files /card/Trips/sub/...x.txt
+key hash:long
+wait 3000
+ui app-open files /card/Trips/c.txt
+key hash:long
+wait 3000
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+ui app-open files /card/Trips/c.txt
+key hash
+expect files/folder+sheet
+text note.txt
+text ...x.txt
+text c.txt
+key soft_right
+# The same after one of them was damaged
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+ui disk favorite 1 /card/../data/note.txt
+ui app-open files /card/Trips/c.txt
+key hash
+expect files/folder+sheet
+text note.txt
+text c.txt
+# --- A favorite's path takes only what Files accepts again at its next start: no "//"
+key soft_right
+key hash
+expect files/folder+sheet
+key center
+expect files/folder+sheet
+key 3
+expect files/editor
+type 0000000000000            # a slash
+key right
+type 0000000000000
+key center
+expect files/editor+error
+text @files.name_bad
+key soft_right
+expect files/editor
+key soft_right               # one slash at the end is well
+key center
+expect files/folder

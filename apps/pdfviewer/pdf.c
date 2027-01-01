@@ -531,20 +531,24 @@ struct pdf *pdf_open(const char *path) {
 	if (!f)
 		return NULL;
 	struct pdf *d = calloc(1, sizeof(*d));
-	long n;
 	errno = 0;
-	if (!d || fseek(f, 0, SEEK_END) || (n = ftell(f)) < 5 || n > FILE_LIMIT ||
-	        fseek(f, 0, SEEK_SET) || !(d->data = malloc((size_t)n)) ||
-	        fread(d->data, 1, (size_t)n, f) != (size_t)n || memcmp(d->data, "%PDF-", 5) ||
-	        !index_pdf(d, (struct span){d->data, d->data + n})) {
-		int err = errno;
-		pdf_close(d);
+	long n = fseek(f, 0, SEEK_END) ? -1 : ftell(f);
+	if (!d)
+		errno = ENOMEM;
+	else if (n > FILE_LIMIT)
+		errno = EFBIG;
+	else if (n >= 5 && !(d->data = malloc((size_t)n)))
+		errno = ENOMEM;
+	else if (n >= 5 && !fseek(f, 0, SEEK_SET) && fread(d->data, 1, (size_t)n, f) == (size_t)n &&
+	         !memcmp(d->data, "%PDF-", 5) && index_pdf(d, (struct span){d->data, d->data + n})) {
 		fclose(f);
-		errno = err ? err : EINVAL;
-		return NULL;
+		return d;
 	}
+	int err = errno;
+	pdf_close(d);
 	fclose(f);
-	return d;
+	errno = err ? err : EINVAL;
+	return NULL;
 }
 void pdf_close(struct pdf *d) {
 	if (d) {
@@ -586,12 +590,19 @@ static struct span resources(const struct pdf *d, const struct object *page) {
 }
 
 #define MAP_SIZE 4096
-#define FONTS    8
+#define FONTS    16
 struct cmap {
 	char name[48];
 	const unsigned char *scope;
 	bool wide;
 	uint16_t *unicode;
+	unsigned used; /* in tokens of the page */
+	unsigned held; /* by the forms that set it again at their end */
+};
+/* A text object can go on in the page's next stream. */
+struct place {
+	bool in, positioned, baseline;
+	int last_x, last_y;
 };
 struct text {
 	const struct pdf *doc;
@@ -600,7 +611,7 @@ struct text {
 	struct drawing *draw;
 	unsigned objects, tokens;
 	struct cmap cache[FONTS], *font;
-	unsigned count;
+	struct place at;
 	char *buf;
 	unsigned n;
 };
@@ -712,13 +723,19 @@ static void mapping(struct cmap *font, struct span stream) {
 static struct cmap *select_font(struct text *t, struct span name) {
 	if (!name.p || *name.p != '/' || !t->fonts.p || name.end - name.p >= 48)
 		return NULL;
-	for (unsigned i = 0; i < t->count; i++)
-		if (t->fonts.p == t->cache[i].scope && equal(name, t->cache[i].name))
-			return &t->cache[i];
-	if (t->count == FONTS)
+	struct cmap *font = NULL;
+	for (struct cmap *c = t->cache; c < t->cache + FONTS; c++) {
+		if (t->fonts.p == c->scope && equal(name, c->name)) {
+			c->used = t->tokens;
+			return c;
+		}
+		if (!c->held && (!font || c->used < font->used))
+			font = c;
+	}
+	if (!font)
 		return NULL;
-	struct cmap *font = &t->cache[t->count++];
-	font->scope = t->fonts.p;
+	free(font->unicode);
+	*font = (struct cmap){.scope = t->fonts.p, .used = t->tokens};
 	memcpy(font->name, name.p, (size_t)(name.end - name.p));
 	struct span dict = dictionary(t->doc, t->fonts, font->name);
 	if (!dict.p)
@@ -959,6 +976,10 @@ static void xobject(struct text *t, struct span res, struct span name, unsigned 
 				local = res;
 			struct span fonts = t->fonts;
 			struct cmap *font = t->font;
+			struct place at = t->at;
+			if (font)
+				font->held++;
+			t->at = (struct place){0};
 			t->fonts = dictionary(t->doc, local, "/Font");
 			struct drawing *d = t->draw;
 			struct graphics saved;
@@ -982,6 +1003,10 @@ static void xobject(struct text *t, struct span res, struct span name, unsigned 
 				d->overflow = overflow;
 				d->count = 0;
 			}
+			newline(t);
+			if (font)
+				font->held--;
+			t->at = at;
 			t->fonts = fonts;
 			t->font = font;
 		}
@@ -995,9 +1020,7 @@ static void content(struct text *t, struct span s, struct span res, unsigned dep
 	int n = 0;
 	unsigned floor = t->draw ? t->draw->depth : 0;
 
-	bool in = false, positioned = false;
-	int last_y = 0, last_x = 0;
-	bool baseline = false;
+	struct place *at = &t->at;
 	struct span tok, arg = {0}, prev = {0}, array = {0};
 	while ((tok = token(&s)).p) {
 		if (!(t->tokens++ & 255) && t->box->progress && !t->box->progress(0, t->box->context))
@@ -1025,14 +1048,16 @@ static void content(struct text *t, struct span s, struct span res, unsigned dep
 		}
 
 		if (equal(tok, "BT")) {
-			in = true;
-			positioned = false;
+			at->in = true;
+			at->positioned = false;
 		}
-		if (!in)
-			continue;
 		if (equal(tok, "Tf"))
 			t->font = select_font(t, prev);
-		else if (equal(tok, "["))
+		else if (!at->in) {
+			prev = arg;
+			arg = tok;
+			continue;
+		} else if (equal(tok, "["))
 			array = s;
 		else if (equal(tok, "TJ") && array.p) {
 			array.end = tok.p;
@@ -1060,33 +1085,32 @@ static void content(struct text *t, struct span s, struct span res, unsigned dep
 			bool quote = equal(tok, "'") || equal(tok, "\"");
 			if (quote || equal(tok, "T*")) {
 				newline(t);
-				baseline = false;
+				at->baseline = false;
 			} else if (equal(tok, "Tm") || equal(tok, "Td") || equal(tok, "TD")) {
 				int x = coordinate(prev), y = coordinate(arg);
-				if (equal(tok, "Tm") || !positioned) {
-					if (!baseline || abs(y - last_y) > 25 || x < last_x - 25)
+				if (equal(tok, "Tm") || !at->positioned) {
+					if (!at->baseline || abs(y - at->last_y) > 25 || x < at->last_x - 25)
 						newline(t);
-					last_y = y;
-					last_x = x;
-					baseline = true;
+					at->last_y = y;
+					at->last_x = x;
+					at->baseline = true;
 				} else if (y != 0) {
 					newline(t);
-					baseline = false;
+					at->baseline = false;
 				}
-				positioned = true;
+				at->positioned = true;
 			}
 			if ((quote || equal(tok, "Tj")) && arg.p && (*arg.p == '(' || *arg.p == '<'))
 				string_text(t, arg);
 		}
 		if (equal(tok, "ET")) {
-			if (!positioned)
+			if (!at->positioned)
 				newline(t);
-			in = false;
+			at->in = false;
 		}
 		prev = arg;
 		arg = tok;
 	}
-	newline(t);
 }
 char *pdf_read_page(const struct pdf *d, unsigned page, const struct fw89_picture_options *box,
         struct bitmap **out) {
@@ -1128,10 +1152,15 @@ char *pdf_read_page(const struct pdf *d, unsigned page, const struct fw89_pictur
 		if (b.p)
 			content(&t, b, res, 0);
 		free(owned);
+		if (!t.at.in) {
+			newline(&t);
+			t.at.baseline = false;
+		}
 		if (!array)
 			break;
 	}
-	for (unsigned i = 0; i < t.count; i++)
+	newline(&t);
+	for (unsigned i = 0; i < FONTS; i++)
 		free(t.cache[i].unicode);
 	if (t.draw) {
 		struct bitmap *page_image = t.draw->page;

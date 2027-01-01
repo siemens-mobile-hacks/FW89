@@ -550,8 +550,7 @@ ignored CMD8 as answered. Sector mode is accepted on both paths.
 ### D167. Settings formats the memory card, and its clock stops between accesses
 
 - The layout is the SD Association's for the card's size. The partition table is cleared first and written
-  last, so a cut leaves an empty card and never half a file system. Not on the S65 and S66, whose cards are
-  read-only.
+  last, so a cut leaves an empty card and never half a file system.
 - The stock stops the card's clock after each command; FW89 100 ms after the last one, which spares a file
   copy thousands of switches.
 
@@ -1223,7 +1222,7 @@ of the queue before applying the normal conflict rules.
 
 Files creates empty files exclusively and delegates text editing to Viewer. For MP3 tag edits
 it streams a replacement, keeps unedited frames and audio intact and checks the original
-again before renaming. An existing backup or temporary file blocks the edit.
+again before the replacement takes its name as `fw89_file_update_commit` does it.
 
 Copying, moving and deleting run on
 their own thread with Cancel; a failed or cancelled copy leaves nothing behind, and a move whose source
@@ -1256,7 +1255,8 @@ screen-sized RGB565 buffer. Reflow with the UI's fonts keeps text readable on na
 Archive Manager groups ZIP paths into a read-only tree in memory and extracts a marked subset
 by member index during one pass over the archive. The original archive stays on disk.
 Archive Manager reads archives with a subset of libarchive. It writes the files itself to limit
-the output, refuse links and require a new destination. See [ui/README.md](ui/README.md#documents).
+the output, refuse links and require a new destination. Opening another archive doesn't end a job
+that writes, only the user does. See [ui/README.md](ui/README.md#documents).
 
 ### D146. An error the user must know of stays until OK
 
@@ -2173,8 +2173,9 @@ unplugging.
 - An eject is answered at once and the phone saves afterwards, because a PC gives up on a command after
   30 to 60 s and saving can take longer. What such a save loses is shown on the phone.
 - The USB worker polls ADB and mass storage on separate bulk pairs. Both start enabled.
-  The phone can turn either off independently until reboot. Ejecting all disks on the PC
-  pauses sharing until the next attachment or until the user turns it on again.
+  The phone can turn either off independently, and both switches keep their settings across
+  restarts. Ejecting all disks on the PC pauses sharing until the next attachment or until the
+  user turns it on again.
 - The connector follows each stock's order. A powered serial adapter keeps the port. During a session
   nothing looks for a headset or another accessory on its lines.
 
@@ -2253,19 +2254,21 @@ an interrupted start can fall back without repeating the same launch on every bo
 
 ### D225. Each app has a folder of its own, which FW89 finds from the caller
 
-An app's files are in `/card/fw89var/apps/<ID>/` while a card is mounted, else in
-`/data/fw89var/apps/<ID>/`, with any subfolders. Where it has files already decides first: the card's, then the
-phone's, so a card put in later hides nothing, and nothing is copied between the drives. What FW89
-itself reads (contacts, alarms, the menu, calls) is always in the phone, and so is Calendar, whose
-reminders ring without the card. `fw89_app_get_path` takes no
+An app's files are in `/data/fw89var/apps/<ID>/`, with any subfolders. Settings, saves, notes and other small
+files always stay there, so they are at hand with the card in or out (`fw89_app_get_path`). Large
+ones, such as Telegram's cache, the files of Java games and Viewer's undo copies, go to
+`/card/fw89var/apps/<ID>/` while a card is mounted (`fw89_app_get_large_path`). The app chooses, since
+FW89 can't know a file's size before it is written. A large file or folder that is in the phone already
+stays there, and nothing large is copied between the drives. SDK 1.1 put small files on the card as well:
+each moves to the phone, if it has at most 64 KB, when its app asks for it. `fw89_app_get_path` takes no
 ID: the return address says which module calls, so it works on every thread and an app can't name
 another's folder by mistake. It is no protection, since packages run with full rights. A console
 program is known by its task, a library stands for its package, and an app linked into the image has
 its ID from the build. The lookup doesn't take the store's lock, which a job can hold for long. SDK
 1.0's `fw89_app_get_file_path` stays for old packages and FW89's own data: always the phone's folder. A file under the
 old name `<ID>.<name>` moves when its app first asks for a path, so nothing has to run at an update. Older
-firmware doesn't find the files that have moved. Files, Messages and the idle screen look for their
-files without making the folder, so looking at a card leaves nothing on it.
+firmware doesn't find the files that have moved. Files and the idle screen look for their files
+without making the folder.
 
 ### D224. App visibility controls display timers
 

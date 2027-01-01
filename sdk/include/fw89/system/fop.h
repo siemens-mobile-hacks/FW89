@@ -85,6 +85,9 @@ struct fop_there {
 	uint32_t both;       /* files whose place in it is taken */
 	uint64_t both_bytes; /* of the new ones among them */
 	uint32_t folders;    /* of several entries: folders whose place is taken by a folder */
+	/* What the entries with fop_item.stays hold, without the files counted in both. */
+	uint32_t stay_files, stay_dirs;
+	uint64_t stay_bytes;
 };
 
 enum {
@@ -99,6 +102,7 @@ struct fop_item {
 	bool dir;
 	/* Only for a clipboard list: source identity and requested operation. */
 	bool move, skipped;
+	bool stays; /* moved on its own drive, where it needs no more room */
 	int64_t stamp, length;
 };
 

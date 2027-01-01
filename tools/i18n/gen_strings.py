@@ -12,10 +12,12 @@ follow each language's rules (English one/other, Russian one/few/many). [meta] n
 language's own name (also as the string meta.name).
 
 Writes DIR/ui_strings.h (UI_LANG_*, UI_STR_COUNT, UI_STR_LONGEST) and DIR/ui_strings.c (sorted rows per
-catalog table). --check only validates.
+catalog table). --check only validates, also that every "<table>.<key>" in the C sources is in the
+catalog.
 """
 
 import argparse
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -48,6 +50,30 @@ def load(path):
 def base_key(key):
     head, _, last = key.rpartition('.')
     return head if last in PLURAL else key
+
+
+SOURCES = ('ui', 'apps', 'sdk/src', 'services')
+# "table.key", or its start when the code adds the rest: "terminal.cmd_", "world.%s".
+LITERAL = re.compile(r'"([a-z][a-z0-9_]*\.(?:[a-z0-9_]+\.?)*)(["%])')
+NOT_KEYS = ('.elf', '.pkg89')
+
+
+def unknown_keys(strings, sources):
+    """'FILE:LINE: no string KEY' for every key in the C sources that isn't in the catalog."""
+    tables = {k.partition('.')[0] for k in strings}
+    starts = {k[:i] for k in strings for i in range(len(k))}
+    whole = set(strings) | {k.rpartition('.')[0] for k in strings}
+    out = []
+    for path in sorted(p for s in sources for p in s.rglob('*.[ch]')):
+        for n, line in enumerate(path.read_text().splitlines(), 1):
+            if line.lstrip().startswith('#include'):
+                continue
+            for key, end in LITERAL.findall(line):
+                if key.partition('.')[0] not in tables or key.endswith(NOT_KEYS):
+                    continue
+                if key not in (starts if end == '%' or key[-1] in '._' else whole):
+                    out.append(f'{path}:{n}: no string {key}')
+    return out
 
 
 def longest(strings):
@@ -125,6 +151,8 @@ def main():
     if unknown := without - {k.partition('.')[0] for k in langs['en'][1]}:
         sys.exit(f'gen_strings: no table {", ".join(sorted(unknown))}')
     if a.check:
+        if unknown := unknown_keys(langs['en'][1], [ROOT / s for s in SOURCES]):
+            sys.exit('\n'.join(f'gen_strings: {u}' for u in unknown))
         return
     langs = {c: (name, {k: v for k, v in d.items() if k.partition('.')[0] not in without})
              for c, (name, d) in langs.items()}

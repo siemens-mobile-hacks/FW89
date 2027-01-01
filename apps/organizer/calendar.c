@@ -60,7 +60,8 @@ static bool readable(const struct event *e) {
 }
 /* The damaged file's name once it was set aside, for the dialog; "" when all was well. */
 static char damaged[sizeof(path) + 24];
-/* Keeps the damaged file under another name and saves what could be read in its place. */
+/* Keeps the damaged file under another name and saves what could be read in its place. If that fails
+   it stays the calendar, which would be lost for the next start otherwise. */
 static int set_aside(void) {
 	struct stat st;
 	int n = 1;
@@ -72,7 +73,12 @@ static int set_aside(void) {
 		damaged[0] = 0;
 		return -EIO;
 	}
-	return count ? fw89_file_replace(path, events, count * sizeof(*events)) : 0;
+	int err = count ? fw89_file_replace(path, events, count * sizeof(*events)) : 0;
+	if (err) {
+		rename(damaged, path);
+		damaged[0] = 0;
+	}
+	return err;
 }
 /* Whether a .tmp holds whole events. One that can't be read is kept: load() reports the error. */
 static bool complete(const char *tmp, void *ctx) {
@@ -686,8 +692,11 @@ static int create(fw89_app *app) {
 	day = today();
 	if (day < 0)
 		day = 0;
-	if (load())
+	int err = load();
+	if (err) {
+		fw89_error_show(tr(err == -ENOSPC ? "files.err_phone_full" : "tools.failed"));
 		return -EIO;
+	}
 	remind();
 	fw89_screen *s = fw89_screen_push(app, &def, NULL);
 	if (s && damaged[0]) {

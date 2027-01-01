@@ -1,0 +1,111 @@
+# SPDX-License-Identifier: MIT
+# Files opened over one of its own editors or forms, on the drives of test/host/ui/disk_model.c
+# (host only: ctest ui.files_stack.<board>).
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+ui disk tree
+# --- A name is changed in the folder its editor was opened in
+ui files option /card/Trips/a.txt files.rename
+expect files/editor
+key 2
+wait 1500
+ui app-open files /data/Trips/b.txt
+expect files/folder
+key 4
+expect files/editor
+key 2
+wait 1500
+key up
+key soft_right
+expect files/folder
+key soft_right
+expect files/editor
+key soft_left
+expect files/folder+toast
+ui disk has /card/Trips/aa.txt new_a
+ui disk none /card/Trips/a.txt
+ui disk has /data/Trips/b.txt old_b
+# --- The file is gone meanwhile, or the whole folder: nothing is renamed, and the folder says why
+ui files option /card/Trips/b.txt files.rename
+key 2
+wait 1500
+ui disk lose /card/Trips/b.txt
+key soft_left
+expect files/folder+dialog
+text @files.cant_rename
+text @files.err_gone
+key soft_right
+ui disk none /card/Trips/ba.txt
+ui files option /data/Big/old.txt files.rename
+key 2
+wait 1500
+ui disk lose /data/Big
+key soft_left
+expect files/folder+dialog
+text @files.err_gone
+key soft_right
+ui disk none /data/Big
+# --- Each form keeps its own changes, the shortcuts of the first here
+ui app-open files /card/Trips/c.txt
+key star:long
+expect files/shortcuts
+key down
+key center
+expect files/shortcuts+sheet
+key center
+expect files/binding
+key down
+key center
+expect files/shortcuts
+ui app-open files /data/Trips/c.txt
+key 4:long
+expect files/editor
+key soft_right
+expect files/sort
+key soft_right
+expect files/folder
+key star:long
+expect files/shortcuts
+key soft_right
+expect files/folder
+key soft_right
+expect files/shortcuts
+key soft_left
+expect files/folder
+key 1
+expect files/file-info
+key soft_right
+expect files/folder
+# --- A favorite's editor changes that favorite, also when the list is sorted anew meanwhile
+ui app-open files /card/Trips/c.txt
+key hash:long
+wait 3000
+ui app-open files /data/Trips/b.txt
+key hash:long
+wait 3000
+key hash
+expect files/folder+sheet
+key center
+expect files/folder+sheet
+key 2
+expect files/editor
+key 2
+wait 1500
+ui app-open files /card/Trips/c.txt
+key hash
+expect files/folder+sheet
+key down
+key center
+expect files/folder+sheet
+text b.txt
+key 4
+expect files/folder+sheet
+key soft_right
+key soft_right
+expect files/editor
+key soft_left
+expect files/folder
+key hash
+expect files/folder+sheet
+text b.txt
+text c.txta

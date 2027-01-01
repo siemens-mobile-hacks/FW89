@@ -3,10 +3,13 @@
 #include <inttypes.h>
 #include <pthread.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <fw89/archive.h>
 #include <fw89/ui.h>
@@ -167,6 +170,44 @@ ssize_t __wrap_read(int fd, void *buf, size_t n) {
 	return r;
 }
 
+static bool full;
+ssize_t __real_write(int fd, const void *buf, size_t n);
+ssize_t __wrap_write(int fd, const void *buf, size_t n) {
+	if (!full)
+		return __real_write(fd, buf, n);
+	errno = ENOSPC;
+	return -1;
+}
+
+/* /card is the folder "card" here, with the names a FAT takes; NULL for another one. */
+static const char *on_host(const char *path) {
+	if (strncmp(path, "/card/", 6))
+		return path;
+	if (!strpbrk(path, "*?\"<>|:\\"))
+		return path + 1;
+	errno = EINVAL;
+	return NULL;
+}
+int __real_mkdir(const char *path, mode_t mode);
+int __wrap_mkdir(const char *path, mode_t mode) {
+	path = on_host(path);
+	return path ? __real_mkdir(path, mode) : -1;
+}
+int __real_lstat(const char *path, struct stat *st);
+int __wrap_lstat(const char *path, struct stat *st) {
+	path = on_host(path);
+	return path ? __real_lstat(path, st) : -1;
+}
+int __real_open(const char *path, int flags, ...);
+int __wrap_open(const char *path, int flags, ...) {
+	va_list ap;
+	va_start(ap, flags);
+	mode_t mode = flags & O_CREAT ? va_arg(ap, mode_t) : 0;
+	va_end(ap);
+	path = on_host(path);
+	return path ? __real_open(path, flags, mode) : -1;
+}
+
 /* Cancelled as soon as the first entry is listed, which libarchive then skips. */
 static atomic_bool stop;
 static int list_one(void *ctx, const char *name, int64_t size) {
@@ -212,7 +253,7 @@ int main(int argc, char **argv) {
 	}
 	if (argc == 3 && !strcmp(argv[1], "--error")) {
 		struct pdf *d = pdf_open(argv[2]);
-		printf("%s\n", d ? "open" : errno == ENOTSUP ? "encrypted" : "damaged");
+		printf("%s\n", d ? "open" : errno == ENOTSUP ? "encrypted" : errno == EFBIG ? "large" : "damaged");
 		pdf_close(d);
 		return 0;
 	}
@@ -227,6 +268,13 @@ int main(int argc, char **argv) {
 		        : r           ? "failed"
 		                      : "good",
 		        entries, bytes + entry_bytes);
+		return 0;
+	}
+	/* Why a ZIP of argv[2] can't be made, also on a full drive. */
+	if (argc == 4 && !strcmp(argv[1], "--zip")) {
+		full = !strcmp(argv[3], "full");
+		int r = fw89_archive_zip(argv[2], NULL, NULL);
+		printf("%s\n", r == -ENOSPC ? "full" : r == -E2BIG ? "many" : r == -ELOOP ? "deep" : r ? "?" : "good");
 		return 0;
 	}
 	if (argc == 3 && !strcmp(argv[1], "--drop"))

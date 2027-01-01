@@ -305,11 +305,9 @@ static void open_folder(fw89_app *app, const char *id) {
 			break;
 		strcpy(f->title, t.name);
 		if (!folder_path(f->path, n)) {
-			FILE *in = fopen(f->path, "rb");
-			if (in) {
-				size_t bytes = fread(f->items, 1, sizeof(f->items), in);
-				bool ok = bytes % sizeof(*f->items) == 0 && fgetc(in) == EOF && !ferror(in);
-				fclose(in);
+			int bytes = fw89_file_read_all(f->path, f->items, sizeof(f->items));
+			if (bytes >= 0) {
+				bool ok = bytes % sizeof(*f->items) == 0;
 				f->count = bytes / sizeof(*f->items);
 				for (unsigned j = 0; j < f->count; j++) {
 					struct fw89_target *e = f->items + j;

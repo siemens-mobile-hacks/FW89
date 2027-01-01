@@ -87,7 +87,7 @@ int st_set(int id, int32_t value) {
 	return ret;
 }
 
-static fw89_screen *storage; /* while it is open */
+static fw89_screen *storage, *sound; /* while they are open */
 
 static void on_event(const struct fw89_event *ev, void *ctx) {
 	(void)ctx;
@@ -97,6 +97,8 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 	        ev->data.system_setting.id < SYS_COUNT) {
 		load(ev->data.system_setting.id);
 		datetime_changed();
+		if (sound)
+			fw89_list_refresh_visible_rows(sound);
 	}
 #ifndef FW89_NO_PHONE
 	phone_event(ev);
@@ -255,7 +257,14 @@ static void sound_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	}
 }
 
+static void sound_destroy(fw89_screen *s) {
+	(void)s;
+	sound = NULL;
+}
+
 static void sound_build(fw89_screen *s) {
+	sound = s;
+	load(FW89_SYSTEM_SETTING_VOLUME);
 	fw89_screen_set_title(s, fw89_tr("settings.sound"));
 	fw89_screen_set_list(s, S_COUNT, FW89_ROW_MIXED, sound_row, 0);
 	back_softkeys(s, true);
@@ -293,7 +302,8 @@ static void sound_activate(fw89_screen *s, unsigned row) {
 }
 
 static const struct fw89_screen_definition sound_def = {
-        .id = "sound", .build = sound_build, .key = sound_key, .row_chosen = sound_activate};
+        .id = "sound", .build = sound_build, .key = sound_key, .row_chosen = sound_activate,
+        .destroy = sound_destroy};
 
 /* The presets; the custom curve isn't settable through the SDK. */
 static const uint8_t eqs[] = {FW89_EQUALIZER_FLAT, FW89_EQUALIZER_BASS, FW89_EQUALIZER_TREBLE, FW89_EQUALIZER_VOCAL,
@@ -519,6 +529,8 @@ static void appearance_activate(fw89_screen *s, unsigned row) {
 	else if (row == A_WALLPAPER) {
 		if (fw89_wallpaper_set(NULL) == 0)
 			fw89_toast_show(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
+		else
+			fw89_error_show(fw89_tr("settings.save_failed"));
 	} else if (row == A_STATUS)
 		fw89_screen_push(app, &status_bar_def, NULL);
 	else if (row == A_WIDGETS)

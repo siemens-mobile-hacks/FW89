@@ -9,18 +9,20 @@
 
 #include "sdk_port.h"
 
-static const char *work; /* stands for FW89_FOLDER_APPS */
+static const char *work;      /* stands for FW89_FOLDER_APPS */
+static const char *card_work; /* its folder on the card, or NULL */
+static bool work_card;
 
 const char *sdk_port_apps_dir(void) {
 	return work;
 }
 bool sdk_port_card_is_mounted(void);
 bool sdk_port_card_is_mounted(void) {
-	return false;
+	return work_card;
 }
 const char *sdk_port_card_apps_dir(void);
 const char *sdk_port_card_apps_dir(void) {
-	return NULL;
+	return work_card ? card_work : NULL;
 }
 
 static bool (*editor_done)(fw89_screen *s, const char *text, const char **why, void *context);
