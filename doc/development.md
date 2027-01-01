@@ -278,6 +278,8 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0042-sieffs-usb-protected.patch` | `fs/sieffs`: the directory read for USB says whether a file is write-protected, and a save passes on what the PC did with that mark ([usb.md](usb.md#the-phone-writes-too)) | a PC got protected files without the mark, and saving one replaced it and took the protection off |
 | `0043-volume-lock-priority.patch` | `fs/vfs/fs_raiselock.c`, `fs/fat`, `fs/sieffs`: who holds a FAT or sieffs volume runs at the priority of the most urgent thread that waits for it, also through a second volume's lock (instead of 0031's lock) | the scan for Java programs held the card's volume without getting the CPU from a copy, and the UI waited for the card's free space until its watchdog switched the phone off |
 | `0044-fat-leading-dot.patch` | `fs/fat`: a new name that starts with a dot gets a long name and an alias; an entry that an older FW89 wrote without either is still found | `.txt` was written as a short name of eight spaces, which `fsck.vfat` calls bad and renames |
+| `0045-fat-failed-reads.patch` | `fs/fat`, `fs/vfs/fs_close.c`: after a failed read no buffer passes for a sector it doesn't hold; what can't be read isn't the end of a file, a folder or a search; what can't be written isn't dropped or read around, and `close()` reports it; a folder grows by a cluster that is cleared first ([storage.md](storage.md#memory-card)) | after one failed read of a FAT sector the next write changed the wrong entries in both FATs, and healthy files were lost |
+| `0046-fat-endless-directory.patch` | `fs/fat`: a search or a listing in a folder whose clusters lead back into themselves, or that is over FAT's limit of 65,536 entries, ends with `EIO` | one wrong FAT entry on a card made a search run for ever with the volume locked, and with it everything that used the card |
 
 `test/host/fat` builds the driver with these patches and runs it on FAT12, FAT16 and FAT32 images,
 which `fsck.vfat` (dosfstools) then checks. Without dosfstools the test is skipped.
@@ -468,7 +470,7 @@ LVGL runs on its own thread, which reads `/dev/keys`, the bus and the debug comm
 |---|---|---|
 | Fonts, 240 × 320 | `tools/fonts/build_fonts.py` (lv_font_conv) | the Noto subsets in `assets/fonts/`, with the Phosphor icon font of `tools/ui/gen_icons.py` |
 | Fonts, 132 × 176 (1 bpp) | `tools/fonts/build_pixel_fonts.py` | the bitmap fonts in `assets/fonts/pixel/` named in `tools/fonts/pixel.toml`, with the pixel-art icons of `tools/ui/gen_pixel_icons.py` |
-| Strings | `tools/i18n/gen_strings.py` (`tools/i18n/check_buffers.py` finds fixed buffers too small for a language) | `assets/strings/<lang>.toml` |
+| Strings | `tools/i18n/gen_strings.py` (`--check` finds texts the sources name and no catalog has; `tools/i18n/check_buffers.py` finds fixed buffers too small for a language) | `assets/strings/<lang>.toml` |
 | Theme | `tools/ui/gen_theme.py` | `doc/ui/tokens.json` |
 | Wallpaper, boot image | `tools/ui/gen_images.py` | `doc/ui/tokens.json` |
 

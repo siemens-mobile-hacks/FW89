@@ -38,8 +38,12 @@ What the stock regions hold, checked in EL71v45 and S75v40lg1 (share of bytes th
 | unnamed region | empty | empty | – |
 | S75 UNUSED | – | empty | – |
 
-EEFULL shares a partition with the end of the data region, so FW89 reads the calibration it needs
-from EELITE and EEFULL once, at boot, and keeps it in RAM.
+EEFULL shares a partition with the end of the data region, and on SGOLD phones with layout B EELITE
+shares one with the disk and the apps area. Once the storage is up, every read of either holds the
+flash (`eeprom_hold()`, `platform/power/eeprom_region.h`), so that it waits for an erase or program
+under way instead of getting the chip's status. Nothing that holds the flash may wait for a reader
+(layer 1, powerd, Bluetooth, the audio). The calibration is then kept in RAM. A block that wasn't
+found without the hold is looked for again at the next use.
 
 ## Flash maps of the NewSGold phones
 
@@ -130,7 +134,8 @@ range, `[flash] apps_min` and `apps_max`, and the default, the data region's sta
      S68 (A1C00000 with two Intel dies) and A2000000 on the EL71, E71 and C81.
   2. Otherwise it is the highest one that isn't above the lowest block with a volume's label.
   3. Without any label (an erase that a cut of power stopped, a blank phone) it is the first one, from
-     the default up, above which everything reads erased. What is installed is then never taken.
+     the default up, above which everything reads erased, or the highest one if only the block at it
+     doesn't. What is installed is then never taken.
 - The NOR driver's guard is closed until then, and `hal_cfi_data_open()` opens it from that border on
   only, inside `apps_min` to `apps_max`. The installer's window ends there.
 - The page tables map everything from `apps_min` as a data bank. The storage makes what is the apps
@@ -228,7 +233,8 @@ and 9 and [hw/sgold-ffs.md](hw/sgold-ffs.md).
   What is below it in the run is apps area, and the disk is smaller by as much. `find_border()` finds
   it at every start: below the run's lowest sector with FW89's label; without one, below the stock's
   first volume (nothing more on layout A and map `b88`, 1200000 up to 1400000 or 1600000 on the others); with
-  neither, above everything that isn't erased. A flash FW89 can't write has no such part.
+  neither, above everything that isn't erased, or at the highest place if only the sector there isn't.
+  A flash FW89 can't write has no such part.
 - FW89's disk is recognised by the stock's table (which stays in flash) together with a last sector
   that carries FW89's label. Once it is there, the NOR guard allows its runs only, no longer the
   stock's volumes.
@@ -621,7 +627,7 @@ read-only. FW89 doesn't format it by itself ([D125](decisions.md)):
 - Once a boot, after the boot screen and the PIN, the UI asks about each such drive: **Format** or
   **Not now**. Not now leaves it read-only until the next boot. Settings → Storage has a "Finish
   format" row while such a drive exists.
-- The press that lights a dark screen isn't an answer. A call, an error or a system dialog takes the
+- The press that lights a dark screen isn't an answer. A call, an alarm, an error or a system dialog takes the
   question away, and it is asked again afterwards. Erase drives is cancelled by them instead, until
   the erase starts.
 - This covers `/data`, `/cache` and `/config`, the stock's volumes and FW89's own, on NewSGold and
@@ -700,6 +706,12 @@ change of the time zone the card's files have another `st_mtime`: what keeps one
 keeps `rtc_local()` of it (mediad does, so it doesn't read every song again). Bus speed, DMA and the
 identification sequence are in [hw/mmci.md](hw/mmci.md#sequence).
 
+**A card with sectors that can't be read or written** loses what is in them, and nothing else (NuttX patch
+0045). A read of a file fails with `EIO` at that place. In a folder the entries before it are listed and can be
+opened; what depends on the rest, as the end of the listing, a name that isn't found before it or a new
+entry, fails with `EIO`. So does a folder whose clusters lead back into themselves (patch 0046). Data that
+couldn't be written is an error of the next access to the file, at the latest of `close()`.
+
 ### Formatting a card
 
 Settings → Storage → Format card asks, then gives the card one partition with a new file system. The
@@ -745,6 +757,7 @@ to tell).
 | `test/emu/cut_format_test.py` | a cut format: the question, Not now, Settings, Format (EL71, S75, S66) |
 | `test/emu/sgold_noffs.py` | an SGOLD stock whose layout doesn't match: RAM file systems |
 | `test/emu/card_test.py` | the card: none, directory, image, hot plug, long names, formatting |
+| `test/host/fat/test_fat.c`, `run_fat_test.py` | NuttX's FAT driver with the patches on FAT12, FAT16 and FAT32, `fsck.vfat` after each case: sizes, names, listings, a full or pulled card, sectors that fail, damaged folders |
 | `test/host/fat/test_cardfat.c`, `run_cardfat_test.py` | a formatted card's layout for every size, a cut at each write; the FAT driver writes into the first and last clusters or fills the card, `fsck.vfat` before and after, 64 MiB and 2 GiB exactly |
 | `test/host/fat/run_limits_test.py` | the same on cards on both sides of 4084 and 65524 clusters, small FAT32 cards, and FAT32 cards with a damaged info sector or none |
 | `test/host/flashmap`, `test/host/sieffs` | identify rules, the border, chip models, the driver's rename and power-cut rules |

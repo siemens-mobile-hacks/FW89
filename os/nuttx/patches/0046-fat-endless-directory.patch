@@ -1,0 +1,162 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: what searches or lists a directory whose chain of clusters leads back into itself, or goes on
+behind FAT's limit of 65536 entries, gets EIO.
+
+Why: one wrong FAT entry on a card made the search for a name run for ever with the volume locked,
+and with it everything that used the card.
+
+diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -1928,6 +1928,7 @@
+       uint16_t readindex = dirindex;
+       off_t currsector;
+       off_t searchcluster;
++      unsigned int nclusters = 0;
+       unsigned int idx = 0;
+       bool found = false;
+       bool fat1x_root = false;
+@@ -2165,6 +2166,11 @@
+                       return -ENOENT;
+                     }
+ 
++                  if (++nclusters >= DIR_MAXCLUSTERS(fs))
++                    {
++                      return -EIO;
++                    }
++
+                   currsector = fat_cluster2sector(fs, searchcluster);
+                 }
+             }
+@@ -3319,6 +3325,8 @@
+       goto errout_with_lock;
+     }
+ 
++  fdir->dir.fd_nclusters = 0;
++
+   /* Check if this is the root directory.  If it is the root directory, we
+    * reset the fd_index to 0, starting with the initial, entry.
+    */
+diff --git a/fs/fat/fs_fat32.h b/fs/fat/fs_fat32.h
+--- a/fs/fat/fs_fat32.h
++++ b/fs/fat/fs_fat32.h
+@@ -268,6 +268,10 @@
+ #define DIRSEC_NDIRS(f)     (((f)->fs_hwsectorsize) >> 5)
+ #define DIRSEC_BYTENDX(f,i) (((i) & DIRSEC_NDXMASK(f)) << 5)
+ 
++/* FW89: FAT's limit for a directory, 65536 entries, in clusters */
++
++#define DIR_MAXCLUSTERS(f)  (65536 / DIRSEC_NDIRS(f) / (f)->fs_fatsecperclus)
++
+ #define SEC_NDXMASK(f)      ((f)->fs_hwsectorsize - 1)
+ #define SEC_NSECTORS(f,n)   ((n) / (f)->fs_hwsectorsize)
+ 
+@@ -1019,6 +1023,8 @@
+   off_t        fd_currcluster;     /* Current cluster number being read */
+   off_t        fd_currsector;      /* Current sector being read */
+   unsigned int fd_index;           /* Current index of the directory entry to read */
++  unsigned int fd_nclusters;       /* FW89: clusters passed since the start */
++  off_t        fd_mark;            /* FW89: one of them, if there are any */
+ };
+ 
+ struct fat_dirent_s
+diff --git a/fs/fat/fs_fat32dirent.c b/fs/fat/fs_fat32dirent.c
+--- a/fs/fat/fs_fat32dirent.c
++++ b/fs/fat/fs_fat32dirent.c
+@@ -955,6 +955,7 @@
+   tmpinfo.dir.fd_currcluster  = tmpinfo.dir.fd_startcluster;
+   tmpinfo.dir.fd_currsector   = tmpinfo.fd_seq.ds_startsector;
+   tmpinfo.dir.fd_index        = 0;
++  tmpinfo.dir.fd_nclusters    = 0;
+ 
+   /* Search for the single short file name directory entry in this
+    * directory.
+@@ -2624,6 +2625,7 @@
+   dirinfo->dir.fd_currcluster = dirinfo->fd_seq.ds_lfncluster;
+   dirinfo->dir.fd_currsector  = dirinfo->fd_seq.ds_lfnsector;
+   dirinfo->dir.fd_index       = dirinfo->fd_seq.ds_lfnoffset / DIR_SIZE;
++  dirinfo->dir.fd_nclusters   = 0;
+ 
+   /* ds_lfnoffset is the offset in the sector. However fd_index is used as
+    * index for the entire cluster. We need to add that offset
+@@ -2939,6 +2941,7 @@
+    */
+ 
+   dirinfo->dir.fd_index = 0;
++  dirinfo->dir.fd_nclusters = 0;
+ 
+   /* If no path was provided, then the root directory must be exactly what
+    * the caller is looking for.
+@@ -3061,6 +3064,7 @@
+       dirinfo->dir.fd_currcluster  = cluster;
+       dirinfo->dir.fd_currsector   = fat_cluster2sector(fs, cluster);
+       dirinfo->dir.fd_index        = 2;
++      dirinfo->dir.fd_nclusters    = 0;
+     }
+ }
+ 
+@@ -3112,6 +3116,7 @@
+       /* Start at the first entry in the root directory. */
+ 
+       dirinfo->dir.fd_index = 0;
++      dirinfo->dir.fd_nclusters = 0;
+ 
+       /* Is this a path segment a long or a short file.  Was a long file
+        * name parsed?
+@@ -3153,9 +3158,10 @@
+        * make space for the new directory entry.
+        */
+ 
+-      if (!cluster)
++      if (!cluster ||
++          dirinfo->dir.fd_nclusters + 1 >= DIR_MAXCLUSTERS(fs))
+         {
+-          /* The size is fixed */
++          /* The size is fixed, FW89: or at FAT's limit */
+ 
+           return -ENOSPC;
+         }
+@@ -3243,6 +3249,7 @@
+   dir.fd_currcluster = seq->ds_lfncluster;
+   dir.fd_currsector  = seq->ds_lfnsector;
+   dir.fd_index       = seq->ds_lfnoffset / DIR_SIZE;
++  dir.fd_nclusters   = 0;
+ 
+   /* Remember that ds_lfnoffset is the offset in the sector and not the
+    * cluster.  FW89: the root directory of FAT12/16 has no cluster.
+@@ -3581,6 +3588,7 @@
+       dirinfo.dir.fd_currcluster = dircluster;
+       dirinfo.dir.fd_currsector  = fat_cluster2sector(fs, dircluster);
+       dirinfo.dir.fd_index       = 2;
++      dirinfo.dir.fd_nclusters   = 0;
+ 
+       /* Loop until either (1) an entry is found in the directory (error),
+        * (2) the directory is found to be empty, or (3) some error occurs.
+diff --git a/fs/fat/fs_fat32util.c b/fs/fat/fs_fat32util.c
+--- a/fs/fat/fs_fat32util.c
++++ b/fs/fat/fs_fat32util.c
+@@ -1468,6 +1468,21 @@
+                   return -ENOSPC;
+                 }
+ 
++              /* FW89: a chain that leads back into itself comes to the mark
++               * again, which moves on at each power of two.
++               */
++
++              if ((dir->fd_nclusters > 0 && cluster == dir->fd_mark) ||
++                  ++dir->fd_nclusters >= DIR_MAXCLUSTERS(fs))
++                {
++                  return -EIO;
++                }
++
++              if ((dir->fd_nclusters & (dir->fd_nclusters - 1)) == 0)
++                {
++                  dir->fd_mark = cluster;
++                }
++
+               /* Initialize for new cluster */
+ 
+               dir->fd_currcluster = cluster;

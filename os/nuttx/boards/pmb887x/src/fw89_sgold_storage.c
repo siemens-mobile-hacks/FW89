@@ -412,7 +412,8 @@ static bool blank(uint32_t addr, size_t size);
 
 /* Where the disk starts in the shared run, a partition's start: below the lowest sector of FW89's
  * disk in it, but for partitions a change of the sizes released; without one, below the stock's volumes; and with neither (a cut of power during
- * Erase drives) where only erased flash follows, so that nothing installed is in the disk. */
+ * Erase drives) where only erased flash follows, so that nothing installed is in the disk. The cut
+ * can have been in the erase of the lowest sector: nothing installed is above the highest place. */
 static uint32_t find_border(const struct fw89_sgold_map *map) {
 	const struct fw89_sgold_run *run = shared_run(map);
 	uint32_t most = border_max(map), lowest = 0;
@@ -440,7 +441,7 @@ static uint32_t find_border(const struct fw89_sgold_map *map) {
 	for (uint32_t at = run->start; at <= most; at += PARTITION)
 		if (blank(at, run->end - at))
 			return at;
-	return run->start;
+	return blank(most + SECTOR, run->end - most - SECTOR) ? most : run->start;
 }
 
 uint32_t fw89_sgold_apps_more(uint32_t *start) {

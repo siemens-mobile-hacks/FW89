@@ -24,6 +24,7 @@ static struct fat_mountpt_s *g_fs;
 static int g_clu;
 static unsigned g_reads; /* sectors read from the card */
 static atomic_bool g_hold, g_held, g_gone; /* the card: a read waits, one does, it is pulled */
+static off_t g_bad_read = -1, g_bad_write = -1; /* sectors that fail */
 
 static int g_zone;
 static time_t g_summer = INT32_MAX; /* an hour more from then on */
@@ -67,13 +68,19 @@ static ssize_t disk_read(struct inode *i, unsigned char *buf, off_t sector, unsi
 	if (g_gone)
 		return -ENODEV;
 	g_reads += n;
-	return in_card(sector, n) && pread(g_image, buf, n * 512u, sector * 512ll) == n * 512ll
-	               ? (ssize_t)n
-	               : -EIO;
+	if (!in_card(sector, n) || pread(g_image, buf, n * 512u, sector * 512ll) != n * 512ll)
+		return -EIO;
+	if (g_bad_read >= sector && g_bad_read < sector + (off_t)n) {
+		buf[(g_bad_read - sector) * 512 + 300] ^= 4; /* a CRC error shows when the block is there */
+		return -EIO;
+	}
+	return (ssize_t)n;
 }
 
 static ssize_t disk_write(struct inode *i, const unsigned char *buf, off_t sector, unsigned n) {
 	(void)i;
+	if (g_bad_write >= sector && g_bad_write < sector + (off_t)n)
+		return -EIO;
 	return in_card(sector, n) && pwrite(g_image, buf, n * 512u, sector * 512ll) == n * 512ll
 	               ? (ssize_t)n
 	               : -EIO;
@@ -945,6 +952,301 @@ static void case_zone(void) {
 	EQ(st.st_mtime, written - 3600);
 }
 
+/* --- Sectors that can't be read or written -------------------------------------------------- */
+
+/* Entries that are whole in a sector of the FAT. */
+static uint32_t fat_entries(void) {
+	return g_fs->fs_type == FSTYPE_FAT12 ? 341 : g_fs->fs_type == FSTYPE_FAT16 ? 256 : 128;
+}
+
+/* Where the cluster's entry ends. */
+static off_t fat_sector(uint32_t cluster) {
+	return g_fs->fs_fatbase +
+	       (g_fs->fs_type == FSTYPE_FAT12 ? cluster * 3 / 2 + 1
+	                                      : cluster * (g_fs->fs_type == FSTYPE_FAT16 ? 2 : 4)) /
+	               512;
+}
+
+static uint32_t file_cluster(const struct file *f) {
+	return (uint32_t)((struct fat_file_s *)f->f_priv)->ff_shared->s_startcluster;
+}
+
+static uint32_t first_cluster(const char *folder) {
+	struct fs_dirent_s *dir;
+	EQ(FAT.opendir(&g_mnt, folder, &dir), 0);
+	uint32_t cluster = (uint32_t)((struct fat_dirent_s *)dir)->dir.fd_startcluster;
+	FAT.closedir(&g_mnt, dir);
+	return cluster;
+}
+
+/* A folder with this many clusters, each full but the last, which has one free entry. */
+static int fill_folder(const char *folder, int clusters) {
+	char path[32];
+	int n = g_clu * clusters / 32 - 3;
+	EQ(FAT.mkdir(&g_mnt, folder, 0777), 0);
+	for (int i = 0; i < n; i++) {
+		snprintf(path, sizeof(path), "%s/F%d.TXT", folder, i);
+		EQ(put(path, 0, 0), 0);
+	}
+	return n;
+}
+
+/* Everything that looks for a name in a folder that can't be read to its end: it isn't known
+ * whether the name is there. */
+static void not_known(const char *folder, const char *name) {
+	char path[32], below[48];
+	struct stat st;
+	struct file f;
+	snprintf(path, sizeof(path), "%s/%s", folder, name);
+	snprintf(below, sizeof(below), "%s/x", path);
+	EQ(FAT.stat(&g_mnt, path, &st), -EIO);
+	EQ(FAT.stat(&g_mnt, below, &st), -EIO);
+	EQ(open_file(&f, path, O_RDONLY), -EIO);
+	EQ(open_file(&f, path, O_WRONLY | O_CREAT), -EIO);
+	EQ(FAT.mkdir(&g_mnt, path, 0777), -EIO);
+	EQ(FAT.unlink(&g_mnt, path), -EIO);
+	EQ(FAT.rmdir(&g_mnt, path), -EIO);
+	EQ(FAT.rename(&g_mnt, path, "elsewhere"), -EIO);
+	EQ(FAT.rename(&g_mnt, "a.bin", path), -EIO);
+}
+
+/* The entries that readdir() gives before it fails, which it keeps doing. */
+static int listed(const char *folder) {
+	struct fs_dirent_s *dir;
+	struct dirent e;
+	int n = 0, ret;
+	EQ(FAT.opendir(&g_mnt, folder, &dir), 0);
+	while (!(ret = FAT.readdir(&g_mnt, dir, &e)) && n < 100000)
+		n++;
+	EQ(ret, -EIO);
+	EQ(FAT.readdir(&g_mnt, dir, &e), -EIO);
+	FAT.closedir(&g_mnt, dir);
+	return n;
+}
+
+static void case_bad_fat(void) {
+	struct file log, song, other;
+	struct stat st;
+	uint32_t per = fat_entries(), chain[400], n = 0;
+	size_t first = per / 2 * (size_t)g_clu, second = per * (size_t)g_clu;
+	char *buf = pattern(second, 9);
+	EQ(put("a.bin", (size_t)g_clu, 9), 0);
+	EQ(put("first.bin", first, 2), 0);
+	EQ(put("second.bin", second, 3), 0); /* goes on in the FAT's second sector */
+
+	EQ(open_file(&log, "a.bin", O_RDWR | O_APPEND), 0);
+	EQ(open_file(&song, "second.bin", O_RDONLY), 0);
+	g_bad_read = g_fs->fs_fatbase + 1;
+	ssize_t got;
+	while ((got = FAT.read(&song, buf, (size_t)g_clu)) > 0)
+		;
+	EQ(got, -EIO);
+	EQ(FAT.read(&song, buf, 1), -EIO);
+	free(buf);
+	buf = pattern((size_t)g_clu + 100, 9);
+	EQ(FAT.write(&log, buf + g_clu, 100), -EIO); /* the free clusters are in that sector */
+	g_bad_read = -1;
+	EQ(FAT.write(&log, buf + g_clu, 100), 100);
+	EQ(FAT.close(&log), 0);
+	EQ(FAT.close(&song), 0);
+	remount();
+	EQ(wrong("a.bin", (size_t)g_clu + 100, (size_t)g_clu + 100, 9), 0);
+	EQ(wrong("first.bin", first, first, 2), 0);
+	EQ(wrong("second.bin", second, second, 3), 0);
+
+	/* A file is emptied that another handle has open, and half of its clusters can't be freed. */
+	EQ(open_file(&other, "second.bin", O_RDWR), 0);
+	for (uint32_t c = file_cluster(&other); c >= 2 && c < g_fs->fs_nclusters + 2 && n < 400;
+	        c = (uint32_t)fat_getcluster(g_fs, c))
+		chain[n++] = c;
+	EQ(n, per);
+	EQ(FAT.stat(&g_mnt, "none", &st), -ENOENT);
+	g_bad_read = g_fs->fs_fatbase + 1;
+	EQ(open_file(&song, "second.bin", O_WRONLY | O_TRUNC), -EIO);
+	g_bad_read = -1;
+	g_fs->fs_fsinextfree = 0;
+	EQ(put("new.bin", 10 * (size_t)g_clu, 4), 0);
+	EQ(FAT.write(&other, buf, (size_t)g_clu), g_clu);
+	EQ(FAT.close(&other), 0);
+	EQ(wrong("new.bin", 10 * (size_t)g_clu, 10 * (size_t)g_clu, 4), 0);
+	EQ(wrong("second.bin", (size_t)g_clu, (size_t)g_clu, 9), 0);
+	EQ(wrong("first.bin", first, first, 2), 0);
+	free(buf);
+	while (n > 1 && fat_sector(chain[n - 2]) > g_fs->fs_fatbase)
+		n--;
+	EQ(fat_removechain(g_fs, chain[n - 1]), 0); /* the lost clusters, for fsck.vfat */
+	EQ(fat_updatefsinfo(g_fs), 0);
+
+	/* A folder that goes on by way of that sector. */
+	EQ(FAT.mkdir(&g_mnt, "sub", 0777), 0);
+	g_fs->fs_fsinextfree = per * 3;
+	int files = fill_folder("sub/dir", 2);
+	g_bad_read = fat_sector(first_cluster("sub/dir"));
+	EQ(g_bad_read, g_fs->fs_fatbase + 3);
+	EQ(listed("sub/dir"), g_clu / 32 - 2);
+	not_known("sub/dir", "NONE.TXT");
+	EQ(FAT.stat(&g_mnt, "sub/dir/F0.TXT", &st), 0);
+	g_bad_read = -1;
+	EQ(entries("sub/dir"), files);
+}
+
+static void case_bad_directory(void) {
+	struct stat st;
+	char last[24];
+	EQ(put("a.bin", 100, 1), 0);
+	int n = fill_folder("dir", 3);
+	snprintf(last, sizeof(last), "F%d.TXT", n - 1);
+	remount();
+	g_bad_read = fat_cluster2sector(g_fs, (uint32_t)fat_getcluster(g_fs, first_cluster("dir")));
+	EQ(listed("dir"), g_clu / 32 - 2);
+	EQ(listed("dir"), g_clu / 32 - 2);
+	not_known("dir", "NONE.TXT");
+	not_known("dir", "A longer name.txt");
+	not_known("dir", last);
+	EQ(FAT.stat(&g_mnt, "dir/F0.TXT", &st), 0);
+	EQ(FAT.rename(&g_mnt, "dir/F0.TXT", "dir/F0.BAK"), -EIO);
+	EQ(FAT.stat(&g_mnt, "a.bin", &st), 0);
+	EQ(st.st_size, 100);
+	EQ(put("b.bin", 3000, 2), 0);
+	g_bad_read = -1;
+	EQ(entries("dir"), n);
+	EQ(entries(""), 3);
+	remount();
+	EQ(entries("dir"), n);
+	EQ(wrong("b.bin", 3000, 3000, 2), 0);
+	snprintf(last, sizeof(last), "dir/F%d.TXT", n - 1);
+	EQ(FAT.stat(&g_mnt, last, &st), 0);
+}
+
+static void case_bad_file(void) {
+	struct file f;
+	char buf[1024], *data = pattern(3000, 1);
+	EQ(put("a.bin", 3000, 1), 0);
+	EQ(open_file(&f, "a.bin", O_RDWR), 0);
+	off_t at = g_fs->fs_fatsecperclus > 1 ? 512 : 0, good = 1024 - at * 2;
+	g_bad_read = fat_cluster2sector(g_fs, file_cluster(&f)) + at / 512;
+	EQ(FAT.seek(&f, good + 10, SEEK_SET), good + 10);
+	EQ(FAT.read(&f, buf, 100), 100);
+	EQ(FAT.seek(&f, at + 10, SEEK_SET), at + 10);
+	EQ(FAT.read(&f, buf, 100), -EIO);
+	EQ(FAT.read(&f, buf, 100), -EIO);
+	EQ(FAT.write(&f, "x", 1), -EIO);
+	EQ(FAT.seek(&f, good + 10, SEEK_SET), good + 10);
+	EQ(FAT.read(&f, buf, 502), 502);
+	EQ(memcmp(buf, data + good + 10, 502), 0);
+	g_bad_read = -1;
+	EQ(FAT.close(&f), 0);
+	EQ(wrong("a.bin", 3000, 3000, 1), 0);
+
+	/* Data that can't be written: neither old data nor a lost write. */
+	EQ(open_file(&f, "a.bin", O_RDWR), 0);
+	g_bad_write = fat_cluster2sector(g_fs, file_cluster(&f));
+	EQ(FAT.write(&f, data + 100, 100), 100);
+	EQ(FAT.seek(&f, 10, SEEK_SET), 10);
+	EQ(FAT.seek(&f, 0, SEEK_SET), 0);
+	EQ(FAT.read(&f, buf, sizeof(buf)), -EIO);
+	EQ(FAT.write(&f, data, sizeof(buf)), -EIO);
+	EQ(FAT.sync(&f), -EIO);
+	g_bad_write = -1;
+	EQ(FAT.read(&f, buf, 512), 512);
+	EQ(memcmp(buf, data + 100, 100) || memcmp(buf + 100, data + 100, 412), 0);
+	EQ(FAT.seek(&f, 0, SEEK_SET), 0);
+	EQ(FAT.write(&f, data, 100), 100);
+	g_bad_write = fat_cluster2sector(g_fs, file_cluster(&f));
+	EQ(FAT.close(&f), -EIO);
+	EQ(open_file(&f, "a.bin", O_RDONLY), 0);
+	EQ(FAT.read(&f, buf, 1), 1);
+	EQ(FAT.close(&f), 0);
+	g_bad_write = -1;
+	EQ(put("a.bin", 3000, 1), 0);
+	free(data);
+}
+
+/* A new cluster of a folder that can't be cleared, with something in it that looks like entries. */
+static void case_bad_growth(void) {
+	struct stat st;
+	char junk[512];
+	int n = fill_folder("dir", 1);
+	EQ(put("dir/LAST.TXT", 0, 0), 0);
+	uint32_t next = (uint32_t)g_fs->fs_fsinextfree + 1;
+	while (fat_getcluster(g_fs, next))
+		next++;
+	memset(junk, 'A', sizeof(junk));
+	off_t sector = fat_cluster2sector(g_fs, next);
+	for (int i = 0; i < g_fs->fs_fatsecperclus; i++)
+		EQ(pwrite(g_image, junk, 512, (sector + i) * 512ll), 512);
+	g_bad_write = sector + g_fs->fs_fatsecperclus - 1;
+	EQ(put("dir/NEW.TXT", 0, 0), -EIO);
+	g_fs->fs_fsinextfree = next - 1;
+	if (g_fs->fs_fatsecperclus > 1)
+		EQ(FAT.mkdir(&g_mnt, "sub", 0777), -EIO);
+	EQ(entries("dir"), n + 1);
+	EQ(FAT.stat(&g_mnt, "dir/NEW.TXT", &st), -ENOENT);
+	g_bad_write = -1;
+	remount();
+	EQ(entries("dir"), n + 1);
+	EQ(put("dir/NEW.TXT", 0, 0), 0);
+	EQ(entries("dir"), n + 2);
+
+	/* A new file's entry goes to the card at the latest with the unmount. */
+	EQ(put("dir/EMPTY.TXT", 0, 0), 0);
+	remount();
+	EQ(entries("dir"), n + 3);
+}
+
+/* A folder whose last cluster leads back to its first. */
+static void case_endless_directory(void) {
+	struct stat st;
+	EQ(put("a.bin", 100, 1), 0);
+	int n = fill_folder("loop", 2);
+	EQ(put("loop/LAST.TXT", 0, 0), 0);
+	uint32_t first = first_cluster("loop"), last = (uint32_t)fat_getcluster(g_fs, first);
+	EQ(fat_putcluster(g_fs, last, first), 0);
+	remount();
+	alarm(60); /* ends the program */
+	CHECK(listed("loop") <= 65536);
+	not_known("loop", "NONE.TXT");
+	not_known("loop", "A longer name.txt");
+	EQ(FAT.stat(&g_mnt, "loop/F0.TXT", &st), 0);
+	EQ(FAT.rename(&g_mnt, "loop/F0.TXT", "loop/F0.BAK"), -EIO);
+	EQ(FAT.rmdir(&g_mnt, "loop"), -ENOTEMPTY);
+	alarm(0);
+	EQ(fat_putcluster(g_fs, last, 0x0fffffff), 0);
+	EQ(entries("loop"), n + 1);
+}
+
+/* A folder of 65536 entries, FAT's limit, is whole and takes no more. */
+static void case_largest_directory(void) {
+	struct stat st;
+	char sector[512], name[24];
+	EQ(FAT.mkdir(&g_mnt, "dir", 0777), 0);
+	int clusters = 65536 / (g_clu / 32), n = 0;
+	for (int32_t c = (int32_t)first_cluster("dir"), i = 0; i < clusters; i++) {
+		for (int s = 0; s < g_fs->fs_fatsecperclus; s++) {
+			off_t at = (fat_cluster2sector(g_fs, (uint32_t)c) + s) * 512ll;
+			EQ(pread(g_image, sector, 512, at), 512);
+			for (int e = i || s ? 0 : 2; e < 16; e++) {
+				memset(sector + e * 32, 0, 32);
+				snprintf(name, sizeof(name), "F%07dTXT", n++);
+				memcpy(sector + e * 32, name, 11);
+			}
+			EQ(pwrite(g_image, sector, 512, at), 512);
+		}
+		if (i < clusters - 1)
+			CHECK((c = fat_extendchain(g_fs, (uint32_t)c)) >= 2);
+	}
+	EQ(fat_updatefsinfo(g_fs), 0);
+	remount();
+	EQ(n, 65534);
+	EQ(entries("dir"), n);
+	EQ(FAT.stat(&g_mnt, "dir/F0065533.TXT", &st), 0);
+	EQ(FAT.stat(&g_mnt, "dir/NONE.TXT", &st), -ENOENT);
+	EQ(put("dir/NEW.TXT", 0, 0), -ENOSPC);
+	EQ(FAT.unlink(&g_mnt, "dir/F0065533.TXT"), 0);
+	EQ(put("dir/NEW.TXT", 0, 0), 0);
+	EQ(entries("dir"), n);
+}
+
 /* --- Cards at the limits between FAT12, FAT16 and FAT32 -------------------------------------- */
 
 static size_t limit_size(void) {
@@ -1023,6 +1325,10 @@ int main(int argc, char **argv) {
 	        {"listing-moved", case_listing_moved}, {"long-utf8", case_long_utf8},
 	        {"pulled", case_pulled}, {"write-protected", case_write_protected},
 	        {"attributes", case_attributes}, {"zone", case_zone}, {"leading-dot", case_leading_dot},
+	        {"bad-fat", case_bad_fat}, {"bad-directory", case_bad_directory},
+	        {"bad-file", case_bad_file}, {"bad-growth", case_bad_growth},
+	        {"endless-directory", case_endless_directory},
+	        {"largest-directory", case_largest_directory},
 	        {"limit-write", case_limit_write}, {"limit-read", case_limit_read}, {"filled", case_filled}};
 	if (argc != 3 || (g_image = open(argv[1], O_RDWR)) < 0)
 		return 2;

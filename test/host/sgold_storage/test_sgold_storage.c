@@ -1172,6 +1172,36 @@ static void erase_to(const char *map_name, uint32_t was, uint32_t to) {
 	}
 }
 
+/* The power went in the erase of the disk's lowest sector, which is the last one: nothing of it has
+ * a label, and what is installed stays below the border. */
+static void last_erase_cut(const char *map_name) {
+	static const uint8_t left[] = {0xff, 0x00, 0x5b};
+	const struct fw89_sgold_map *map = map_named(map_name);
+	const struct fw89_sgold_run *run = shared_run(map);
+	for (uint32_t was = run->start; was <= border_max(map); was += PARTITION)
+		for (unsigned i = 0; i < sizeof(left); i++) {
+			make_phone(map_name);
+			START(CHECK(fw89_sgold_storage() == 0 && fw89_storage_reset(was) == 0));
+			START({
+				CHECK(fw89_sgold_storage() == 0 && border == was);
+				for (unsigned s = 0; s < pool.count; s++)
+					memset(nor(sector(&pool, s)), 0xff, SECTOR);
+			});
+			for (uint32_t a = run->start; a < was; a += SECTOR)
+				install_below(a + SECTOR);
+			memset(nor(was), left[i], SECTOR);
+			snprintf(what, sizeof(what), "%s: border %08x, its sector at %02x", map_name, (unsigned)was,
+			         left[i]);
+			START({
+				fw89_sgold_storage();
+				CHECK(border == (left[i] == 0xff || was == border_max(map) ? was : was + PARTITION));
+				CHECK(fw89_storage_reset(border) == 0);
+			});
+			START(CHECK(fw89_sgold_storage() == 0 && fw89_storage_state() == FW89_STORAGE_POOLED));
+			CHECK(was == run->start || *(const uint32_t *)nor(was - SECTOR) == INSTALLED);
+		}
+}
+
 /* With the stock's volumes the apps area has what is free below them, and nothing is written. */
 static void stock_border(const char *map_name, uint32_t want) {
 	make_phone(map_name);
@@ -1192,6 +1222,8 @@ static void borders(void) {
 	erase_to("b88", 0, 0xa1800000);
 	erase_to("b88", 0, 0xa1200000);
 	erase_to("b72", 0xa1600000, 0xa1400000);
+	last_erase_cut("a");
+	last_erase_cut("b88");
 }
 
 /* --- D155: another size without losing a file ---------------------------------------------- */
