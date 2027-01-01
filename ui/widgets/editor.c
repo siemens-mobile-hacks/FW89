@@ -61,7 +61,7 @@ struct ui_editor {
 	char *title;
 	bool prose, selecting, secret, saved_t9, search;
 	unsigned anchor;
-	bool opened_empty;   /* the left softkey cancels while the field is empty */
+	bool opened_empty;   /* the left softkey and centre cancel while the field is empty */
 	struct ui_mtfield f; /* the field */
 	/* objects while in front */
 	int8_t star_down; /* * is down and no hold has come: its release opens the sheet */
@@ -290,6 +290,8 @@ static void redraw(fw89_screen *s) {
 		e->count(m->text, &used, &limit, e->context);
 	snprintf(n, sizeof(n), "%u/%u", used, limit);
 	ui_label_update(e->meta_r, n);
+	lv_obj_set_style_text_color(e->meta_r,
+	        ui_color(used > limit ? UI_C_SEMANTIC_ERROR : e->search ? UI_C_TEXT2 : UI_C_TEXT3), 0);
 	strip(e);
 
 	if (!e->search) {
@@ -395,10 +397,27 @@ void ui_editor_free(fw89_screen *s) {
 
 static void fit_space(struct ui_editor *e);
 
+/* Ends the marking. False if it held no text to delete. */
+static bool erase_marked(struct ui_editor *e) {
+	unsigned first = LV_MIN(e->anchor, e->m.cur), last = LV_MAX(e->anchor, e->m.cur);
+	bool marked = e->selecting && first < last;
+	e->selecting = false;
+	return marked && mt_replace_range(&e->m, first, last, "");
+}
+
+static const char *full(const struct mt *m) {
+	return ui_tr(m->phone && !m->code ? "ui.dial_long" : "edit.full");
+}
+
 bool ui_editor_insert(fw89_screen *s, const char *sym) {
 	struct ui_editor *e = ed_of(s);
-	if (!e || !mt_insert(&e->m, sym))
+	if (!e)
 		return false;
+	erase_marked(e);
+	if (!mt_insert(&e->m, sym)) {
+		ui_toast_show(full(&e->m), FW89_ICON_WARNING);
+		return false;
+	}
 	fit_space(e);
 	redraw(s);
 	return true;
@@ -427,13 +446,13 @@ void ui_editor_tick(fw89_screen *s) {
 		redraw(s);
 }
 
-static void save(fw89_screen *s, bool soft) {
+static void save(fw89_screen *s) {
 	struct ui_editor *e = ed_of(s);
 	char text[MT_TEXT_MAX + 64];
 	const char *why = NULL;
 	close_word(e, true);
 	mt_commit(&e->m);
-	if ((soft || e->search) && e->opened_empty && e->m.len == 0) {
+	if (e->opened_empty && e->m.len == 0) {
 		fw89_screen_pop(s);
 		return;
 	}
@@ -650,6 +669,20 @@ int fw89_clipboard_set_text(const char *text) {
 	return 0;
 }
 
+/* The digits of a text and a + before them. False if they don't fit. */
+static bool take_number(const char *text, char *number, size_t size) {
+	size_t n = 0;
+	for (; *text; text++) {
+		if (!(*text >= '0' && *text <= '9') && !(*text == '+' && !n))
+			continue;
+		if (n + 1 == size)
+			return false;
+		number[n++] = *text;
+	}
+	number[n] = 0;
+	return true;
+}
+
 static void move_line(struct ui_editor *e, int step) {
 	struct mt *m = &e->m;
 	mt_commit(m);
@@ -760,6 +793,10 @@ static void edit_action(fw89_screen *s, int choice) {
 		e->anchor = 0;
 		m->cur = m->len;
 	} else {
+		if ((choice == COPY || choice == CUT) && !m->len) {
+			ui_toast_show(ui_tr("edit.nothing"), FW89_ICON_INFO);
+			return;
+		}
 		if ((choice == COPY || choice == CUT) && first == last) {
 			first = 0;
 			last = m->len;
@@ -778,12 +815,18 @@ static void edit_action(fw89_screen *s, int choice) {
 		}
 		if (choice != COPY) {
 			const char *insert = choice == CUT ? "" : choice == NEWLINE ? "\n" : clipboard;
-			if (!insert) {
-				ui_toast_show(ui_tr("edit.empty"), FW89_ICON_INFO);
+			char number[FW89_PHONE_NUMBER_MAX + 1] = "";
+			bool fits = true;
+			if (insert && m->phone) {
+				fits = take_number(insert, number, sizeof(number));
+				insert = number;
+			}
+			if (!insert || (m->phone && fits && !*insert)) {
+				ui_toast_show(ui_tr(insert ? "edit.no_number" : "edit.empty"), FW89_ICON_INFO);
 				return;
 			}
-			if (!mt_replace_range(m, first, last, insert)) {
-				ui_error_show(ui_tr("edit.full"));
+			if (!fits || !mt_replace_range(m, first, last, insert)) {
+				ui_error_show(full(m));
 				return;
 			}
 		}
@@ -805,7 +848,7 @@ static void edit_menu(fw89_screen *s, struct ui_editor *e) {
 	close_word(e, false);
 	mt_commit(&e->m);
 	for (unsigned i = 0; i < OPTION_COUNT; i++) {
-		if (!e->prose && i != LANGUAGE)
+		if (!e->prose && i != (e->m.phone ? PASTE : LANGUAGE))
 			continue;
 		items[n] = ui_tr(i == MARK && e->selecting ? "edit.unmark" : names[i]);
 		e->options[n++] = (uint8_t)i;
@@ -833,20 +876,15 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 		return true;
 	}
 	if (!s->app && press && k->role == FW89_KEY_ROLE_SEND) {
-		save(s, false);
+		save(s);
 		return true;
 	}
-	if (e->selecting && nav && k->role == FW89_KEY_ROLE_SOFT_RIGHT) {
-		e->selecting = false;
-		if (m->cur != e->anchor) {
-			mt_replace_range(m, LV_MIN(m->cur, e->anchor), LV_MAX(m->cur, e->anchor), "");
-			e->pressed = 0;
-			redraw(s);
-			return true;
-		}
+	if (nav && k->role == FW89_KEY_ROLE_SOFT_RIGHT && erase_marked(e)) {
+		e->pressed = 0;
+		redraw(s);
+		return true;
 	}
-	if (m->phone && (k->code == FW89_KEY_CODE_HASH ||
-	                        (k->code == FW89_KEY_CODE_STAR && (k->type == FW89_KEY_LONG_PRESS || m->code))))
+	if (m->phone && (k->code == FW89_KEY_CODE_HASH || (k->code == FW89_KEY_CODE_STAR && m->code)))
 		return true; /* no letters: nothing to choose */
 	if (m->phone && d == 0 && k->type == FW89_KEY_LONG_PRESS) {
 		if (!m->code)
@@ -854,10 +892,11 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 		redraw(s);
 		return true;
 	}
-	if (press && (d >= 0 || k->code == FW89_KEY_CODE_STAR || k->code == FW89_KEY_CODE_HASH))
-		e->selecting = false;
+	if (press && d >= 0)
+		erase_marked(e);
 	if (k->code == FW89_KEY_CODE_HASH) {
 		if (press) {
+			e->selecting = false;
 			bool t9 = predicting(e);
 			mt_next_mode(m, available(e));
 			if (predicting(e) != t9)
@@ -874,17 +913,21 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 		remember_method(e);
 	}
 	if (held_key(e, k) || (predicting(e) && prediction_key(s, k, d))) {
+		if (press && d >= 0 && !prediction(e)->w.added && m->pend < 0 && m->len >= m->max)
+			ui_toast_show(full(m), FW89_ICON_WARNING);
 		fit_space(e);
 		redraw(s);
 		return true;
 	}
 	if (d >= 0) {
-		if (press)
-			mt_digit(m, d, ui_ms(), UI_MOTION_MULTITAP_COMMIT_MS);
-		else if (k->type == FW89_KEY_LONG_PRESS && m->mode != MT_DIGITS)
+		if (press) {
+			if (!mt_digit(m, d, ui_ms(), UI_MOTION_MULTITAP_COMMIT_MS))
+				ui_toast_show(full(m), FW89_ICON_WARNING);
+		} else if (k->type == FW89_KEY_LONG_PRESS && m->mode != MT_DIGITS) {
 			mt_hold_digit(m, d);
-		else
+		} else {
 			return true;
+		}
 		fit_space(e);
 		redraw(s);
 		return true;
@@ -935,7 +978,7 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 		case FW89_KEY_ROLE_SOFT_LEFT:
 		case FW89_KEY_ROLE_CENTER:
 			if (press)
-				save(s, k->role == FW89_KEY_ROLE_SOFT_LEFT);
+				save(s);
 			return true;
 		default:
 			return false;

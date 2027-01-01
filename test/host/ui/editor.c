@@ -125,8 +125,18 @@ static int next_is(const char *want) {
 	return -1;
 }
 
+static bool refuse(fw89_screen *s, const char *text, const char **why, void *context) {
+	(void)s, (void)text, (void)context;
+	*why = "Refused";
+	return false;
+}
+
 static fw89_screen *field(fw89_app *app, const char *kind, const char *text) {
 	struct fw89_editor_definition def = {.title = "Text", .text = text, .max_characters = 100};
+	if (!strcmp(kind, "checked")) { /* of five characters, and refused whatever is in it */
+		def.max_characters = 5;
+		def.done = refuse;
+	}
 	if (!strcmp(kind, "secret"))
 		return fw89_secret_push(app, &def, NULL);
 	if (!strcmp(kind, "number"))

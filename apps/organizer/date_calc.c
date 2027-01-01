@@ -101,8 +101,11 @@ static void activate(fw89_screen *s, unsigned i) {
 		        .start_with_digits = true,
 		        .done = edit};
 		fw89_editor_push(app, &ed, (void *)(uintptr_t)i);
-	} else
-		fw89_clipboard_set_text(c->result);
+	} else if (fw89_clipboard_set_text(c->result)) {
+		fw89_error_show(fw89_tr("tools.failed"));
+	} else {
+		fw89_toast_show(fw89_tr("tools.calc_copied"), FW89_ICON_CHECK);
+	}
 }
 
 static void close_tool(fw89_screen *s) {
