@@ -28,7 +28,8 @@
     "firmware": true,
     "sources": [
       "apps/music/music.c",
-      "apps/music/library.c"
+      "apps/music/library.c",
+      "apps/files/file_actions.c"
     ]
   }
 }

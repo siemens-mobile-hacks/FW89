@@ -16,7 +16,7 @@ expect home
 key app_switcher
 expect switcher
 key 0
-expect home
+await home+toast
 sleep 3
 key center
 sleep 2

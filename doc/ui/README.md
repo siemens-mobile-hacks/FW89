@@ -262,6 +262,7 @@ The idle screen and the main menu are not apps.
   - A line above the softkeys says both, "Kill" after a boxed `#` and "Screenshot" after a boxed `*`; in
     the square screens' list it takes the place of the title and the counter. The
     first is left out where `#` does nothing, the second in the SGOLD shell, without screenshots.
+    While the screen is recorded, it names `0` instead ([Screen recorder](#screen-recorder)).
   - Right softkey, or END held: back. Over the question a held END closes only the question.
   - The idle screen always has a card, even when it is the only one.
   - During an active call the switcher key opens the task list. Choose Call to return.
@@ -696,9 +697,17 @@ finishes. The encoder compresses one row at a time. File size depends on the scr
 
 Other → Gallery is a preinstalled, removable package. It searches Pictures, DCIM, Images and
 Screenshots on the phone and mounted card, including two levels of subfolders, and the screenshot
-folder chosen in Settings. The newest 512 pictures appear first, nine per page. A + after the total
-indicates a partial list. Options filters the list to Photos (Pictures and DCIM) or Screenshots
-(Screenshots and the chosen screenshot folder). Choose Refresh to pick up new files.
+folder chosen in Settings, and the Camera's Save location. The newest 512 pictures appear first,
+nine per page. A + after the total indicates a partial list. Options shows All, only the Photos
+(Pictures, DCIM and the Camera's folder) or only the Screenshots (Screenshots and the chosen
+screenshot folder). Send by Bluetooth (on phones with it), Show in Files and Delete, after a
+question, are for the picture in focus; so they are in the viewer and in Video, which go on to the
+next file after a deletion.
+
+Each time it comes to the front, Gallery looks through the folders again in the background. If the
+names in them are still the same, no file is read (a folder on a FAT drive keeps its time when a
+file is added). Otherwise the album is read anew and replaces the shown one at once, with the focus
+on the same picture. Refresh reads it anew in any case.
 
 The thumbnails fill the width of the screen. Use the arrow keys to browse and centre to open the selection in Pictures, which goes through the
 album in the same order; opened from Files, it goes through the folder by name. Back returns to the
@@ -709,10 +718,12 @@ page live in memory only.
 
 ### Screen recorder
 
-Other → Screen recorder is a removable app. Start recording returns to the previous screen.
-The default delay is three seconds. In Running apps, release `0` to start immediately or stop
-and save. Hold `0` to pause or resume. Back and END keep a recording running. Closing the
-recorder saves it. The recording screen shows duration, file size and free space.
+Other → Screen recorder is a removable app. Start recording returns to the previous screen. The
+default delay is three seconds. In Running apps, release `0` to start immediately or stop and save.
+A toast says so at the start, and while the screen is recorded, the line above the softkeys in
+Running apps says only *Stop recording*, after a boxed `0`. Hold `0` to pause or resume. Back and
+END keep a recording running. Closing the recorder saves it. The recording screen shows duration,
+file size and free space.
 
 Recordings lists clips from both drives with the newest first. A clip saved while the list is
 open appears in it, and the focus stays on its clip. Centre opens Video. Options →
@@ -723,18 +734,19 @@ otherwise the phone. A chosen drive never silently redirects a recording to anot
 A missing card, no room and a battery at 10 % or less are named before the countdown. A camera that
 films and a microphone in use only show when the recording begins.
 
-The defaults are MP4, normal quality, original size, sound off, key display off and a red dot.
-AVI, half size, microphone, internal sound and mixed sound are available. The encoder drops
-work when busy and skips duplicate frames for up to a second. Smaller pictures are padded
-to the next 16-pixel boundary. Key display adds pressed keys to the clip only. The dot or
-timer is drawn on the panel after the clean screen copy. A direct hardware surface can cover
-the indicator. Hardware-converted video and camera layers can leave the last recorded image
-on screen until RGB drawing resumes.
+The defaults are MP4, normal quality, original size, sound off, key display off and a red line. AVI,
+half size, microphone, internal sound and mixed sound are available. The encoder drops work when
+busy and skips duplicate frames for up to a second. Smaller pictures are padded to the next 16-pixel
+boundary. Key display adds pressed keys to the clip only. The line, 16 × 3 px in the middle of the
+upper edge, where hardly a screen has text (yellow and with a gap while paused), or the timer is
+drawn on the panel after the clean screen copy. A direct hardware surface can cover the indicator.
+Hardware-converted video and camera layers can leave the last recorded image on screen until RGB
+drawing resumes.
 
-The switcher is omitted. Keypad lock, the system SIM PIN prompt, the dialler and native
-secret editors suspend capture. Applications that draw their own fields must be treated
-as visible. A call, shutdown, low battery, removal of the recording drive or less than
-1 MiB free ends recording. A removed card can lose the unfinished fragment.
+The switcher is omitted, and so is the time in it. Keypad lock, the system SIM PIN prompt, the
+dialler and native secret editors suspend capture. Applications that draw their own fields must be
+treated as visible. A call, shutdown, low battery, removal of the recording drive or less than 1 MiB
+free ends recording. A removed card can lose the unfinished fragment.
 
 Internal sound follows audiod's decoded PCM path. DSP-only tones and synthesizers bypass
 that path. In mixed mode the microphone owns the DSP and clocks the media mix. Decoded
@@ -1292,7 +1304,7 @@ GIF (animated), WebP (not animated), BMP, four-frame BMX, WBMP, TGA, PNM and ICO
 | Id | Screen | Keys |
 |---|---|---|
 | `picture` | The picture between the bars on black, fitted and centred (never enlarged in Fit), a transparent one over white; the title is the file's name (data) with a pill: the position in the folder (`2/4`) or the zoom (`100%`). Full screen: the picture alone on the whole screen, decoded for it (until then the one from between the bars shows, enlarged; a turn does the same). A JPEG is turned as its Exif orientation says; an animated GIF plays. A progressive JPEG too large to decode shows its Exif thumbnail with the toast *Too large to show: its preview instead*. A camera's photo shows its Exif thumbnail at once, then the picture in its place. While a picture without one decodes, the progress dialog *Opening* (after 1 s; Cancel). The pictures before and after are decoded while the viewer is idle and a few are kept (640 KB at most), so stepping to them and back shows them at once; a file replaced since (another size or date) is decoded again. A zoom shows the picture enlarged at once and sharpens it when its sharper copy is decoded (the whole picture, or for a large one a window of 1.5 screens around the view, decoded again when a pan leaves it). A picture that can't be shown: the empty state *Can't show the picture* and why (*Picture too large*, *Not enough memory*, *The file is damaged or incomplete*, *This kind of WebP isn't supported*, *Not a picture*) | Centre (the centre softkey: a magnifier with + or −): from Fit to 1:1 (2:1 for a picture that fits the screen), from any zoom back to Fit. `7` / `*`: zoom in / out a step (Fit, doublings of it, 1:1, 2:1; a picture that fits: 1:1, 2:1, 4:1; beyond 1:1 its pixels are hard squares). Joystick or `2`/`4`/`6`/`8` while zoomed: pan a quarter of the screen. Left/Right or Up/Down in Fit, `1`/`3` always: the previous/next picture in the folder (by name, wrapping). `0`: a quarter turn clockwise about the middle of the screen. `5`: Info. `#` or `9`: full screen on/off. Left softkey: Options. Right softkey, END held: back to Files. The volume keys stay the volume's (media keys work everywhere) |
-| `picture+sheet` | Options: Full screen, Zoom in, Zoom out, Rotate, Info, Set as wallpaper (a toast: *Wallpaper set*) | as options sheets |
+| `picture+sheet` | Options: Full screen, Zoom in, Zoom out, Rotate, Info, Set as wallpaper (a toast: *Wallpaper set*), Send by Bluetooth, Show in Files, Delete ([Gallery](#gallery)). A picture that can't be shown has Info and the last three | as options sheets |
 | `picture-info` | Name, format and its kind (*JPEG, progressive*; *GIF, animated*; *WebP, lossless*), picture size (*320 × 240*), *Shown: Its preview* when the Exif thumbnail is shown, frames for an animation, file size, modified | scroll; Back |
 
 ### Video
@@ -1303,7 +1315,7 @@ menu): 3GP, MP4, M4V, MOV, AVI, FLV, MKV and WebM. The walk is `test/ui/video.wa
 | Id | Screen | Keys |
 |---|---|---|
 | `video` | The picture between the bars on black, fitted and centred (letterboxed), the title the file's name (data). It plays on opening. While paused, scrubbing and for 3 s after a key, a band over the picture's bottom shows a progress bar and the time (`0:02/0:04`), with a pause sign when paused. Full screen keeps portrait clips upright and shows landscape clips turned a quarter counter-clockwise (its top at the screen's left, as the stock player) and alone; the band along the bottom of the picture shows only while scrubbing and for 2 s after a seek, scrub, play or pause. A sound the player can't decode: the toast *No sound: MP2* (the codec), and the picture plays. A video that can't play: the empty state *Can't play the video* and why (*Video too large*, *Not enough memory*, *The file is damaged or not a video*, *This video's picture format isn't supported*, *Can't read the file*). The screen stays on while it plays (`fw89_app_keep_screen_on`); a call pauses it. Leaving the app saves the position and closes the decoder to make room for other apps. Returning reopens the clip paused at the nearest available seek point; a video chosen in Files opens alone, not after it | Centre (the centre softkey: Play or Pause): play/pause; at the end, again from the start. Left/Right held: scrub back/forward (2 s steps, 5 s after 3 s, 10 s after 6 s), one seek at the release; pressed: the previous/next video in the folder (by name, wrapping). Up/Down and the volume keys: the volume (the HUD). `#` (released before it is held): full screen on/off. `*`: the technical overlay on/off (at the picture's top left the file's name, a long one with its middle left out and its extension kept, and four lines: frames shown a second against the file's rate and the drops, coded and drawn size, the picture's codec, profile, level and bit rate, the sound's; [../video.md](../video.md)). `5`: Info. Left softkey: Options. Right softkey, END held: back to Files |
-| `video+sheet` | Rotate, Info, Smoother video / Full detail, Compact view / Fit to screen (also `0`), Start full screen / Start with bars, and on S75 Direct LCD (test) / Normal display | as options sheets |
+| `video+sheet` | Rotate, Info, Smoother video / Full detail, Compact view / Fit to screen (also `0`), Start full screen / Start with bars, and on S75 Direct LCD (test) / Normal display; then Send by Bluetooth, Show in Files, Delete ([Gallery](#gallery)). A video that can't play has only Start full screen and the last three | as options sheets |
 | `video-info` | Name, format (*3GP*), picture (*H.263, 176 × 144*, *shown at half size or less* when decoded smaller), picture profile (*High, level 4.1*; *Advanced Simple, level 5*; where known), pixel format (*yuv420p*), shown size (*240 × 180*, as drawn now), frame rate, picture bit rate, sound (*AAC, 16 kHz, mono*; *None*; *Vorbis (not played)*), sound profile (*LC*, *HE-AAC*, *HE-AACv2*; AAC), sound bit rate, duration, dropped frames (*3 of 120*), file size. Opening it pauses the video | scroll; Back |
 
 ### Documents
@@ -1465,7 +1477,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Call vibration, Message vibration, Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys and a headset's change Media from anywhere, also on the open page | Up/Down choose, Left/Right change, centre toggles |
 | `display` | Brightness and Backlight | Left/Right adjusts brightness. Centre opens Backlight |
-| `appearance` | [Color scheme](themes.md), [Icons](icon-packs.md), Fonts, Wallpaper, Status bar, Idle widgets, 3×3 menu and Task Switcher | Centre opens a page, restores the scheme's wallpaper or toggles 3×3 |
+| `appearance` | [Color scheme](themes.md), [Icons](icon-packs.md), Fonts, Wallpaper, Status bar, Idle widgets, 3×3 menu and Task Switcher | Centre opens a page or toggles 3×3; on Wallpaper it asks: Choose picture (the [file picker](#folder-picker)) or Default, the scheme's |
 | `status-bar` | CPU Freq and %, Free RAM and Battery % ([status bar](#status-bar)) | Centre toggles a reading or opens Battery % |
 | `settings/switcher` | Task Switcher in Appearance sets the [switcher's look](#running-apps-and-the-switcher) | Centre selects Cards or List |
 | `fonts` | System font, Bold font, Clock font, Install TTF, Restore defaults and Remove font | Centre opens the selected action |
@@ -2037,7 +2049,8 @@ and sums stay in pieces.
   bottom left corner. In the firmware it is an image, not drawn: packed in the
   flash, and unpacked into RAM while it is used. A picture of the user's (JPEG or
   PNG, `fw89_wallpaper_set`) replaces it: mediad's decoders fit it to the screen, cropping the
-  middle, once, and the result is kept as RGB565 in `/data/fw89var/settings/wallpaper`.
+  middle, once, and the result is kept as RGB565 in `/data/fw89var/settings/wallpaper`. Over it the idle screen's
+  texts have an outline of 1 px in the scheme's background colour, so a light picture can't hide them.
 - **Covers:** songs without art get a neutral placeholder with a note icon.
 - **Type:** two densities, `compact` and `regular`:
 

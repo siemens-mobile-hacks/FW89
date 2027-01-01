@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# The screen recorder started from Running apps (doc/ui/README.md, "Screen recorder"): a toast
+# says how to stop it, and Running apps says so while it records; host only:
+# ctest ui.screenrec.<board>, ui.square_screenrec.s75.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0
+ui disk tree
+ui app-open files
+key app_switcher
+expect switcher
+shot idle
+key 0
+await files/drives+toast
+text @screenrec.started
+shot started
+key app_switcher
+expect switcher
+text @screenrec.switcher_hint
+shot recording
+# The time in Running apps isn't in the clip: 1.2 s of the host's.
+wait 6000
+recorded 0
+key 0
+wait 300
+key app_switcher
+expect switcher
+shot stopped

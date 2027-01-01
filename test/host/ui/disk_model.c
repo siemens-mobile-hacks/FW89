@@ -10,6 +10,7 @@
  *                     f.txt, d.txt write-protected; on the phone Sub/s1.txt, a.txt and b.txt
  *   lose PATH         another program deletes the file or folder; put PATH TEXT: or writes a file
  *   grow PATH KIB     the file's size
+ *   photo NAME PATH MINUTE  puts test/ui/pictures/NAME there, taken at that minute
  *   config            the drive Config is there, empty
  *   favorite N PATH   writes PATH over favorite N (from 0) in the settings Files has saved
  *   space DRIVE KIB   what is free on phone or card; "-" as much as needed
@@ -456,6 +457,15 @@ static int has(const char *path, const char *want) {
 	return -1;
 }
 
+static int photo(const char *name, const char *path, int minute) {
+	char from[1024], to[1024], cmd[4096];
+	real(to, path);
+	snprintf(from, sizeof(from), "%s/%s", TEST_PICTURES, name);
+	snprintf(cmd, sizeof(cmd), "mkdir -p \"$(dirname '%s')\" && cp '%s' '%s'", to, from, to);
+	struct timespec when[2] = {{1796000000 + minute * 60, 0}, {1796000000 + minute * 60, 0}};
+	return system(cmd) || utimensat(AT_FDCWD, to, when, 0) ? -1 : 0;
+}
+
 static int command(fw89_app *app, int argc, char *argv[]) {
 	char p[1024];
 	struct stat st;
@@ -464,6 +474,8 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		for (char *c = argv[i]; *c; c++)
 			if (*c == '_')
 				*c = ' ';
+	if (argc == 4 && !strcmp(argv[0], "photo"))
+		return photo(argv[1], argv[2], atoi(argv[3]));
 	if (!strcmp(argv[0], "tree")) {
 		tree();
 		return 0;

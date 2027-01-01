@@ -5,7 +5,6 @@
  * screen; every list follows the library when mediad scans again (music.c rebuilds it).
  */
 #include <fw89/system/app.h>
-#include <fw89/system/bluetooth.h>
 #include <fw89/bluetooth.h>
 #include <fw89/system/ui.h>
 #include <errno.h>
@@ -16,6 +15,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <fw89/system/file_actions.h>
 #include "music.h"
 
 /* Row texts: the row functions fill one row at a time, and the UI copies them. */
@@ -168,25 +168,6 @@ static void set_ringtone(const char *path) {
 		fw89_toast_show(fw89_tr("music.ringtone_set"), FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
 }
 
-/* Files has the list of devices and the transfer. What keeps it from sending is said here, so that
-   it doesn't come in front for nothing. */
-static void send_song(const char *path) {
-	struct fw89_bluetooth_status st;
-	char peers[64][18], arg[MUSIC_PATH + 5];
-	fw89_bluetooth_get_status(&st);
-	if (st.state != FW89_BLUETOOTH_READY) {
-		fw89_error_show(fw89_tr(st.state == FW89_BLUETOOTH_OFF ? "files.enable_bt" : "files.bt_changed"));
-		return;
-	}
-	if (!fw89_bluetooth_bonds((char *)peers, sizeof(peers))) {
-		fw89_error_show(fw89_tr("files.pair_bt"));
-		return;
-	}
-	snprintf(arg, sizeof(arg), "send:%s", path);
-	if (fw89_app_start("files", arg) < 0)
-		fw89_error_show(fw89_tr("files.cant_open"));
-}
-
 /* Out of the queue, wherever it is there: as a song of the library, or as a file that was opened
    (their numbers come after the library's songs). */
 static void dequeue_file(const char *path) {
@@ -285,7 +266,7 @@ void music_song_act(fw89_screen *s, uint32_t song, int i) {
 	if (act == ACT_RINGTONE)
 		set_ringtone(path);
 	else if (act == ACT_SEND)
-		send_song(path);
+		file_send(path);
 	else
 		ask_delete(s, path);
 }

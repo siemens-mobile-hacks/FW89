@@ -23,7 +23,8 @@
   "build": {
     "firmware": true,
     "sources": [
-      "apps/video/video.c"
+      "apps/video/video.c",
+      "apps/files/file_actions.c"
     ]
   }
 }

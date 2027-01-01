@@ -121,6 +121,11 @@ key soft_left
 expect camera/settings
 shot video-settings
 key soft_right
+ui camera_model result 28
+key center
+until camera_model settled
+shot video-full
+ui camera_model result 0
 ui camera_model time 12
 key center
 wait 300

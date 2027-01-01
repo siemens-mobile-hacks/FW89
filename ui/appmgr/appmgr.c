@@ -1487,6 +1487,7 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_set_width(gap, 0);
 	lv_obj_set_flex_grow(gap, 1);
 	home_widget(c, fw89_idle_get(false), compact_clock);
+	ui_wallpaper_outline(c);
 }
 
 static void home_build(fw89_screen *s) {
@@ -2192,13 +2193,15 @@ static const struct fw89_screen_definition menu_def = {
 
 /* --- App switcher --------------------------------------------------------------------------- */
 
+static bool recording; /* the screen: since its first picture */
+
 static void sw_body(fw89_screen *s, lv_obj_t *body) {
 	struct fw89_app *run[CARD_MAX];
 	unsigned n = running(run);
 	if (sw_focus >= n)
 		sw_focus = n - 1;
 	sw_stale = false;
-	sw_view_build(s, body, &(struct sw_view){run, n, sw_focus, &idle_card});
+	sw_view_build(s, body, &(struct sw_view){run, n, sw_focus, &idle_card, recording});
 }
 
 /* A is about to close: the focus stays on its card, and a question was about the apps before. */
@@ -2245,7 +2248,7 @@ bool fw89_screenrec_shortcut(void) {
 #ifndef FW89_SGOLD_SHELL
 static struct fw89_key last_key;
 static uint32_t key_at;
-static bool collecting, first_sample = true;
+static bool collecting;
 int fw89_screenrec_poll(
         bool paused, unsigned indicator, bool keys, struct fw89_screenrec_stats *stats) {
 	fw89_screen *s = ui_front();
@@ -2253,8 +2256,8 @@ int fw89_screenrec_poll(
 	               ui_editor_secret(s);
 	if (ui_sysmodal_get() == UI_SYS_SHUTDOWN || ui_call_live() || ui_ring_on())
 		return -EINTR;
-	if (first_sample) {
-		first_sample = false;
+	if (!recording) {
+		recording = true;
 		ui_toast_dismiss();
 	}
 	paused |= blocked;
@@ -2262,16 +2265,17 @@ int fw89_screenrec_poll(
 	if (!collecting || sw_open)
 		last_key.type = 0;
 	uint32_t count;
-	const uint16_t *px = paused || sw_open ? NULL : ui_port_frame(&count);
+	/* The switcher isn't in the clip, nor is the time in it. */
+	bool held = paused || sw_open;
+	const uint16_t *px = held ? NULL : ui_port_frame(&count);
 	int err = fw89_screenrec_update(
-	        px, paused, stats, last_key.type && ui_ms() - key_at < 550 ? &last_key : NULL);
+	        px, held, stats, last_key.type && ui_ms() - key_at < 550 ? &last_key : NULL);
 	if (!ui_port_record(true, indicator, paused, stats->ms / 1000))
 		return -ENOMEM;
 	return err;
 }
 void fw89_screenrec_hide(void) {
-	collecting = false;
-	first_sample = true;
+	collecting = recording = false;
 	last_key.type = 0;
 	ui_port_record(false, 0, false, 0);
 }
@@ -2335,7 +2339,7 @@ static void sw_close_others(fw89_screen *s, bool yes) {
 	(void)s;
 	if (!yes || sw_focus >= n)
 		return;
-	const struct sw_view v = {run, n, sw_focus, &idle_card};
+	const struct sw_view v = {run, n, sw_focus, &idle_card, recording};
 	const struct fw89_app *kept = run[sw_focus];
 	for (unsigned i = 0; i < n; i++)
 		if (run[i] != kept && sw_closable(&v, i))
@@ -2351,7 +2355,7 @@ static void sw_close_others(fw89_screen *s, bool yes) {
 static void sw_key(const struct fw89_key *k) {
 	struct fw89_app *run[CARD_MAX];
 	unsigned n = running(run);
-	const struct sw_view v = {run, n, sw_focus, &idle_card};
+	const struct sw_view v = {run, n, sw_focus, &idle_card, recording};
 	bool press = k->type == FW89_KEY_PRESS;
 	if (sw_s->ov != UI_OV_NONE) {
 		ui_screen_key(sw_s, k);

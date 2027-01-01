@@ -1,15 +1,16 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * What Gallery (apps/gallery/gallery.c, included) shows without a picture: that no card is in, or
- * that there is none; what it gives Pictures: the album, in its order; and that the UI never waits
- * for the worker while that reads a file.
+ * What Gallery (apps/gallery/gallery.c, included) shows without a picture; what it gives Pictures:
+ * the album, in its order; that the UI never waits for the worker while that reads a file; that it
+ * finds what changed while another app was in front, without reading a file when nothing did; that
+ * it has the folder the Camera saves in; and that a deleted picture leaves it.
  *
  *   test_gallery_app WORKDIR
  */
 #include <fw89/system/bus.h>
 #include <fw89/system/picture.h>
 #include <fw89/system/fs.h>
-#include "sdk_stand_in_files.h"
+#include "sdk_stand_in_actions.h"
 
 #include <pthread.h>
 #include <stdatomic.h>
@@ -19,7 +20,7 @@
 static struct fw89_surface area = {.width = 240, .height = 240, .stride = 240};
 static struct fw89_status status;
 static fw89_event_callback on_ev;
-static char started[256];
+static char camera_saves[64]; /* the Camera's setting */
 
 struct fw89_surface *fw89_surface_create(int w, int h) {
 	(void)w;
@@ -48,12 +49,13 @@ bool fw89_picture_name(const char *name) {
 }
 /* A read that takes as long as the test wants: opens wait while stuck is set. */
 static atomic_bool stuck, cancelled;
-static atomic_int reading;
+static atomic_int reading, read_all;
 int fw89_picture_open(
         const char *path, const struct fw89_picture_options *o, struct fw89_picture **out) {
 	(void)path;
 	*out = NULL;
 	atomic_fetch_add(&reading, 1);
+	atomic_fetch_add(&read_all, 1);
 	while (atomic_load(&stuck))
 		usleep(1000);
 	atomic_store(&cancelled, !o->progress(0, o->context));
@@ -89,9 +91,17 @@ fw89_element fw89_panel_add_text(
 	(void)text;
 	return parent;
 }
-int fw89_app_start(const char *id, const char *arg) {
-	snprintf(started, sizeof(started), "%s %s", id, arg);
+int fw89_settings_open(const struct fw89_settings_definition *d, fw89_settings **out) {
+	CHECK(!strcmp(d->name, "camera") && d->count == 1 && !strcmp(d->settings->name, "location"));
+	*out = (fw89_settings *)camera_saves;
 	return 0;
+}
+int fw89_settings_get_string(fw89_settings *st, uint16_t id, char *buf, size_t len) {
+	CHECK(id == 7); /* KEY_LOCATION of apps/camera/prefs.c */
+	return snprintf(buf, len, "%s", (const char *)st);
+}
+void fw89_settings_close(fw89_settings *st) {
+	(void)st;
 }
 void fw89_status_get(struct fw89_status *out) {
 	*out = status;
@@ -150,6 +160,127 @@ static void unstick(pthread_t t) {
 	CHECK(atomic_load(&cancelled));
 }
 
+/* Another app was in front. */
+static void back(void) {
+	fw89_app_gallery.resume(&the_app);
+	CHECK(!the_app.top->empty); /* the album stays while it looks */
+	scanned();
+}
+
+static const char *focused(void) {
+	return fw89_path_file_name(g->shown.items[g->at].path);
+}
+
+static void press(enum fw89_key_role role) {
+	key(the_app.top, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = role});
+}
+
+static void test_changes(void) {
+	CHECK(system("rm -rf data card && mkdir -p data/Pictures/trip card P &&"
+	             "touch -d 2020-01-02 data/Pictures/a.jpg; touch -d 2020-01-03 data/Pictures/b.jpg;"
+	             "touch -d 2020-01-01 data/Pictures/trip/c.jpg") == 0);
+	choose(the_app.top, ALL);
+	scanned();
+	press(FW89_KEY_ROLE_RIGHT);
+	CHECK(g->shown.count == 3 && !strcmp(focused(), "a.jpg"));
+
+	int before = atomic_load(&read_all);
+	back();
+	CHECK(atomic_load(&read_all) == before && !strcmp(focused(), "a.jpg"));
+
+	/* A new photo, and one deleted in Files. */
+	CHECK(system("touch -d 2020-01-04 data/Pictures/n.jpg") == 0);
+	back();
+	CHECK(g->shown.count == 4 && g->at == 2 && !strcmp(focused(), "a.jpg"));
+	unlink("data/Pictures/trip/c.jpg");
+	unlink("data/Pictures/a.jpg");
+	back();
+	CHECK(g->shown.count == 2 && g->at == 1 && !strcmp(focused(), "b.jpg"));
+
+	/* To another page while it looks: that page comes first, and then the look. */
+	CHECK(system("for i in 1 2 3 4 5 6 7 8 9; do touch -d 2019-01-0$i data/Pictures/$i.jpg; done") == 0);
+	back();
+	CHECK(g->shown.count == 11 && g->at == 1);
+	unlink("data/Pictures/9.jpg");
+	fw89_app_gallery.resume(&the_app);
+	press(FW89_KEY_ROLE_UP);
+	scanned();
+	CHECK(g->shown.count == 10 && g->at == 9 && g->page == 9 && !strcmp(focused(), "1.jpg"));
+}
+
+/* The folder chosen in the Camera; also one that holds Pictures. */
+static void test_camera_folder(void) {
+	CHECK(system("rm -rf data && mkdir -p data/Pictures data/Screenshots &&"
+	             "touch P/p.jpg data/Pictures/a.jpg data/Screenshots/s.jpg") == 0);
+	strcpy(camera_saves, "P");
+	choose(the_app.top, ALL);
+	scanned();
+	CHECK(g->shown.count == 3);
+	choose(the_app.top, PHOTOS);
+	scanned();
+	CHECK(g->shown.count == 2);
+	choose(the_app.top, SHOTS);
+	scanned();
+	CHECK(g->shown.count == 1);
+	strcpy(camera_saves, "data");
+	choose(the_app.top, ALL);
+	scanned();
+	CHECK(g->shown.count == 2);
+	camera_saves[0] = 0;
+	unlink("P/p.jpg");
+}
+
+static void ask_delete(const char *name) {
+	press(FW89_KEY_ROLE_SOFT_LEFT);
+	pick(the_app.top, "files.delete");
+	CHECK(!strcmp(asked_about, name));
+}
+
+static void test_options(void) {
+	CHECK(system("rm -rf data && mkdir -p data/Pictures && cd data/Pictures &&"
+	             "touch -d 2020-01-03 c.jpg; touch -d 2020-01-02 b.jpg; touch -d 2020-01-01 a.jpg") == 0);
+	choose(the_app.top, ALL);
+	scanned();
+	press(FW89_KEY_ROLE_RIGHT);
+	press(FW89_KEY_ROLE_SOFT_LEFT);
+	CHECK(!strcmp(sheet_items, "gallery.all|gallery.photos|gallery.shots|gallery.refresh|"
+	                           "files.send_bt|files.show|files.delete|"));
+	pick(the_app.top, "files.show");
+	CHECK(!strcmp(started, "files data/Pictures/b.jpg"));
+	pick(the_app.top, "files.send_bt");
+	CHECK(!strcmp(started, "files send:data/Pictures/b.jpg"));
+
+	ask_delete("b.jpg");
+	answer(the_app.top, false);
+	scanned();
+	CHECK(g->shown.count == 3 && !access("data/Pictures/b.jpg", F_OK));
+	/* The one asked about, though the focus has moved. */
+	ask_delete("b.jpg");
+	press(FW89_KEY_ROLE_RIGHT);
+	answer(the_app.top, true);
+	scanned();
+	CHECK(access("data/Pictures/b.jpg", F_OK) && g->shown.count == 2 && !strcmp(focused(), "a.jpg"));
+	int before = atomic_load(&read_all);
+	back();
+	CHECK(atomic_load(&read_all) == before); /* it knew */
+
+	/* While a file is being read. */
+	ask_delete("a.jpg");
+	atomic_store(&stuck, true);
+	load_page();
+	pthread_t t = get_stuck();
+	answer(the_app.top, true);
+	unstick(t);
+	scanned();
+	CHECK(g->shown.count == 1 && !strcmp(focused(), "c.jpg"));
+	ask_delete("c.jpg");
+	answer(the_app.top, true);
+	scanned();
+	CHECK(the_app.top->empty && !strcmp(empty_line, "gallery.empty"));
+	press(FW89_KEY_ROLE_SOFT_LEFT);
+	CHECK(!strstr(sheet_items, "files."));
+}
+
 static void card(uint8_t state) {
 	struct fw89_event ev = {.type = FW89_EVENT_CARD};
 	status.card = ev.data.card.state = state;
@@ -166,17 +297,16 @@ int main(int argc, char **argv) {
 	status.card = FW89_CARD_NONE;
 	CHECK(fw89_app_gallery.create(&the_app) == 0);
 	scanned();
-	CHECK(the_app.top->empty && !strcmp(empty_line, "files.no_card"));
+	CHECK(the_app.top->empty && !strcmp(empty_line, "gallery.empty"));
+	CHECK(!strcmp(empty_hint, "shot.hint"));
 	card(FW89_CARD_MOUNTED);
 	CHECK(the_app.top->empty && !strcmp(empty_line, "gallery.empty"));
-	card(FW89_CARD_NONE);
-	CHECK(the_app.top->empty && !strcmp(empty_line, "files.no_card"));
 
 	/* The phone's own pictures need no card. */
 	CHECK(system("touch data/Pictures/a.jpg") == 0);
 	card(FW89_CARD_MOUNTED);
 	card(FW89_CARD_NONE);
-	CHECK(!the_app.top->empty && g->count == 1);
+	CHECK(!the_app.top->empty && g->shown.count == 1);
 
 	/* The newest first, whatever their names. */
 	CHECK(system("touch -d 2020-01-02 data/Pictures/a.jpg; touch -d 2020-01-03 data/Pictures/b.jpg;"
@@ -198,7 +328,7 @@ int main(int argc, char **argv) {
 	CHECK(the_app.top->empty && !strcmp(empty_line, "gallery.scan"));
 	unstick(t);
 	scanned();
-	CHECK(!the_app.top->empty && g->count == 1);
+	CHECK(!the_app.top->empty && g->shown.count == 1);
 
 	atomic_store(&stuck, true);
 	choose(the_app.top, ALL);
@@ -212,7 +342,11 @@ int main(int argc, char **argv) {
 	fire_timers();
 	unstick(t);
 	scanned();
-	CHECK(g->count == 4);
+	CHECK(g->shown.count == 4);
+
+	test_changes();
+	test_camera_folder();
+	test_options();
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);
 	fw89_app_gallery.destroy(&the_app);

@@ -28,6 +28,8 @@
 #include <fw89/fw89.h>
 #include <fw89/system/download.h>
 
+#include <fw89/system/file_actions.h>
+
 #define PATH_MAX_LEN 512
 #define ZOOM_PIXELS  (1024u * 1024u) /* an animation's copy, for every zoom */
 #define POLL_MS      20
@@ -404,6 +406,17 @@ struct cached {
 	uint32_t took, peak, used;
 };
 
+enum option {
+	FULL_SCREEN,
+	ZOOM_IN,
+	ZOOM_OUT,
+	ROTATE,
+	INFO,
+	WALLPAPER,
+	OWN_OPTIONS, /* then enum file_action's */
+	OPTIONS = OWN_OPTIONS + FILE_ACTIONS
+};
+
 struct viewer {
 	fw89_app *app;
 	fw89_screen *s;
@@ -414,6 +427,7 @@ struct viewer {
 	bool full, building, has_img, paused; /* has_img: img is on the screen */
 	bool reopen;                          /* the pause ended the open job */
 	char pill[24];                        /* the title's pill: "2/5", or the zoom */
+	uint8_t offered[OPTIONS];             /* what each row of the options does */
 	uint16_t centre;                      /* the centre softkey's icon */
 	int poll, frame_timer;
 	/* The folder's pictures, by name; or Gallery's, in its order, with an empty dir. */
@@ -1725,30 +1739,60 @@ static void set_wallpaper(struct viewer *v) {
 		fw89_toast_show(fw89_tr("pictures.wallpaper_set"), FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
 }
 
-static const char *const option_keys[] = {"pictures.full_screen", "pictures.zoom_in",
-        "pictures.zoom_out", "pictures.rotate", "pictures.info", "pictures.wallpaper"};
-#define N_OPTIONS (sizeof(option_keys) / sizeof(option_keys[0]))
+/* The next picture takes the place of the one deleted. */
+static void delete_shown(fw89_screen *s, const char *path) {
+	struct viewer *v = viewer_of(fw89_screen_app(s));
+	if (strcmp(path, v->path)) { /* another one was opened meanwhile */
+		file_delete(path);
+		return;
+	}
+	leave_current(v);
+	if (file_delete(path)) {
+		if (v->n < 2) {
+			fw89_screen_pop(s);
+			return;
+		}
+		free(v->names[v->at]);
+		v->n--;
+		memmove(v->names + v->at, v->names + v->at + 1, (v->n - v->at) * sizeof(*v->names));
+		v->at %= v->n;
+	}
+	open_current(v);
+}
+
+static const char *const option_keys[OWN_OPTIONS] = {[FULL_SCREEN] = "pictures.full_screen",
+        [ZOOM_IN] = "pictures.zoom_in", [ZOOM_OUT] = "pictures.zoom_out",
+        [ROTATE] = "pictures.rotate", [INFO] = "pictures.info", [WALLPAPER] = "pictures.wallpaper"};
 
 static void option_chosen(fw89_screen *s, int i) {
 	struct viewer *v = viewer_of(fw89_screen_app(s));
-	switch (i) {
-		case 0:
+	switch (i < 0 ? i : v->offered[i]) {
+		case FULL_SCREEN:
 			toggle_full(v);
 			break;
-		case 1:
+		case ZOOM_IN:
 			zoom_by(v, 1);
 			break;
-		case 2:
+		case ZOOM_OUT:
 			zoom_by(v, -1);
 			break;
-		case 3:
+		case ROTATE:
 			rotate(v);
 			break;
-		case 4:
+		case INFO:
 			push_info(v);
 			break;
-		case 5:
+		case WALLPAPER:
 			set_wallpaper(v);
+			break;
+		case OWN_OPTIONS + FILE_SEND:
+			file_send(v->path);
+			break;
+		case OWN_OPTIONS + FILE_SHOW:
+			file_show(v->path);
+			break;
+		case OWN_OPTIONS + FILE_DELETE:
+			file_ask_delete(s, v->path, delete_shown);
 			break;
 		default:
 			break;
@@ -1756,10 +1800,22 @@ static void option_chosen(fw89_screen *s, int i) {
 }
 
 static void options(struct viewer *v) {
-	const char *items[N_OPTIONS];
-	for (size_t i = 0; i < N_OPTIONS; i++)
-		items[i] = fw89_tr(option_keys[i]);
-	fw89_sheet(v->s, fw89_tr("ui.options"), items, N_OPTIONS, 0, option_chosen);
+	const char *items[OPTIONS];
+	unsigned n = 0;
+	for (unsigned i = 0; i < OWN_OPTIONS; i++) {
+		if (v->err && i != INFO)
+			continue;
+		items[n] = fw89_tr(option_keys[i]);
+		v->offered[n++] = (uint8_t)i;
+	}
+	for (unsigned a = 0; a < FILE_ACTIONS && !store_preview(v->path); a++) {
+		/* A listing under way may still bring the file back. */
+		if (!file_action_offered(a) || (a == FILE_DELETE && v->lister))
+			continue;
+		items[n] = file_action_label(a);
+		v->offered[n++] = (uint8_t)(OWN_OPTIONS + a);
+	}
+	fw89_sheet(v->s, fw89_tr("ui.options"), items, n, 0, option_chosen);
 }
 
 static void pan(struct viewer *v, int dx, int dy) {

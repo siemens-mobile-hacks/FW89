@@ -8,6 +8,7 @@ struct sw_view {
 	struct fw89_app *const *run; /* most recently used first */
 	unsigned n, focus;
 	const struct fw89_app *idle; /* the idle screen's own among them */
+	bool recording;              /* the screen */
 };
 
 /* The size of a card's picture. */

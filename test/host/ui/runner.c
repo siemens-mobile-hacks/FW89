@@ -77,6 +77,7 @@
  *                        default test one, 490154203237518)
  *   text @KEY|TEXT       (host) a visible label reads so: the string KEY, or TEXT; more than one
  *                        with | between them: any of them
+ *   recorded SECONDS     (host) the screen is being recorded, and the clip is that long
  *   label WORD dots|fits|waits|moves  (host) the visible label that begins with WORD is cut off
  *                        with dots, is whole, scrolls but is at its beginning, or has moved on
  *   rests MS             (host) neither the UI's tick nor an LVGL timer is due within the next MS
@@ -772,16 +773,19 @@ uint32_t ui_port_us(void) {
 	return now_ms * 1000u;
 }
 
+static bool recorded; /* the screen, by the recorder */
+static unsigned recorded_s;
+
 bool ui_port_record(bool active, unsigned indicator, bool paused, unsigned seconds) {
-	(void)active;
 	(void)indicator;
 	(void)paused;
-	(void)seconds;
+	recorded = active;
+	recorded_s = seconds;
 	return true;
 }
 const uint16_t *ui_port_frame(uint32_t *frames) {
 	*frames = 0;
-	return NULL;
+	return recorded ? fb : NULL;
 }
 
 void ui_port_alarm(int64_t utc) {
@@ -1464,6 +1468,9 @@ int main(int argc, char *argv[]) {
 			}
 			if (!on)
 				fail(walk, lineno, "the text is not on the screen");
+		} else if (!strcmp(av[0], "recorded") && ac == 2) {
+			if (!recorded || recorded_s != strtoul(av[1], NULL, 10))
+				fail(walk, lineno, "the clip has another length, or nothing records");
 		} else if (!strcmp(av[0], "label") && ac == 3) {
 			const char *state = label_state(av[1]);
 			if (strcmp(state, av[2])) {

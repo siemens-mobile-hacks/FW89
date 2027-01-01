@@ -17,7 +17,7 @@ enum key {
 	KEY_VIDEO_SIZE,
 	KEY_VIDEO, /* the viewfinder's mode, not a row */
 	KEY_VIDEO_FORMAT,
-	KEY_LOCATION,
+	KEY_LOCATION, /* Gallery reads it too, by its number */
 	KEY_VIDEO_PREVIEW,
 	KEY_EXPOSURE,
 	KEY_FLASH,

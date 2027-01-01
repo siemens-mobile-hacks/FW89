@@ -61,31 +61,35 @@ static void hint(lv_obj_t *row, const char *key, const char *text, enum ui_color
 }
 
 /* The key hints: # closes the app in focus, * saves a screenshot of the screen under the switcher.
-   NULL when neither applies. */
+   While the screen is recorded, in their place, how to stop that: there is no room for all three.
+   NULL when none applies. */
 static lv_obj_t *hint_row(
-        lv_obj_t *parent, bool kill, enum ui_color key_c, enum ui_color text_c) {
+        lv_obj_t *parent, const struct sw_view *v, enum ui_color key_c, enum ui_color text_c) {
+	bool kill = sw_closable(v, v->focus);
 	if (!kill && UI_SHELL_ONLY)
 		return NULL;
 	lv_obj_t *h = ui_row(parent, UI_SPACE_XS + 1);
-	if (kill)
+	if (v->recording)
+		hint(h, "0", ui_tr("screenrec.switcher_hint"), key_c, text_c);
+	else if (kill)
 		hint(h, "#", ui_tr("ui.switcher_kill"), key_c, text_c);
-	if (!UI_SHELL_ONLY)
+	if (!UI_SHELL_ONLY && !v->recording)
 		hint(h, "*", ui_tr("shot.switcher_hint"), key_c, text_c);
 	lv_obj_set_ignore_layout(h, true);
 	return h;
 }
 
 /* Above the softkeys. */
-static void hints(lv_obj_t *body, bool kill) {
-	lv_obj_t *h = hint_row(body, kill, UI_C_TEXT, UI_C_TEXT2);
+static void hints(lv_obj_t *body, const struct sw_view *v) {
+	lv_obj_t *h = hint_row(body, v, UI_C_TEXT, UI_C_TEXT2);
 	if (h)
 		lv_obj_align(h, LV_ALIGN_BOTTOM_MID, 0, -UI_SPACE_XS);
 }
 
 /* In place of the title and the counter, which leaves the square screen's body to the list. */
-static void header_hints(fw89_screen *s, bool kill) {
+static void header_hints(fw89_screen *s, const struct sw_view *v) {
 	lv_obj_t *h =
-	        hint_row(s->header, kill, UI_C_HEADER_FOREGROUND, UI_C_HEADER_SECONDARY_FOREGROUND);
+	        hint_row(s->header, v, UI_C_HEADER_FOREGROUND, UI_C_HEADER_SECONDARY_FOREGROUND);
 	if (!h)
 		return;
 	lv_obj_set_hidden(lv_obj_get_child(s->header, 0), true);
@@ -270,9 +274,9 @@ void sw_view_build(fw89_screen *s, lv_obj_t *body, const struct sw_view *v) {
 	else
 		cards(body, v);
 	if (as_list && UI_SQUARE && s->header)
-		header_hints(s, sw_closable(v, v->focus));
+		header_hints(s, v);
 	else
-		hints(body, sw_closable(v, v->focus));
+		hints(body, v);
 }
 
 /* --- Closing the others ----------------------------------------------------------------------- */

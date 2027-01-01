@@ -146,6 +146,39 @@ bool ui_wallpaper_custom(void) {
 	return W.custom;
 }
 
+static void outline(lv_event_t *e) {
+	lv_obj_t *label = lv_event_get_current_target_obj(e);
+	if (lv_event_get_code(e) == LV_EVENT_REFR_EXT_DRAW_SIZE) {
+		lv_event_set_ext_draw_size(e, 1);
+		return;
+	}
+	static const int8_t around[][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+	lv_draw_label_dsc_t text;
+	lv_draw_label_dsc_init(&text);
+	lv_obj_init_draw_label_dsc(label, LV_PART_MAIN, &text);
+	text.text = lv_label_get_text(label);
+	text.color = ui_color(UI_C_BG);
+	for (unsigned i = 0; i < sizeof(around) / sizeof(around[0]); i++) {
+		lv_area_t at;
+		lv_obj_get_content_coords(label, &at);
+		lv_area_move(&at, around[i][0], around[i][1]);
+		lv_draw_label(lv_event_get_layer(e), &text, &at);
+	}
+}
+
+void ui_wallpaper_outline(lv_obj_t *o) {
+	for (uint32_t i = 0; W.custom && i < lv_obj_get_child_count(o); i++) {
+		lv_obj_t *child = lv_obj_get_child(o, (int32_t)i);
+		if (lv_obj_check_type(child, &lv_label_class)) {
+			lv_obj_add_event_cb(child, outline, LV_EVENT_DRAW_MAIN_BEGIN, NULL);
+			lv_obj_add_event_cb(child, outline, LV_EVENT_REFR_EXT_DRAW_SIZE, NULL);
+			lv_obj_refresh_ext_draw_size(child);
+		} else if (!lv_obj_get_style_bg_opa(child, LV_PART_MAIN)) {
+			ui_wallpaper_outline(child);
+		}
+	}
+}
+
 /* Reads a stored picture into a new buffer; NULL if there is none or it is not whole. */
 static uint16_t *read_file(const char *path) {
 	struct wall_head h;
