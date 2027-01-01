@@ -75,6 +75,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_viewer.c" viewer)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_terminal.c" terminal)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_j2me.c" j2me)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_apps.c" apps j2me model)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_market.c" market model)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_menu.c" settings about apps contacts
 	alarm shortcuts music files j2me model)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_icon_art.c" icon_art)
@@ -693,6 +694,44 @@ foreach(board el71 s75)
 			--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-apps-${board}")
 		set_tests_properties(ui.texts_${lang}_apps.${board} PROPERTIES ENVIRONMENT
 			"ASAN_OPTIONS=detect_leaks=0;APPS_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/java-${lang}-${board}")
+	endforeach()
+	# The Store's Updates on the server and the update engine of market_model.c. None of its texts may
+	# be cut off, in any language on any screen.
+	set(mname ui_market_${board})
+	add_executable(${mname} runner.c market_model.c ${FW89_UI_SOURCES} ${sdk_srcs}
+		"${FW89_ROOT}/apps/market/market.c" "${FW89_ROOT}/apps/market/endpoint.c"
+		"${FW89_ROOT}/apps/market/url.c"
+		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table_market.c" "${gen}/ui_tokens.h")
+	add_dependencies(${mname} fw89_build_info_${board})
+	set_target_properties(${mname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${mname} PRIVATE ${dirs})
+	target_compile_definitions(${mname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_compile_options(${mname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(${mname} PRIVATE ${UI_SANITIZE}
+		-Wl,--wrap=fw89_build_commit,--wrap=fw89_release_enabled,--wrap=fw89_release_pending
+		-Wl,--wrap=fw89_release_cached,--wrap=fw89_release_cancel,--wrap=fw89_release_open
+		-Wl,--wrap=fw89_release_free,--wrap=fw89_release_commit,--wrap=fw89_release_check
+		-Wl,--wrap=fw89_store_run)
+	target_link_libraries(${mname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
+		${ui_link})
+	set(market_screens ${board})
+	if(board STREQUAL "s75")
+		list(APPEND market_screens square)
+	endif()
+	foreach(screen ${market_screens})
+		set(square "$<$<STREQUAL:${screen},square>:FW89_TEST_SQUARE=1>")
+		add_test(NAME ui.updates.${screen} COMMAND ${mname} --walk "${FW89_ROOT}/test/ui/updates.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/updates-${screen}" --data --prefix updates-
+			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${screen}")
+		set_tests_properties(ui.updates.${screen} PROPERTIES ENVIRONMENT
+			"${square};ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
+		foreach(lang en ru)
+			add_test(NAME ui.texts_${lang}_updates.${screen} COMMAND ${mname} --texts ${lang} --uncut
+				--walk "${FW89_ROOT}/test/ui/updates.walk" --data
+				--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-updates-${screen}")
+			set_tests_properties(ui.texts_${lang}_updates.${screen} PROPERTIES ENVIRONMENT
+				"${square};ASAN_OPTIONS=detect_leaks=0")
+		endforeach()
 	endforeach()
 	# The main menu, Other, speed dial and the picker with the real Settings, About and Apps
 	# (menu_model.c: a package and a Java program that come and go).

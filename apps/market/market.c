@@ -53,7 +53,7 @@ enum {
 static const char *const channels[] = {"market.stable", "market.testing"};
 static const char *const feeds[] = {"stable", "testing"};
 static const char *const modes[] = {"market.both", "market.only_firmware", "market.only_apps"};
-static const char *const methods[] = {"market.direct", "market.stage"};
+static const char *const methods[] = {"market.direct", "market.first"};
 
 /* Each parsed page borrows strings from its response. Keep the displayed result intact
  * while a new search is in progress. */
@@ -724,6 +724,10 @@ static void install_release(fw89_screen *s, bool disk) {
 	start(m, s, path, again.core_bytes);
 }
 
+static bool wide(void) {
+	return fw89_theme_size(FW89_SIZE_SCREEN_W) >= 200;
+}
+
 /* A build as the user knows it: "0.2.0 · 4e59af1", or its commit alone. */
 static const char *build_text(
         const struct market *m, const char *commit, bool testing, char buf[80]) {
@@ -1349,11 +1353,10 @@ static void build_detail(fw89_screen *s) {
 	const struct catalog_item *i = m->item;
 	const char *name = i->filename ? i->filename : *i->release ? i->release : i->file.version;
 	char text[1024], have[112], size[24], apps[64] = "";
-	bool wide = fw89_theme_size(FW89_SIZE_SCREEN_W) >= 200;
 	bool fits =
 	        fw89_text_part_width(FW89_TEXT_TITLE, name, strlen(name)) <=
 	        (fw89_theme_size(FW89_SIZE_SCREEN_W) - 2 * fw89_theme_size(FW89_SIZE_SIDE_PADDING)) *
-	                (wide ? 2 : 3) / 3;
+	                (wide() ? 2 : 3) / 3;
 	if (strcmp(i->file.version, fw89_build_commit()))
 		you_have(m, have, sizeof(have));
 	else
@@ -1363,7 +1366,7 @@ static void build_detail(fw89_screen *s) {
 		snprintf(apps, sizeof(apps), "%s · %s\n", fw89_tr("market.bundle"), size);
 	}
 	fw89_format_size(size, sizeof(size), i->file.size);
-	bool above = fits && wide;
+	bool above = fits && wide();
 	snprintf(text, sizeof(text), "%.200s%s%s%s%s\n%s\n\n%s · %s\n%s%s%.400s", fits ? "" : name,
 	        fits ? "" : "\n", above ? "" : i->file.version, above ? "" : " · ", channel_text(m, i),
 	        have, fw89_tr("market.firmware"), size, apps, *i->description ? "\n" : "",
@@ -1478,7 +1481,7 @@ static void build_row(const struct market *m, unsigned n, struct fw89_row *r) {
 	r->label = i->filename ? i->filename : *i->release ? i->release : i->file.version;
 	r->label_scrolls = true;
 	r->kind = FW89_ROW_DOUBLE;
-	if (fw89_theme_size(FW89_SIZE_SCREEN_W) >= 200) {
+	if (wide()) {
 		r->tail = FW89_ROW_TAIL_VALUE;
 		r->value = i->file.version;
 		if (mark)
@@ -1518,7 +1521,7 @@ static void list_row(fw89_screen *s, unsigned n, struct fw89_row *r) {
 	r->label_scrolls = true;
 	r->label = i->file.title;
 	r->icon = i->icon;
-	if (fw89_theme_size(FW89_SIZE_SCREEN_W) >= 200) {
+	if (wide()) {
 		r->tail = FW89_ROW_TAIL_VALUE;
 		r->value = p ? p->version : i->file.version;
 	}
@@ -1841,6 +1844,10 @@ static void updates_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 			r->kind = FW89_ROW_NOTE;
 			r->label = line;
 			r->second_line = NULL;
+			if (!*m->left.digest) {
+				you_have(m, line, sizeof(line));
+				break;
+			}
 			snprintf(line, sizeof(line), "%s",
 			        build_text(m, m->left.commit, m->left.testing, build));
 			if (m->left.apps) {
@@ -1850,9 +1857,10 @@ static void updates_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 			}
 			break;
 		case CHECK_UPDATE:
+			r->kind = FW89_ROW_SINGLE;
 			r->icon = FW89_ICON_ARROWS_CLOCKWISE;
 			r->label = fw89_tr("market.check");
-			you_have(m, line, sizeof(line));
+			r->second_line = NULL;
 			break;
 		case CHANNEL:
 			r->icon = FW89_ICON_TAG;
@@ -1876,6 +1884,8 @@ static void updates_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 			r->second_line = fw89_tr("market.all_builds_hint");
 			r->tail = FW89_ROW_TAIL_ARROW;
 	}
+	if (!wide()) /* the whole text instead */
+		r->icon = FW89_ICON_NONE;
 }
 
 static void updates_build(fw89_screen *s) {
@@ -1883,9 +1893,9 @@ static void updates_build(fw89_screen *s) {
 	m->channels = s;
 	bool pending = unfinished(m);
 	unsigned n = 0;
+	if (!pending || *m->left.commit)
+		m->menu[n++] = CAPTION;
 	if (pending) {
-		if (*m->left.commit)
-			m->menu[n++] = CAPTION;
 		m->menu[n++] = CONTINUE;
 		m->menu[n++] = CANCEL_UPDATE;
 	} else if (fw89_release_enabled()) {
@@ -2078,24 +2088,26 @@ static void found_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 			break;
 		}
 		case WHAT:
+			r->kind = FW89_ROW_SINGLE;
 			r->icon = FW89_ICON_SQUARES_FOUR;
-			r->label = fw89_tr("market.what");
-			r->second_line = fw89_tr(modes[m->shown_mode]);
+			r->label = fw89_tr(modes[m->shown_mode]);
 			r->tail = FW89_ROW_TAIL_ARROW;
 			break;
 		default:
+			r->kind = FW89_ROW_SINGLE;
 			r->icon = FW89_ICON_GEAR_SIX;
-			r->label = fw89_tr("market.how");
-			r->second_line = fw89_tr(methods[m->disk]);
+			r->label = fw89_tr(methods[m->disk]);
 			r->tail = FW89_ROW_TAIL_ARROW;
 	}
+	if (!wide())
+		r->icon = FW89_ICON_NONE;
 }
 
 static void found_build(fw89_screen *s) {
 	struct market *m = state(s);
 	const struct fw89_offer *o = &m->shown;
 	fw89_screen_set_title(s, fw89_tr("market.found"));
-	if (fw89_theme_size(FW89_SIZE_SCREEN_W) >= 200)
+	if (wide())
 		fw89_screen_set_title_badge(s, fw89_tr(channels[!strcmp(m->feed, feeds[TESTING])]));
 	unsigned n = 0;
 	m->menu[n++] = FOUND_CAPTION;

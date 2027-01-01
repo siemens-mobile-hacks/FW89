@@ -80,7 +80,8 @@
  *                        with dots, is whole, scrolls but is at its beginning, or has moved on
  *   host-only LINE       LINE here only (the emulator skips it); emu-only LINE is skipped here
  * --texts LANG runs the walk in that language to look at its texts only: what the screen cuts with
- * "…" is printed, and it fails if that is one of the interface's own strings. Nothing else fails.
+ * "…" is printed, and it fails if that is one of the interface's own strings, or with --uncut
+ * whatever it is, also if it only shows by scrolling. Nothing else fails.
  * The screen is written to OUT/<P>NAME.png either way. Exit status 1 on any mismatch.
  * Every SDK function is linked in through the API table (sdk/fw89_api_table.h).
  */
@@ -694,7 +695,7 @@ static int standin_start(void) {
 
 /* "--data": the settings' and the apps' files are in the output directory, none at first. */
 static void data_start(const char *dir) {
-	static const char *const files[] = {"alarm/list", "app-camera", "app-sounds",
+	static const char *const files[] = {"alarm/list", "app-camera", "app-market", "app-sounds",
 	        "calculator/prefs", "calendar/events-v2", "calendar/reminded", "calendar/reminders",
 	        "contacts/vcf", "keys/layout", "messages/draft", "missed/unseen", "shell/home"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
@@ -1069,6 +1070,7 @@ static const char *label_state(const char *word) {
 
 static const char *texts; /* --texts */
 static int cut_strings;
+static bool uncut; /* --uncut */
 static bool texts_off; /* the walk's "texts off" */
 
 static bool own_string(const char *text) {
@@ -1101,9 +1103,24 @@ static void cut_texts(const lv_obj_t *o, const char *walk, int lineno) {
 				return;
 		if (seen_n < sizeof(seen) / sizeof(seen[0]))
 			strcpy(seen[seen_n++], text);
-		bool own = own_string(text);
+		bool own = uncut || own_string(text);
 		cut_strings += own;
-		printf("%s %s:%d: %s\n", own ? "CUT" : "cut", walk, lineno, text);
+		lv_point_t size;
+		lv_text_get_size(&size, text, lv_obj_get_style_text_font(o, 0), 0, 0, LV_COORD_MAX,
+		        LV_TEXT_FLAG_NONE);
+		printf("%s %s:%d: %s (%d of %d px)\n", own ? "CUT" : "cut", walk, lineno, text,
+		        (int)lv_obj_get_content_width(o), (int)size.x);
+	}
+	if (uncut && lv_obj_check_type(o, &lv_label_class) &&
+	        lv_label_get_long_mode(o) == LV_LABEL_LONG_MODE_SCROLL) {
+		lv_point_t size;
+		lv_text_get_size(&size, l->text, lv_obj_get_style_text_font(o, 0), 0, 0, LV_COORD_MAX,
+		        LV_TEXT_FLAG_NONE);
+		if (size.x > lv_obj_get_content_width(o)) {
+			cut_strings++;
+			printf("CUT %s:%d: %s (%d of %d px)\n", walk, lineno, l->text,
+			        (int)lv_obj_get_content_width(o), (int)size.x);
+		}
 	}
 	for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
 		cut_texts(lv_obj_get_child(o, (int32_t)i), walk, lineno);
@@ -1161,6 +1178,8 @@ int main(int argc, char *argv[]) {
 			root = argv[++i];
 		else if (!strcmp(argv[i], "--texts") && i + 1 < argc)
 			texts = argv[++i];
+		else if (!strcmp(argv[i], "--uncut"))
+			uncut = true;
 		else if (!strcmp(argv[i], "--update"))
 			update = true;
 		else if (!strcmp(argv[i], "--data"))
@@ -1173,7 +1192,7 @@ int main(int argc, char *argv[]) {
 			redraw = true;
 		else {
 			fprintf(stderr,
-			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--data|--data-kept] [--update] [--texts LANG] "
+			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--data|--data-kept] [--update] [--texts LANG [--uncut]] "
 			        "[--px] [--redraw]\n",
 			        argv[0]);
 			return 2;

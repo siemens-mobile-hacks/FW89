@@ -808,6 +808,13 @@ static bool on(const char *id) {
 	return the_app.top && !strcmp(the_app.top->def->id, id);
 }
 
+/* The Updates screen with nothing unfinished: the installed build is above. */
+enum {
+	CHECK_ROW = 1,
+	CHANNEL_ROW,
+	BUILDS_ROW
+};
+
 static void open_updates(void) {
 	CHECK(!fw89_app_market.create(&the_app));
 	m = fw89_app_data(&the_app);
@@ -823,7 +830,7 @@ static void open_found(void) {
 	open_ret = 0;
 	offered = (struct fw89_offer){
 	        .bytes = 900, .core_bytes = 600, .changes = 4, .apps = 3, .commit = "5c1e9ab"};
-	select_row(0);
+	select_row(CHECK_ROW);
 	ends(0, NULL);
 	CHECK(on("market-release") && the_app.top->rows == 4);
 }
@@ -842,12 +849,12 @@ static void test_found(void) {
 	open_found();
 	CHECK(!strcmp(row_text(0), "0.3.0 · 5c1e9ab\nmarket.have 0.2.0 · 0000000\nmarket.restart||"));
 	CHECK(!strcmp(row_text(1), "market.install_now|market.to_download <900>|"));
-	CHECK(!strcmp(row_text(2), "market.what|market.both|"));
-	CHECK(!strcmp(row_text(3), "market.how|market.direct|"));
+	CHECK(!strcmp(row_text(2), "market.both||"));
+	CHECK(!strcmp(row_text(3), "market.direct||"));
 	select_row(3);
 	CHECK(on("market-choice") && the_app.top->rows == 2);
 	select_row(1);
-	CHECK(on("market-release") && !strcmp(row_text(3), "market.how|market.stage|"));
+	CHECK(on("market-release") && !strcmp(row_text(3), "market.first||"));
 	select_row(2);
 	CHECK(the_app.top->rows == 3);
 	select_row(FW89_UPDATE_APPS);
@@ -874,9 +881,9 @@ static void test_found(void) {
 	fw89_screen_pop(the_app.top);
 	CHECK(!m->found && !m->release);
 	offered.changes = 0;
-	select_row(0);
+	select_row(CHECK_ROW);
 	ends(0, NULL);
-	CHECK(the_app.top->rows == 3 && !strncmp(row_text(2), "market.how", 10));
+	CHECK(the_app.top->rows == 3 && !strncmp(row_text(2), "market.direct", 13));
 	CHECK(!strncmp(row_text(0), "5c1e9ab\nmarket.have 0000000", 27));
 	/* A server without names is asked once. */
 	unsigned before = fetches;
@@ -891,7 +898,7 @@ static void test_no_space(void) {
 	offered = (struct fw89_offer){
 	        .bytes = 900, .core_bytes = 600, .changes = 4, .apps = 3, .commit = "5c1e9ab"};
 	check_ret[FW89_UPDATE_SYSTEM] = -ENOSPC;
-	select_row(0);
+	select_row(CHECK_ROW);
 	ends(0, NULL);
 	CHECK(on("market-release") && m->shown_mode == FW89_UPDATE_CORE);
 	CHECK(strstr(row_text(0), "market.deferred_space") &&
@@ -917,7 +924,7 @@ static void test_no_space(void) {
 	fw89_screen_pop(the_app.top);
 	check_ret[FW89_UPDATE_SYSTEM] = -ENOSPC;
 	offered.core_bytes = 0;
-	select_row(0);
+	select_row(CHECK_ROW);
 	last_error[0] = 0;
 	ends(0, NULL);
 	CHECK(on("market-updates") && !strcmp(last_error, "market.no_run"));
@@ -949,8 +956,8 @@ static void test_unfinished(void) {
 	asked.answered(the_app.top, false);
 	CHECK(!cancels && pending);
 	asked.answered(the_app.top, true);
-	CHECK(cancels == 1 && relinks == 1 && the_app.top->rows == 3);
-	CHECK(!strncmp(row_text(0), "market.check|", 13));
+	CHECK(cancels == 1 && relinks == 1 && the_app.top->rows == 4);
+	CHECK(!strncmp(row_text(CHECK_ROW), "market.check|", 13));
 	close_updates();
 
 	/* Without its plan at hand it is fetched by its digest. */
@@ -971,10 +978,11 @@ static void test_unfinished(void) {
 	select_row(0);
 	CHECK(cancels == 1 && !pending && asked.answered && !strcmp(asked_text, "market.outdated"));
 	asked.answered(the_app.top, false);
-	CHECK(relinks == 1 && the_app.top->rows == 3 && !strncmp(row_text(0), "market.check|", 13));
+	CHECK(relinks == 1 && the_app.top->rows == 4);
+	CHECK(!strncmp(row_text(CHECK_ROW), "market.check|", 13));
 	job = true;
 	last_error[0] = 0;
-	select_row(0);
+	select_row(CHECK_ROW);
 	CHECK(!strcmp(last_error, "market.busy") && !m->request);
 	job = false;
 	close_updates();
@@ -983,13 +991,13 @@ static void test_unfinished(void) {
 static void test_channel(void) {
 	settings_there = true;
 	open_updates();
-	CHECK(!strcmp(row_text(1), "market.channel|market.stable|"));
-	select_row(1);
+	CHECK(!strcmp(row_text(CHANNEL_ROW), "market.channel|market.stable|"));
+	select_row(CHANNEL_ROW);
 	select_row(TESTING);
-	CHECK(on("market-updates") && !strcmp(row_text(1), "market.channel|market.testing|"));
+	CHECK(on("market-updates") && !strcmp(row_text(CHANNEL_ROW), "market.channel|market.testing|"));
 	CHECK(!strcmp(saved_channel, "testing"));
 	settings_fail = true;
-	select_row(1);
+	select_row(CHANNEL_ROW);
 	last_error[0] = 0;
 	select_row(STABLE);
 	CHECK(!strcmp(last_error, "settings.save_failed") && m->testing);
@@ -997,7 +1005,7 @@ static void test_channel(void) {
 	close_updates();
 	open_updates();
 	CHECK(m->testing);
-	select_row(0);
+	select_row(CHECK_ROW);
 	CHECK(!strcmp(m->feed, "testing"));
 	last->res.status = 404;
 	last->p.finished = true;
@@ -1024,7 +1032,7 @@ static void test_builds(void) {
 	home_select(m->home, 3);
 	last->res.body = strdup("{}");
 	ends(0, NULL);
-	select_row(2);
+	select_row(BUILDS_ROW);
 	ends(0, NULL);
 	CHECK(on("market-list") && m->channel == STABLE && m->count == 2);
 	CHECK(!strcmp(row_text(0), "0.3.0|market.new|5c1e9ab"));

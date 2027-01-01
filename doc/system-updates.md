@@ -1,9 +1,8 @@
 # System updates
 
-**App store → Updates** has three rows.
+**App store → Updates** shows the installed build and three rows.
 
-* **Check for updates** asks the chosen channel for its newest release. The row shows the build
-  the phone has.
+* **Check for updates** asks the chosen channel for its newest release.
 * **Channel** is **Stable** or **Testing**. The phone remembers the choice. Stable is the default.
 * **All builds** lists the builds of each channel under its own tab, newest first, to
   install one by hand. It opens on the chosen channel. Left and Right change the tab.
@@ -17,18 +16,17 @@ A build goes by its name with the commit next to it, such as `0.2.0 · 4e59af1`.
 the apps that would be removed and the reason for a smaller offer.
 
 * **Install now** starts the update. The row shows how much there is to download.
-* **What** is **Firmware and apps**, **Only the firmware** or **Only the apps**. The row is there only
-  when both have changed.
+* The next row names what to install. It is there only when both have changed.
   * **Firmware and apps** is the default. If the new apps cannot fit, the Store offers the
     firmware alone and says why.
   * **Only the firmware** checks the installed modules against the target export table and SDK,
     including any space needed to relink them.
   * **Only the apps** keeps the installed firmware. If the apps need a newer SDK, the Store
     offers both. This choice installs without a restart.
-* **How** is one of two ways.
+* The last row names how to install.
   * **Install directly** keeps the firmware archive in RAM and streams compressed
     app packages straight to flash. It needs no free disk space.
-  * **Download, then install** checks the combined space for all required files,
+  * **Download first** checks the combined space for all required files,
     preferring a mounted card and then internal storage. It downloads the firmware
     and verifies every required package before starting the firmware installer or
     changing the apps area. Keep the card inserted through the restart. The phone
@@ -40,7 +38,7 @@ If the chosen way lacks space or memory, the message names the other one.
 
 ## An unfinished update
 
-After an interruption **Updates** is called **Update not finished**. It shows the approved build and the
+After an interruption **Updates** is called **Unfinished update**. It shows the approved build and the
 number of apps still to update.
 
 * **Continue update** installs the remaining apps. The phone also

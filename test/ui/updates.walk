@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: MIT
+#
+# The Store's Updates: the channel, a found update and its choices, one that isn't finished, and
+# the builds. Host only (ctest ui.updates.<screen>): test/host/ui/market_model.c is the server and the
+# update engine. ui.texts_<lang>_updates.<screen> fails on any text that is cut off.
+cfg noanim=1 hold=1 clock=14:41 date=2027-01-02 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+expect home
+ui model names on
+ui app-open market
+expect market/market
+key down
+key down
+key down
+key center
+expect market/market-updates
+shot main
+key down
+key down
+shot main-end
+key up
+key center
+expect market/market-choice
+shot channel
+key down
+shot channel-testing
+key center
+expect market/market-updates
+key up
+key center
+expect market/market-release
+shot found
+key down
+key center
+expect market/market-choice
+shot what
+key down
+key down
+shot what-apps
+key center
+expect market/market-release
+shot found-apps
+key down
+key center
+expect market/market-choice
+shot how
+key down
+shot how-first
+key center
+expect market/market-release
+shot found-first
+key soft_right
+expect market/market-updates
+# Why an offer is smaller, or asks for more.
+ui model offer core
+key center
+expect market/market-release
+shot found-core
+key down
+key soft_right
+ui model offer retired
+key center
+shot found-retired
+key soft_right
+ui model offer space
+key center
+shot found-space
+key up
+shot found-space-text
+key down
+shot found-space-back
+key down
+key down
+shot found-space-end
+key soft_right
+ui model offer memory
+key center
+shot found-memory
+key soft_right
+ui model offer deferred
+key center
+shot found-deferred
+key soft_right
+ui model offer newer
+key center
+key down
+key center
+key down
+key center
+shot found-newer
+key soft_right
+ui model offer none
+key center
+expect market/market-updates+toast
+shot up-to-date
+# The builds.
+key down
+key down
+key center
+expect market/market-list
+shot testing
+key down
+shot testing-installed
+key down
+key down
+shot testing-one-off
+key center
+expect market/market-detail
+shot one-off
+key soft_right
+key left
+expect market/market-list
+shot stable
+key center
+expect market/market-detail
+shot build
+key soft_left
+expect market/market-detail+sheet
+shot build-options
+key soft_right
+key soft_right
+key down
+key center
+shot build-installed
+key soft_right
+key soft_right
+expect market/market-updates
+# An update that isn't finished.
+key soft_right
+ui model pending 3
+key center
+expect market/market-updates
+shot unfinished
+key down
+shot unfinished-cancel
+key center
+expect market/market-updates+dialog
+shot cancel
+key soft_right
+key down
+shot unfinished-end
+key soft_right
+ui model plan gone
+key center
+shot unfinished-no-plan
+key down
+key center
+key soft_left
+expect market/market-updates
+shot cancelled
+key soft_right
+# A server without names.
+key soft_right
+ui model names off
+ui app-open market
+key down
+key down
+key down
+key center
+shot main-no-names

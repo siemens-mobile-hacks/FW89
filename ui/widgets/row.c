@@ -396,8 +396,9 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 		enum ui_type lt = kv || dense                ? UI_T_CAPTION
 		                  : r->kind == FW89_ROW_MENU ? UI_T_BODY_STRONG
 		                                             : UI_T_BODY;
-		/* Leave the switch visible without losing the end of a long translated label. */
-		bool fits = r->tail == FW89_ROW_TAIL_TOGGLE || r->tail == FW89_ROW_TAIL_RADIO;
+		/* Leave the tail visible without losing the end of a long translated label. */
+		bool fits = r->tail == FW89_ROW_TAIL_TOGGLE || r->tail == FW89_ROW_TAIL_RADIO ||
+		            r->tail == FW89_ROW_TAIL_ARROW;
 		if (fits && r->label && lt == UI_T_BODY && !sheet && r->icon == FW89_ICON_NONE &&
 		        !r->number) {
 			int32_t room = UI_SCREEN_W - 2 * pad - UI_SCROLLBAR - UI_SPACE_M - UI_ICON_LIST;
