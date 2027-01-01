@@ -135,13 +135,17 @@ def serve(server, work):
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
-def flash(work, image, board, base, port):
+def store_address(work, port):
     # lib/settings' single string record for the Store URL.
     url = f'https://{HOST}:{port}'.encode()
     data = b'FWST' + struct.pack('<BBHHH', 1, 0, 1, 1, 0) + struct.pack('<HBBH', 1, 3, 0, len(url)) + url
     settings = work / 'data/fw89var/settings'
     settings.mkdir(parents=True)
     (settings / 'app-market').write_bytes(data + struct.pack('<I', zlib.crc32(data)))
+
+
+def flash(work, image, board, base, port):
+    store_address(work, port)
     packages = [alarm(work, image, '1.0')]
     for name in ('calculator', 'calendar', 'camera', 'converter', 'countdown', 'date_calc', 'notes'):
         packages.append(image / f'packages/{name}.elf')

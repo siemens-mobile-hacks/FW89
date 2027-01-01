@@ -275,10 +275,10 @@ static struct fw89_store_package *lookup(
 	return NULL;
 }
 
-/* Whether the list shows it: Installed has both categories, and so has a search. */
+/* Whether the list shows it: a search has both categories. */
 static bool listed(const struct market *m, const char *query, const struct catalog_item *item,
         bool local, bool installed) {
-	return local == installed && (installed || *query || item->game == m->games);
+	return local == installed && (*query || item->game == m->games);
 }
 
 static unsigned count_listed(const struct market *m, const char *query, const struct market_page *p,
@@ -1316,9 +1316,9 @@ static void collect_rows(struct market *m, int n) {
 		if (!pass)
 			m->upgrades = m->total;
 	}
-	if (!m->installed || *m->query || m->next_page)
+	if (!m->installed || m->games || *m->query || m->next_page)
 		return;
-	/* Sideloaded or withdrawn packages can still be removed. */
+	/* Sideloaded or withdrawn packages, whose category isn't known, can still be removed. */
 	for (int j = 0; j < n; j++) {
 		struct fw89_store_package *local = &m->packages[j];
 		if (local->memory)
@@ -1377,7 +1377,7 @@ static const char *empty_text(const struct market *m, bool unknown) {
 	if (*m->query)
 		return "market.empty";
 	if (m->installed)
-		return "market.no_apps";
+		return m->games ? "market.no_games" : "market.no_apps";
 	for (const struct market_page *p = m->pages; p; p = p->next)
 		for (unsigned i = 0; i < p->catalog.count; i++)
 			if (p->catalog.items[i].game == m->games)

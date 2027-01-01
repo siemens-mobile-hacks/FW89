@@ -3562,16 +3562,34 @@ static bool lacks_network(const char *id) {
 }
 
 #if !defined(FW89_SGOLD_SHELL) && !defined(FW89_RAMBOOT)
+#define RESUME_POLL 2000 /* ms */
 static int retry_timer;
+static bool approved; /* an update waits for its apps */
+
+/* A connection's default route: mobile data has a /0, the Bluetooth and USB links a pair of /1. */
+static bool connected(void) {
+	char line[128], mask[16];
+	bool found = false;
+	FILE *f = fopen("/proc/net/route/ipv4", "r");
+	while (f && !found && fgets(line, sizeof(line), f))
+		found = sscanf(line, "%*u. %*s %15s", mask) == 1 &&
+		        (!strcmp(mask, "0.0.0.0") || !strcmp(mask, "128.0.0.0"));
+	if (f)
+		fclose(f);
+	return found;
+}
 
 static void resume_update(void *ctx) {
 	(void)ctx;
 	retry_timer = 0;
-	unsigned delay = 5000;
-	if (!fw89_store_running() && ui_sysmodal_get() == UI_SYS_NONE) {
+	unsigned delay = RESUME_POLL;
+	bool online = connected();
+	/* The saved approval is read once, then not again before there is a connection. */
+	if (!fw89_store_running() && (online || !approved)) {
 		char digest[65], channel[8];
 		unsigned mode;
-		if (!fw89_release_pending(digest, channel, &mode))
+		approved = fw89_release_pending(digest, channel, &mode);
+		if (!approved)
 			return;
 		struct fw89_app *market = ui_app_running("market");
 		fw89_screen *front = ui_front();
@@ -3579,7 +3597,9 @@ static void resume_update(void *ctx) {
 		             (market->top->ov == UI_OV_NONE &&
 		                     (!strcmp(market->top->def->id, "market") ||
 		                             !strcmp(market->top->def->id, "market-updates")));
-		if (idle_bare() && ready) {
+		if (!online || ui_sysmodal_get() != UI_SYS_NONE)
+			;
+		else if (idle_bare() && ready) {
 			if (!fw89_app_start("market", "continue"))
 				delay = 60000;
 		} else if (market && front == market->top && front->ov == UI_OV_NONE && market->def->open &&
@@ -3647,7 +3667,7 @@ void ui_appmgr_init(void) {
 		fw89_store_run(home_s, FW89_STORE_JOB_RELINK, "", NULL);
 #if !defined(FW89_SGOLD_SHELL) && !defined(FW89_RAMBOOT)
 	if (fw89_release_enabled())
-		retry_timer = fw89_timer_start_once(NULL, 12000, resume_update, NULL);
+		retry_timer = fw89_timer_start_once(NULL, RESUME_POLL, resume_update, NULL);
 #endif
 }
 

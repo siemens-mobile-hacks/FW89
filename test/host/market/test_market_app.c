@@ -686,7 +686,7 @@ static void test_completion(void) {
 	close_store();
 }
 
-/* Applications and Games are two views of one catalog; Installed and a search have both. */
+/* Applications and Games are two views of one catalog, Installed too; a search has both. */
 static void test_categories(void) {
 	items[1].game = true;
 	open_store();
@@ -698,6 +698,24 @@ static void test_categories(void) {
 	home_select(m->home, 1);
 	CHECK(fetches == before && !m->installed && m->count == 1);
 	CHECK(!strcmp(m->rows[0].remote->file.name, "remote"));
+	press(FW89_KEY_ROLE_RIGHT);
+	CHECK(m->installed && !m->count && !strcmp(empty_line, "market.no_games"));
+	items[1].file.name = m->pages->catalog.items[1].file.name = "local1";
+	npackages = 2;
+	first_row(m->list);
+	CHECK(m->count == 1 && !strcmp(m->rows[0].remote->file.name, "local1"));
+	/* One the store doesn't list is an application. */
+	m->pages->catalog.items[1].file.name = "gone";
+	first_row(m->list);
+	CHECK(!m->count);
+	m->games = false;
+	first_row(m->list);
+	CHECK(m->count == 2 && !m->rows[1].remote);
+	m->games = true;
+	items[1].file.name = m->pages->catalog.items[1].file.name = "remote";
+	npackages = 1;
+	press(FW89_KEY_ROLE_LEFT);
+	CHECK(!m->installed && m->count == 1);
 	browse(m, m->list, 1, "find");
 	ends(0, NULL);
 	CHECK(m->count == 1);

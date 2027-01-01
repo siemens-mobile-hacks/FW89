@@ -5,10 +5,11 @@ On E71, EL71, S75, S68 and C81 open **Apps → App store** (left softkey) or
 the clock before connecting so TLS can check certificate dates.
 
 **Applications** and **Games** show up to 25 compatible packages on each page. Use Left and Right
-to switch between the category and **Installed**, which has both. The phone matches packages locally.
+to switch between the category and **Installed**, which has the installed packages of that category.
+Installed packages the store doesn't list are in Applications. The phone matches packages locally.
 The Installed tab loads the remaining catalog pages once and puts all available
 updates first, marked with an up arrow. In the unfiltered Installed tab,
-**Options → Update all** installs those updates directly, one at a time. It
+**Options → Update all** installs the category's updates directly, one at a time. It
 checks installed versions after each success and stops on cancellation or
 failure. Completed updates stay installed. Open the app and press
 **Options** to choose **Update directly** or **Download, then update**. After the

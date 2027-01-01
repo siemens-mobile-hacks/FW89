@@ -160,9 +160,10 @@ With a separate allocation the old copy normally survives until the new one
 commits. In-place updates mark the old record dead just before the first erase.
 Early reclamation can also remove old records after the first verified input
 block. An interruption can then leave an app temporarily unavailable. After a
-reboot the phone checks for an approved update after 12 seconds. It waits for
-the Store job and an idle home or Store screen, checking again every five
-seconds while busy. It retries unfinished app updates at one-minute intervals.
+reboot with an approved update the phone starts downloading its apps as soon as there is an Internet
+connection: mobile data, Bluetooth or USB. It looks every two seconds for a default route, the
+end of a Store job and an idle home or Store screen, and doesn't open the Store before.
+It retries unfinished app updates at one-minute intervals.
 The planner compares receipts again and restarts an incomplete package.
 Success clears pending consent and cached update files. After the apps finish,
 the Store waits for OK and closes. Preferences survive. **Stop automatic retry** clears consent if the
