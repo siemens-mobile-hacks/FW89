@@ -204,6 +204,7 @@ int fop_bring(fop *op, const char *src, const char *dst);
 /* Entry i of the list has ended. last: it is what stops the others, too. */
 void fop_item_done(fop *op, unsigned i, int err, bool last);
 
+void fop_watch(fop *op, void (*post)(int), int signal);
 void fop_get(fop *op, struct fop_progress *out);
 /* The answer while p.asking; all: for every further file too. */
 void fop_answer(fop *op, enum fop_both both, bool all);

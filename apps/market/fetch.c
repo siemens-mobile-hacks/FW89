@@ -25,6 +25,9 @@
 #define RETRY_MS 250 /* one recv wait: cancel and the timeout are checked between them */
 
 struct fetch {
+	int signal;
+	void (*post)(int);
+	uint32_t notified;
 	pthread_t thread;
 	pthread_mutex_t lock;
 	bool cancel;
@@ -59,9 +62,18 @@ static uint32_t now_ms(void) {
 	return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
 }
 
+void fetch_watch(fetch *f, void (*post)(int), int signal) {
+	pthread_mutex_lock(&f->lock);
+	f->signal = signal;
+	f->post = post;
+	post(signal);
+	pthread_mutex_unlock(&f->lock);
+}
 static void set_state(struct fetch *f, uint8_t state) {
 	pthread_mutex_lock(&f->lock);
 	f->p.state = state;
+	if (f->post)
+		f->post(f->signal);
 	pthread_mutex_unlock(&f->lock);
 }
 
@@ -78,6 +90,10 @@ static bool cancelled(void *ctx) {
 static void set_bytes(struct fetch *f, size_t body) {
 	pthread_mutex_lock(&f->lock);
 	f->p.bytes = !f->sink.write && body > FETCH_MAX ? FETCH_MAX : (uint32_t)body;
+	if (f->post && now_ms() - f->notified >= 200) {
+		f->notified = now_ms();
+		f->post(f->signal);
+	}
 	pthread_mutex_unlock(&f->lock);
 }
 
@@ -534,6 +550,10 @@ static int send_zip(struct fetch *f, int fd, const char *zip, size_t size) {
 		sent += n;
 		pthread_mutex_lock(&f->lock);
 		f->p.bytes = (uint32_t)sent;
+		if (f->post && now_ms() - f->notified >= 200) {
+			f->notified = now_ms();
+			f->post(f->signal);
+		}
 		pthread_mutex_unlock(&f->lock);
 	}
 	return 0;
@@ -763,6 +783,8 @@ out:
 	set_bytes(f, res->len);
 	pthread_mutex_lock(&f->lock);
 	f->p.finished = true;
+	if (f->post)
+		f->post(f->signal);
 	bool dropped = f->dropped;
 	pthread_mutex_unlock(&f->lock);
 	if (dropped) {

@@ -971,6 +971,10 @@ phone_number = "Номер телефона"
 battery = "Батарея"
 
 [j2me]
+background = "При сворачивании"
+run_hidden = "Продолжать работу"
+delay_hidden = "Пауза через 5 секунд"
+pause_hidden = "Сразу на паузу"
 name = "phoneME Java"
 status = "MIDlet и CLDC"
 midlet = "MIDlet"

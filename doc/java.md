@@ -356,7 +356,12 @@ has ended.
 
 ### Minimized
 
-A minimized run (END, or another app chosen in the switcher) goes on, and nothing it draws is shown.
+By default a minimized run (END, or another app chosen in the switcher) continues without drawing
+on screen. In Apps, the suite's **When minimized** option can instead pause it immediately or
+after five seconds. The choice applies on the next launch. The console command is
+`fw89 j2me background NAME run|delay|pause`. A paused VM waits between time slices with its tick
+thread parked. Returning to the app resumes both threads. A stop or exit request wakes the VM
+even while it is minimized.
 Java's pause and resume call `fw89_java_shown()`, and javad drops its 52 MHz idle floor while the run
 is hidden ([sleep.md](sleep.md)). A call screen or the open switcher in front of Java doesn't count as
 minimized.
@@ -366,8 +371,8 @@ minimized.
 switcher, a menu or dialog of the phone and an alarm count; a toast and the volume bar don't. The app
 manager decides it at each tick (`java_front()`) and sends `JAVA_REQ_FRONT`; `Display.front()` does the
 rest. While it is covered `isShown()` is false, `paint()` isn't called, a held key counts as released,
-and a screen set meanwhile is shown on return. Its threads, timers and `callSerially()` go on, and
-`pauseApp()` isn't called.
+and a screen set meanwhile is shown on return. Its threads, timers and `callSerially()` continue until the VM parks.
+The phone does not call `pauseApp()`.
 
 ## What does not run, and why
 

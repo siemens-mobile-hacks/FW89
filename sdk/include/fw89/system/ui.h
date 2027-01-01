@@ -7,6 +7,9 @@
 extern "C" {
 #endif
 
+/* Watch the active program's output on the UI thread. Pass -1 to disarm. */
+bool fw89_terminal_watch_output(int fd, int listener);
+
 /* Queue a debug console line. Output arrives on this terminal. Returns 0 or negative errno
    (including -EBUSY for a pending request and -ENOSYS without a debug console). */
 int fw89_terminal_run_console_command(fw89_screen *s, const char *line);

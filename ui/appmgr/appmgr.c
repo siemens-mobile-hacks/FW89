@@ -659,6 +659,7 @@ void ui_power_menu_close(void) {
 static void show_front(void) {
 	ui_call_return();
 	fw89_screen *f = ui_front();
+	ui_sdk_timer_front(f->app);
 	ui_layer_call();
 	if (!UI_SHELL_ONLY && built == sw_s && f != sw_s)
 		screenshot_discard();
@@ -3419,8 +3420,7 @@ uint32_t ui_appmgr_tick(void) {
 	uint32_t next = !UI_SHELL_ONLY && screenshot_tick() ? 100 : UI_TICK_NONE;
 	ui_sdk_events_tick();
 	next = ui_tick_min(next, launcher_tick());
-	if (ui_work_tick())
-		next = ui_tick_min(next, 20);
+	ui_work_tick();
 	unload_closed();
 	if (!UI_SHELL_ONLY)
 		java_front();

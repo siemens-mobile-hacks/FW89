@@ -65,6 +65,7 @@
 #include <fw89/system/jars.h>
 #include <fw89/system/store.h>
 #include <fw89/timer.h>
+#include <ui/port.h>
 
 #include "clock.h"
 #include "sdk_port.h"
@@ -146,11 +147,80 @@ struct fw89_timer {
 	fw89_app *app;
 	void (*fn)(void *ctx);
 	void *ctx;
-	bool repeat;
+	bool repeat, foreground, posted, deliver;
 	struct fw89_timer *next;
 };
 
 static struct fw89_timer *timers;
+int ui_terminal_fd = -1, ui_terminal_listener;
+bool fw89_terminal_watch_output(int fd, int listener) {
+#ifdef __NuttX__
+	ui_terminal_fd = fd;
+	ui_terminal_listener = listener;
+	return true;
+#else
+	(void)fd;
+	(void)listener;
+	return false;
+#endif
+}
+static fw89_app *timer_front;
+static pthread_mutex_t timer_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void ui_sdk_timer_front(fw89_app *app) {
+	if (app == timer_front)
+		return;
+	timer_front = app;
+	for (struct fw89_timer *t = timers; t; t = t->next) {
+		if (!t->foreground)
+			continue;
+		if (t->app == app) {
+			lv_timer_reset(t->lt);
+			lv_timer_resume(t->lt);
+		} else
+			lv_timer_pause(t->lt);
+	}
+}
+
+void fw89_app_post(int id) {
+	if (id <= 0)
+		return;
+	bool wake = false;
+	pthread_mutex_lock(&timer_lock);
+	for (struct fw89_timer *t = timers; t; t = t->next) {
+		if (t->id == id && t->repeat) {
+			wake = !t->posted;
+			t->posted = true;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&timer_lock);
+	if (wake)
+		ui_port_wake();
+}
+
+/* Callbacks may remove any listener or close their module. Never retain a
+ * list cursor across a callback, and defer posts during dispatch. */
+static void posted_tick(void) {
+	pthread_mutex_lock(&timer_lock);
+	for (struct fw89_timer *t = timers; t; t = t->next) {
+		t->deliver = t->posted;
+		t->posted = false;
+	}
+	pthread_mutex_unlock(&timer_lock);
+	for (;;) {
+		struct fw89_timer *t = timers;
+		while (t && !t->deliver)
+			t = t->next;
+		if (!t)
+			return;
+		t->deliver = false;
+		if (!t->lt)
+			t->fn(t->ctx);
+		else if (!t->foreground || t->app == timer_front)
+			lv_timer_ready(t->lt);
+	}
+}
 
 static void timer_cb(lv_timer_t *lt) {
 	struct fw89_timer *t = lv_timer_get_user_data(lt);
@@ -161,17 +231,19 @@ static void timer_cb(lv_timer_t *lt) {
 	fn(ctx);
 }
 
-static int start_timer(fw89_app *app, unsigned ms, bool repeat, fw89_timer_callback fn, void *ctx) {
+static int start_timer(fw89_app *app, unsigned ms, bool repeat, bool foreground,
+        fw89_timer_callback fn, void *ctx) {
 	static int last_id;
-	if (!fn || (repeat && !ms))
+	if (!fn || (foreground && !app))
 		return -EINVAL;
 	if (last_id == INT_MAX)
 		return -EOVERFLOW;
 	struct fw89_timer *t = calloc(1, sizeof(*t));
 	if (!t)
 		return -ENOMEM;
-	t->lt = lv_timer_create(timer_cb, ms ? ms : 1, t);
-	if (!t->lt) {
+	if (!repeat || ms)
+		t->lt = lv_timer_create(timer_cb, ms ? ms : 1, t);
+	if ((!repeat || ms) && !t->lt) {
 		free(t);
 		return -ENOMEM;
 	}
@@ -180,17 +252,30 @@ static int start_timer(fw89_app *app, unsigned ms, bool repeat, fw89_timer_callb
 	t->fn = fn;
 	t->ctx = ctx;
 	t->repeat = repeat;
+	t->foreground = foreground;
+	if (foreground && app != timer_front)
+		lv_timer_pause(t->lt);
+	pthread_mutex_lock(&timer_lock);
 	t->next = timers;
 	timers = t;
+	pthread_mutex_unlock(&timer_lock);
 	return t->id;
 }
 
 int fw89_timer_start_once(fw89_app *app, unsigned ms, fw89_timer_callback fn, void *ctx) {
-	return start_timer(app, ms, false, fn, ctx);
+	return start_timer(app, ms, false, false, fn, ctx);
 }
 
 int fw89_timer_start_repeating(fw89_app *app, unsigned ms, fw89_timer_callback fn, void *ctx) {
-	return start_timer(app, ms, true, fn, ctx);
+	return ms ? start_timer(app, ms, true, false, fn, ctx) : -EINVAL;
+}
+
+int fw89_timer_start_foreground(fw89_app *app, unsigned ms, fw89_timer_callback fn, void *ctx) {
+	return ms ? start_timer(app, ms, true, true, fn, ctx) : -EINVAL;
+}
+
+int fw89_app_listen(fw89_app *app, fw89_timer_callback fn, void *ctx) {
+	return app ? start_timer(app, 0, true, false, fn, ctx) : -EINVAL;
 }
 
 void fw89_timer_stop(int id) {
@@ -199,8 +284,11 @@ void fw89_timer_stop(int id) {
 	for (struct fw89_timer **p = &timers; *p; p = &(*p)->next) {
 		struct fw89_timer *t = *p;
 		if (t->id == id) {
+			pthread_mutex_lock(&timer_lock);
 			*p = t->next;
-			lv_timer_delete(t->lt);
+			pthread_mutex_unlock(&timer_lock);
+			if (t->lt)
+				lv_timer_delete(t->lt);
 			free(t);
 			return;
 		}
@@ -468,6 +556,7 @@ static void catalog_tick(void) {
 }
 
 void ui_sdk_events_tick(void) {
+	posted_tick();
 	catalog_tick();
 	static int64_t minute = -1;
 	int64_t now = ui_alarm_now() / 60;

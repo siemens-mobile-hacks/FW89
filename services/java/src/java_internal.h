@@ -26,6 +26,7 @@ void vm_stop(void);
 /* Whether the run's screen is in front (JAVA_REQ_SHOWN): it sets javad's CPU floor while a
    run goes on (D70). Any thread. */
 void vm_shown(bool shown);
+void vm_park_ticks(bool pause);
 /* How long the last run took (vm_run fills it in). */
 extern uint32_t vm_last_ms;
 #define JAVA_VM_STACK_BYTES (256u * 1024u) /* the VM's native frames: C++ recursion */

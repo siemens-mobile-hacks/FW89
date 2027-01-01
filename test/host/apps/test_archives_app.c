@@ -27,6 +27,7 @@ static int close_card(DIR *d) {
 	return closedir(d);
 }
 #define pthread_create start_thread
+#include "worker_stub.h"
 #define opendir        open_card
 #define closedir       close_card
 #include "../../../apps/archives/archivejob.c"
@@ -235,7 +236,7 @@ int main(void) {
 		int err;
 		struct archive_result out;
 		struct archive_job *j = archive_job_start(
-		        ARCHIVE_EXTRACT, "/data/a.zip", card ? "/card" : "/data", -1, &err);
+		        ARCHIVE_EXTRACT, "/data/a.zip", card ? "/card" : "/data", -1, &err, NULL, 0);
 		CHECK(j);
 		while (!archive_job_done(j))
 			usleep(1000);

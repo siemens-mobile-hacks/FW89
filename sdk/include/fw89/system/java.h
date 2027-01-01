@@ -142,6 +142,13 @@ struct fw89_java_options {
  * FW89_JAVA_SCALE_FIT, FW89_JAVA_PLATFORM_AUTO) when none were set. 0, or -EINVAL (a bad name or
  * value), or the error of the save.
  */
+enum fw89_java_background {
+	FW89_JAVA_RUN,
+	FW89_JAVA_DELAY,
+	FW89_JAVA_PAUSE
+};
+int fw89_java_background_get(const char *jar);
+int fw89_java_background_set(const char *jar, int mode);
 int fw89_java_get_options(const char *jar, struct fw89_java_options *out);
 int fw89_java_set_options(const char *jar, const struct fw89_java_options *options);
 

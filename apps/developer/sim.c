@@ -59,7 +59,7 @@ static void sim_build(fw89_screen *s) {
 	free(text);
 	fw89_screen_set_softkeys(s, ret == 0 ? fw89_tr("ui.options") : NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 	if (timer <= 0 && ret == 0) {
-		timer = fw89_timer_start_repeating(fw89_screen_app(s), LOOK_MS, tick, s);
+		timer = fw89_timer_start_foreground(fw89_screen_app(s), LOOK_MS, tick, s);
 		/* The stack reads only what it needs itself: the rest when somebody looks. */
 		if (shown->up && !shown->reading && !shown->gsm_off)
 			fw89_sim_read(false);

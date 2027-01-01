@@ -31,6 +31,7 @@ struct session {
 	/* A program running in the terminal (fw89/program.h): its pid, stdin and stdout. */
 	int pid, in, out;
 	int poll;
+	bool watching;
 	/* An install or uninstall (a store job): its poll and the progress last printed. */
 	int job;
 	int job_kind;
@@ -484,18 +485,20 @@ static int run(fw89_screen *s, const char *cmd, int n, char **args) {
 
 /* --- Programs (fw89/program.h) --------------------------------------------------------------- */
 
-static void drain(fw89_screen *s, int fd) {
+static bool drain(fw89_screen *s, int fd) {
 	struct session *t = fw89_screen_data(s);
 	ssize_t n;
 	while ((n = read(fd, t->buf, sizeof(t->buf) - 1)) > 0) {
 		t->buf[n] = 0;
 		out(s, t->buf);
 	}
+	return n == 0;
 }
 
 static void end_program(fw89_screen *s, int status) {
 	struct session *t = fw89_screen_data(s);
 	drain(s, t->out);
+	fw89_terminal_watch_output(-1, 0);
 	close(t->in);
 	close(t->out);
 	t->pid = 0;
@@ -524,9 +527,14 @@ static void poll_program(void *ctx) {
 	fw89_screen *s = ctx;
 	struct session *t = fw89_screen_data(s);
 	int status = 0;
-	drain(s, t->out);
-	if (fw89_program_poll(t->pid, &status) != 0)
+	bool eof = drain(s, t->out);
+	if (fw89_program_poll(t->pid, &status) != 0) {
 		end_program(s, status);
+	} else if (eof && t->watching) {
+		/* A program can close stdout before exiting. A hung-up pipe stays readable. */
+		fw89_terminal_watch_output(-1, 0);
+		t->watching = false;
+	}
 }
 
 static void reap_orphans(void *ctx) {
@@ -577,7 +585,14 @@ static int run_program(fw89_screen *s, int n, char **argv) {
 		return 0;
 	}
 	t->pid = pid;
-	t->poll = fw89_timer_start_repeating(fw89_screen_app(s), 30, poll_program, s);
+	/* Even a silent program needs program_poll to enforce a stop or a stack
+	 * overflow. Pipe readiness requests an earlier tick for interactive output. */
+	t->poll = fw89_timer_start_repeating(fw89_screen_app(s), 250, poll_program, s);
+	t->watching = t->poll > 0 && fw89_terminal_watch_output(t->out, t->poll);
+	if (!t->watching) {
+		fw89_timer_stop(t->poll);
+		t->poll = fw89_timer_start_repeating(fw89_screen_app(s), 30, poll_program, s);
+	}
 	fw89_screen_rebuild(s);
 	return 0;
 }
@@ -815,6 +830,7 @@ static void destroy(fw89_screen *s) {
 		fw89_timer_stop(t->job);
 	if (t->pid > 0) {
 		/* The program is stopped; a timer of no app reaps it once it has ended. */
+		fw89_terminal_watch_output(-1, 0);
 		fw89_timer_stop(t->poll);
 		fw89_program_stop(t->pid);
 		t->next = orphans;

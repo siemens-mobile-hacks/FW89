@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 304
+#define FW89_API_COUNT 307
 
 struct fw89_api {
 	unsigned version; /* FW89_SDK_VERSION */
@@ -319,6 +319,9 @@ struct fw89_api {
 	enum fw89_video_frame_result (*fw89_video_show_frame)(fw89_video *video, fw89_screen *screen, fw89_element element, int x, int y, uint32_t *frame_number);
 	int (*fw89_text_part_width)(enum fw89_text_style style, const char *text, size_t len);
 	int (*fw89_battery_percent)(void);
+	int (*fw89_timer_start_foreground)(fw89_app *app, unsigned interval_ms, fw89_timer_callback callback, void *context);
+	int (*fw89_app_listen)(fw89_app *app, fw89_timer_callback callback, void *context);
+	void (*fw89_app_post)(int id);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -630,4 +633,7 @@ struct fw89_api {
 		fw89_video_show_frame, \
 		fw89_text_part_width, \
 		fw89_battery_percent, \
+		fw89_timer_start_foreground, \
+		fw89_app_listen, \
+		fw89_app_post, \
 	}

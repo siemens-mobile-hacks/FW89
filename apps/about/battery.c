@@ -172,7 +172,7 @@ static void plot(const struct battery_history *h) {
 
 static void graph_build(fw89_screen *s) {
 	if (refresh <= 0)
-		refresh = fw89_timer_start_repeating(fw89_screen_app(s), 30000, refresh_chart, s);
+		refresh = fw89_timer_start_foreground(fw89_screen_app(s), 30000, refresh_chart, s);
 	const struct battery_history *h = fw89_battery_history();
 	int w, height;
 	fw89_screen_set_title(s, fw89_tr("history.name"));

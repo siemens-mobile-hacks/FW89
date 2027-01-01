@@ -359,8 +359,8 @@ static void start(struct archives *d, enum archive_action action) {
 		}
 	}
 	d->job = action == ARCHIVE_EXTRACT && d->index == -2
-	                 ? archive_selected(path, d->at, d->marks, &d->err)
-	                 : archive_job_start(action, path, d->at, d->index, &d->err);
+	                 ? archive_selected(path, d->at, d->marks, &d->err, owner, d->timer)
+	                 : archive_job_start(action, path, d->at, d->index, &d->err, owner, d->timer);
 	d->busy = d->job != NULL;
 	if (!d->busy && action == ARCHIVE_EXTRACT) {
 		/* The document is open and stays so. */
@@ -759,7 +759,7 @@ static int create(fw89_app *app) {
 	if (!d)
 		return -ENOMEM;
 	fw89_app_set_data(app, d);
-	d->timer = fw89_timer_start_repeating(app, 100, poll_job, d);
+	d->timer = fw89_app_listen(app, poll_job, d);
 	d->screen = fw89_screen_push(app, &screen, d);
 	return d->timer < 0 ? d->timer : d->screen ? 0 : -ENOMEM;
 }

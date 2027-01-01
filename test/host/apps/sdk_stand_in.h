@@ -206,6 +206,15 @@ int fw89_timer_start_repeating(fw89_app *app, unsigned ms, fw89_timer_callback f
 	return start_timer(app, ms, true, fn, ctx);
 }
 
+int fw89_timer_start_foreground(fw89_app *app, unsigned ms, fw89_timer_callback fn, void *ctx) {
+	return start_timer(app, ms, true, fn, ctx);
+}
+int fw89_app_listen(fw89_app *app, fw89_timer_callback fn, void *ctx) {
+	return start_timer(app, 1, true, fn, ctx);
+}
+void fw89_app_post(int id) {
+	(void)id;
+}
 void fw89_timer_stop(int t) {
 	for (unsigned i = 0; t && i < sizeof(timers) / sizeof(timers[0]); i++)
 		if (t == (int)i + 1) {

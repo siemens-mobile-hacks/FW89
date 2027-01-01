@@ -111,8 +111,10 @@ static void *worker(void *ctx) {
 			if (t->kind == FW89_FILE_PICTURE)
 				picture(g, t, g->cell - 6);
 			atomic_store(&g->ready, i + 1);
+			fw89_app_post(g->timer);
 		}
 	atomic_store(&g->done, true);
+	fw89_app_post(g->timer);
 	return NULL;
 }
 static void clear(struct grid *g) {
@@ -167,7 +169,7 @@ static void start(struct grid *g) {
 	atomic_store(&g->cancel, false);
 	atomic_store(&g->done, false);
 	atomic_store(&g->ready, 0);
-	g->timer = fw89_timer_start_repeating(fw89_screen_app(g->folder->screen), 65, tick, g);
+	g->timer = fw89_app_listen(fw89_screen_app(g->folder->screen), tick, g);
 	if (g->timer <= 0) {
 		clear(g);
 		return;

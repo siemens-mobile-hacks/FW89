@@ -86,7 +86,7 @@ static struct {
 	atomic_uint ms;
 	uint32_t started;
 	int result, ended; /* the thread's error; wav_end()'s, where the thread called it */
-	int tick;
+	int tick, completion;
 	fw89_element time_el, room_el;
 } g;
 
@@ -253,6 +253,7 @@ static void *record(void *arg) {
 	}
 	g.result = err;
 	atomic_store(&g.done, true);
+	fw89_app_post(g.completion);
 	return NULL;
 }
 
@@ -267,9 +268,10 @@ static int run(void) {
 	g.started = fw89_uptime_ms() - atomic_load(&g.ms);
 	atomic_store(&g.stop, false);
 	atomic_store(&g.done, false);
-	g.tick = fw89_timer_start_repeating(g.app, TICK_MS, on_tick, NULL);
+	g.tick = fw89_timer_start_foreground(g.app, TICK_MS, on_tick, NULL);
+	g.completion = fw89_app_listen(g.app, on_tick, NULL);
 	err = ENOMEM;
-	if (g.tick > 0) {
+	if (g.tick > 0 && g.completion > 0) {
 		pthread_attr_t attr;
 		struct sched_param sp = {.sched_priority = PRIORITY};
 		pthread_attr_init(&attr);
@@ -281,6 +283,8 @@ static int run(void) {
 		pthread_attr_destroy(&attr);
 	}
 	if (err) {
+		fw89_timer_stop(g.completion);
+		g.completion = 0;
 		fw89_timer_stop(g.tick);
 		g.tick = 0;
 		fw89_microphone_stop(g.mic);
@@ -302,6 +306,8 @@ static int halt(void) {
 		fw89_microphone_stop(g.mic);
 		g.mic = NULL;
 	}
+	fw89_timer_stop(g.completion);
+	g.completion = 0;
 	fw89_timer_stop(g.tick);
 	g.tick = 0;
 	g.state = PAUSED;

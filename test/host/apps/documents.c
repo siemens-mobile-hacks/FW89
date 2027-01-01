@@ -12,6 +12,11 @@
 #include <fw89/ui.h>
 #include "pdf.h"
 #include "pdfjob.h"
+#include "worker_stub.h"
+#include <fw89/timer.h>
+void fw89_app_post(int id) {
+	(void)id;
+}
 
 /* pdf_open's fopen waits at the gate while it is closed. */
 static pthread_mutex_t gate_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -79,7 +84,7 @@ static const struct fw89_picture_options box = {.max_width = 240, .max_height = 
 
 static struct pdf_job *start_job(const char *path, struct pdf *pdf, unsigned page) {
 	int err;
-	struct pdf_job *j = pdf_job_start(path, pdf, page, &box, &err);
+	struct pdf_job *j = pdf_job_start(path, pdf, page, &box, &err, NULL, 0);
 	if (!j)
 		fprintf(stderr, "drop: no job (%d)\n", err);
 	return j;

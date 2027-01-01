@@ -19,18 +19,15 @@
 -	        s, FW89_SCREEN_NO_PAD | (u->fullscreen && !u->failed ? FW89_SCREEN_FULLSCREEN : 0));
 +	fw89_screen_set_layout(
 +	        s, u->fullscreen && !u->failed ? FW89_SCREEN_LAYOUT_FULL_SCREEN : FW89_SCREEN_LAYOUT_NO_PADDING);
-@@ -90,6 +90,6 @@
+@@ -90,3 +90,3 @@
 -		fw89_title(s, "Page load failed");
 -		fw89_textview(s, p->error);
 -		fw89_softkeys(s, "Options", 0, "Back");
--		return;
--	}
--	fw89_title_data(s, u->loading ? "Agave Browser" : u->caption);
 +		fw89_screen_set_title(s, "Page load failed");
 +		fw89_screen_set_text_view(s, p->error, FW89_TEXT_VIEW_NORMAL);
 +		fw89_screen_set_softkeys(s, "Options", 0, "Back");
-+		return;
-+	}
+@@ -95 +95 @@
+-	fw89_title_data(s, u->loading ? "Agave Browser" : u->caption);
 +	fw89_screen_set_title(s, u->loading ? "Agave Browser" : u->caption);
 @@ -97 +97 @@
 -		fw89_panel_area(s, &p->w, &p->h);
@@ -48,13 +45,12 @@
 -			fw89_el text = fw89_el_text(s, box, FW89_EL_WRAP, FW89_TEXT_BODY, FW89_C_TEXT,
 +			fw89_element box = fw89_panel_add_box(s, root, FW89_ELEMENT_FILL | FW89_ELEMENT_GROW, FW89_GAP_0);
 +			fw89_element text = fw89_panel_add_text(s, box, FW89_ELEMENT_WRAP, FW89_TEXT_BODY, FW89_COLOR_TEXT,
-@@ -107,4 +107,4 @@
+@@ -107 +107 @@
 -			fw89_el_set_lines(s, text, h / fw89_text_line(FW89_TEXT_BODY) - 1);
--		}
++			fw89_element_set_max_lines(s, text, h / fw89_text_line_height(FW89_TEXT_BODY) - 1);
+@@ -109,2 +109,2 @@
 -		u->stage = fw89_el_text(
 -		        s, root, FW89_EL_CENTER | FW89_EL_COMPACT, FW89_TEXT_CAPTION, FW89_C_TEXT, u->step);
-+			fw89_element_set_max_lines(s, text, h / fw89_text_line_height(FW89_TEXT_BODY) - 1);
-+		}
 +		u->stage = fw89_panel_add_text(
 +		        s, root, FW89_ELEMENT_ALIGN_CENTER | FW89_ELEMENT_COMPACT, FW89_TEXT_CAPTION, FW89_COLOR_TEXT, u->step);
 @@ -115,2 +115,2 @@
@@ -62,14 +58,13 @@
 -		fw89_panel_area(s, NULL, &h);
 +		fw89_screen_set_layout(s, u->fullscreen ? FW89_SCREEN_LAYOUT_FULL_SCREEN : 0);
 +		fw89_panel_get_inner_size(s, NULL, &h);
-@@ -122,5 +122,5 @@
+@@ -122 +122 @@
 -			fw89_title_pill(s, percent);
--		}
++			fw89_screen_set_title_badge(s, percent);
+@@ -124,3 +124,3 @@
 -		fw89_el text = fw89_el_text(s, fw89_panel(s, FW89_GAP_0), FW89_EL_WRAP, FW89_TEXT_CAPTION,
 -		        FW89_C_TEXT2, r->page);
 -		fw89_el_set_lines(s, text, r->rows);
-+			fw89_screen_set_title_badge(s, percent);
-+		}
 +		fw89_element text = fw89_panel_add_text(s, fw89_screen_set_panel(s, FW89_GAP_0), FW89_ELEMENT_WRAP, FW89_TEXT_CAPTION,
 +		        FW89_COLOR_TEXT_SECONDARY, r->page);
 +		fw89_element_set_max_lines(s, text, r->rows);
@@ -97,7 +92,10 @@
 -	if ((u->moving || cmd == RENDER || cmd == ACTIVATE) && !u->fast)
 -		u->fast = fw89_timer_start(u->app, u->moving ? 10 : 20, true, quick_poll, u);
 +	if ((u->moving || cmd == RENDER || cmd == ACTIVATE) && u->fast <= 0)
-+		u->fast = fw89_timer_start_repeating(u->app, u->moving ? 10 : 20, quick_poll, u);
++		u->fast = fw89_timer_start_foreground(u->app, u->moving ? 10 : 20, quick_poll, u);
+@@ -224 +224 @@
+-	if (!u->busy && ++u->pressure_ticks >= 10) {
++	if (!u->paused && !u->busy && ++u->pressure_ticks >= 10) {
 @@ -256 +256 @@
 -		fw89_el_set_text(u->screen, u->stage, u->step);
 +		fw89_element_set_text(u->screen, u->stage, u->step);
@@ -144,16 +142,15 @@
 @@ -354 +355 @@
 -	out->flags = FW89_ROW_DATA;
 +	out->label_scrolls = true;
-@@ -357,5 +358,6 @@
+@@ -357,3 +358,3 @@
 -	fw89_title(s, "Links");
 -	fw89_list(s, state(s)->busy ? 0 : state(s)->p->count, FW89_ROW_SINGLE, row, 0);
 -	fw89_softkeys(s, "Open", FW89_ICON_GLOBE, "Back");
--}
--static bool edited(fw89_screen *s, const char *text, const char **why) {
 +	fw89_screen_set_title(s, "Links");
 +	fw89_screen_set_list(s, state(s)->busy ? 0 : state(s)->p->count, FW89_ROW_SINGLE, row, 0);
 +	fw89_screen_set_softkeys(s, "Open", FW89_ICON_GLOBE, "Back");
-+}
+@@ -361 +362,2 @@
+-static bool edited(fw89_screen *s, const char *text, const char **why) {
 +static bool edited(fw89_screen *s, const char *text, const char **why, void *context) {
 +	(void)context;
 @@ -376,2 +378,2 @@
@@ -173,17 +170,14 @@
 -        .id = "select", .build = choice_build, .activate = choose};
 +static const struct fw89_screen_definition choices = {
 +        .id = "select", .build = choice_build, .row_chosen = choose};
-@@ -413,7 +415,7 @@
+@@ -413 +415 @@
 -			fw89_toast("No available choices", FW89_ICON_GLOBE);
--		return;
--	}
++			fw89_toast_show("No available choices", FW89_ICON_GLOBE);
+@@ -416,4 +418,4 @@
 -	struct fw89_editor_def def = {
 -	        .title = l->label, .text = l->value, .ext = "", .max = 255, .done = edited};
 -	u->overlay = (l->kind == 3 ? fw89_secret_push(u->app, &def, NULL)
 -	                           : fw89_prose_push(u->app, &def, NULL)) != NULL;
-+			fw89_toast_show("No available choices", FW89_ICON_GLOBE);
-+		return;
-+	}
 +	struct fw89_editor_definition def = {
 +	        .title = l->label, .text = l->value, .extension = "", .max_characters = 255, .done = edited};
 +	def.kind = l->kind == 3 ? FW89_EDITOR_PASSWORD : FW89_EDITOR_PROSE;
@@ -294,16 +288,15 @@
 -			if (u->ticking && !u->fast)
 -				u->fast = fw89_timer_start(u->app, 10, true, quick_poll, u);
 +			if (u->ticking && u->fast <= 0)
-+				u->fast = fw89_timer_start_repeating(u->app, 10, quick_poll, u);
++				u->fast = fw89_timer_start_foreground(u->app, 10, quick_poll, u);
 @@ -808 +818 @@
 -		if (r == FW89_ROLE_SOFT_RIGHT)
 +		if (r == FW89_KEY_ROLE_SOFT_RIGHT)
-@@ -810,3 +820,3 @@
+@@ -810 +820 @@
 -		return r != FW89_ROLE_END && r != FW89_ROLE_APP_SWITCHER;
--	}
--	if (k->type == FW89_KEY_PRESS && r == FW89_ROLE_SOFT_LEFT) {
 +		return r != FW89_KEY_ROLE_END && r != FW89_KEY_ROLE_APP_SWITCHER;
-+	}
+@@ -812 +822 @@
+-	if (k->type == FW89_KEY_PRESS && r == FW89_ROLE_SOFT_LEFT) {
 +	if (k->type == FW89_KEY_PRESS && r == FW89_KEY_ROLE_SOFT_LEFT) {
 @@ -817 +827 @@
 -		if (k->type == FW89_KEY_PRESS && r == FW89_ROLE_SOFT_RIGHT) {
@@ -353,102 +346,110 @@
 @@ -948 +958 @@
 -	size_t n = p->w * fw89_ui_size(FW89_SIZE_SCREEN_H);
 +	size_t n = p->w * fw89_display_height();
-@@ -951 +961 @@
+@@ -951 +961,3 @@
 -	if (!u->pixels || !p->back || !fw89_timer_start(app, 100, true, regular_poll, u) ||
-+	if (!u->pixels || !p->back || fw89_timer_start_repeating(app, 100, regular_poll, u) < 0 ||
-@@ -986 +996 @@
++	p->notify = u->manager.notify = fw89_app_listen(app, regular_poll, u);
++ if (!u->pixels || !p->back || p->notify < 0 ||
++        fw89_timer_start_foreground(app, 100, regular_poll, u) < 0 ||
+@@ -986 +998 @@
 -const struct fw89_app_def agave_app = {.id = "agave",
 +const struct fw89_app_definition agave_app = {.id = "agave",
-@@ -994 +1004 @@
+@@ -994 +1006 @@
 -FW89_UI_APP("agave", FW89_APP_VERSION, agave_app);
 +FW89_APP("agave", FW89_APP_VERSION, agave_app);
+--- a/src/browser.h
++++ b/src/browser.h
+@@ -71,0 +72 @@
++	int notify;
 --- a/src/downloads.c
 +++ b/src/downloads.c
 @@ -12 +12 @@
 -static const struct fw89_screen_def detail_screen;
 +static const struct fw89_screen_definition detail_screen;
-@@ -59 +59 @@
+@@ -42,0 +43 @@
++		fetch_notify(d->request, d->notify);
+@@ -59 +60 @@
 -			fw89_toast("Download saved", FW89_ICON_FOLDER_OPEN);
 +			fw89_toast_show("Download saved", FW89_ICON_FOLDER_OPEN);
-@@ -93 +93 @@
+@@ -93 +94 @@
 -			fw89_toast("Download failed", FW89_ICON_WARNING);
 +			fw89_toast_show("Download failed", FW89_ICON_WARNING);
-@@ -120 +120 @@
+@@ -120 +121 @@
 -	struct downloads *d = fw89_screen_ctx(s);
 +	struct downloads *d = fw89_screen_data(s);
-@@ -123 +123 @@
+@@ -123 +124 @@
 -	out->flags = FW89_ROW_DATA;
 +	out->label_scrolls = true;
-@@ -126,2 +126,2 @@
+@@ -126,2 +127,2 @@
 -		out->usage = percent(j) * 10;
 -		out->sub = j->summary;
 +		out->usage_per_mille = percent(j) * 10;
 +		out->second_line = j->summary;
-@@ -129 +129 @@
+@@ -129 +130 @@
 -		out->sub = states[j->state];
 +		out->second_line = states[j->state];
-@@ -132,2 +132,2 @@
+@@ -132,2 +133,2 @@
 -	struct downloads *d = fw89_screen_ctx(s);
 -	fw89_title(s, "Downloads");
 +	struct downloads *d = fw89_screen_data(s);
 +	fw89_screen_set_title(s, "Downloads");
-@@ -135 +135 @@
+@@ -135 +136 @@
 -		fw89_list(s, d->count, FW89_ROW_DOUBLE, row, 0);
 +		fw89_screen_set_list(s, d->count, FW89_ROW_DOUBLE, row, 0);
-@@ -137,2 +137,2 @@
+@@ -137,2 +138,2 @@
 -		fw89_empty(s, FW89_ICON_FOLDER_OPEN, "No downloads", "Press 1 on a page");
 -	fw89_softkeys(s, d->count ? "Open" : NULL, 0, "Back");
 +		fw89_screen_set_empty_message(s, FW89_ICON_FOLDER_OPEN, "No downloads", "Press 1 on a page");
 +	fw89_screen_set_softkeys(s, d->count ? "Open" : NULL, 0, "Back");
-@@ -141 +141 @@
+@@ -141 +142 @@
 -	struct downloads *d = fw89_screen_ctx(s);
 +	struct downloads *d = fw89_screen_data(s);
-@@ -146 +146 @@
+@@ -146 +147 @@
 -	struct downloads *d = fw89_screen_ctx(s);
 +	struct downloads *d = fw89_screen_data(s);
-@@ -149,2 +149,2 @@
+@@ -149,2 +150,2 @@
 -static const struct fw89_screen_def list_screen = {
 -        .id = "downloads", .build = list_build, .activate = list_open, .destroy = list_destroy};
 +static const struct fw89_screen_definition list_screen = {
 +        .id = "downloads", .build = list_build, .row_chosen = list_open, .destroy = list_destroy};
-@@ -156 +156 @@
+@@ -156 +157 @@
 -	struct downloads *d = fw89_screen_ctx(s);
 +	struct downloads *d = fw89_screen_data(s);
-@@ -182 +182 @@
+@@ -182 +183 @@
 -	        (key->role != FW89_ROLE_SOFT_LEFT && key->role != FW89_ROLE_CENTER))
 +	        (key->role != FW89_KEY_ROLE_SOFT_LEFT && key->role != FW89_KEY_ROLE_CENTER))
-@@ -184 +184 @@
+@@ -184 +185 @@
 -	struct downloads *d = fw89_screen_ctx(s);
 +	struct downloads *d = fw89_screen_data(s);
-@@ -197 +197,3 @@
+@@ -197 +198,3 @@
 -	fw89_sheet(s, "Download", items, 2, 0, action);
 +	struct fw89_menu_item entries[2] = {{.label = items[0]}, {.id = 1, .label = items[1]}};
 +	fw89_options_menu_show(s, &(struct fw89_options_menu){.title = "Download", .items = entries,
 +	        .item_count = 2, .chosen = action});
-@@ -201 +203 @@
+@@ -201 +204 @@
 -	struct downloads *d = fw89_screen_ctx(s);
 +	struct downloads *d = fw89_screen_data(s);
-@@ -222 +224 @@
+@@ -222 +225 @@
 -	fw89_softkeys(s, d->done ? "Done" : "Options", 0, d->list || d->done ? "Back" : "Hide");
 +	fw89_screen_set_softkeys(s, d->done ? "Done" : "Options", 0, d->list || d->done ? "Back" : "Hide");
-@@ -234 +236 @@
+@@ -234 +237 @@
 -	uint32_t elapsed = fw89_ms() - j->started;
 +	uint32_t elapsed = fw89_uptime_ms() - j->started;
-@@ -262,3 +264,3 @@
+@@ -262,3 +265,3 @@
 -	fw89_el_set_text(s, d->file, name(j));
 -	fw89_el_set_text(s, d->phase, label);
 -	fw89_el_set_hidden(s, d->bar.id, (!active && !p->total) || j->state == CANCELLED);
 +	fw89_element_set_text(s, d->file, name(j));
 +	fw89_element_set_text(s, d->phase, label);
 +	fw89_element_set_hidden(s, d->bar.id, (!active && !p->total) || j->state == CANCELLED);
-@@ -267,3 +269,3 @@
+@@ -267,3 +270,3 @@
 -	fw89_el_set_text(s, d->amount, j->state == CANCELLED ? "" : amount);
 -	fw89_el_set_text(s, d->rate, speed);
 -	fw89_el_set_text(s, d->eta, active ? eta : j->file.folder);
 +	fw89_element_set_text(s, d->amount, j->state == CANCELLED ? "" : amount);
 +	fw89_element_set_text(s, d->rate, speed);
 +	fw89_element_set_text(s, d->eta, active ? eta : j->file.folder);
-@@ -272,6 +274,6 @@
+@@ -272,6 +275,6 @@
 -	struct downloads *u = fw89_screen_ctx(s);
 -	fw89_screen_style(s, FW89_SCREEN_NO_PAD);
 -	fw89_title(s, "Download");
@@ -461,7 +462,7 @@
 +	bool large = fw89_display_height() >= 300;
 +	fw89_screen_set_panel(s, FW89_GAP_0);
 +	fw89_element box = fw89_panel_add_box(s, FW89_ELEMENT_ROOT, FW89_ELEMENT_GROW | FW89_ELEMENT_FILL | FW89_ELEMENT_ALIGN_CENTER,
-@@ -280,10 +282,10 @@
+@@ -280,10 +283,10 @@
 -		fw89_el_icon(s, box, 0, FW89_ICON_FOLDER_OPEN, FW89_ICONSIZE_HERO, FW89_C_ACCENT);
 -	u->file = fw89_el_text(
 -	        s, box, FW89_EL_CENTER | FW89_EL_DATA, FW89_TEXT_BODY_STRONG, FW89_C_TEXT, "Downloads");
@@ -482,16 +483,16 @@
 +	        s, box, FW89_ELEMENT_ALIGN_CENTER | FW89_ELEMENT_SCROLLS, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY, "");
 +	u->eta = fw89_panel_add_text(
 +	        s, box, FW89_ELEMENT_ALIGN_CENTER | FW89_ELEMENT_SCROLLS, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY, "");
-@@ -294 +296 @@
+@@ -294 +297 @@
 -static const struct fw89_screen_def detail_screen = {
 +static const struct fw89_screen_definition detail_screen = {
-@@ -304 +306 @@
+@@ -304 +307 @@
 -			fw89_toast("Queue full", FW89_ICON_WARNING);
 +			fw89_toast_show("Queue full", FW89_ICON_WARNING);
-@@ -327 +329 @@
+@@ -327 +330 @@
 -		fw89_toast("Invalid address", FW89_ICON_WARNING);
 +		fw89_toast_show("Invalid address", FW89_ICON_WARNING);
-@@ -340,8 +342,8 @@
+@@ -340,8 +343,8 @@
 -		struct fw89_folder_pick picker = {.title = "Save to",
 -		        .select = "Save",
 -		        .reset = "Downloads",
@@ -508,60 +509,77 @@
 +		        .chosen = chosen};
 +		if (!fw89_folder_picker_push(d->app, &picker, d))
 +			fw89_toast_show("Out of memory", FW89_ICON_WARNING);
-@@ -359 +361 @@
+@@ -359 +362 @@
 -			j->started = fw89_ms();
 +			j->started = fw89_uptime_ms();
-@@ -377,2 +379,2 @@
+@@ -377 +380 @@
 -		fw89_list_refresh(d->list);
--}
 +		fw89_list_refresh_visible_rows(d->list);
-+}
 --- a/src/downloads.h
 +++ b/src/downloads.h
-@@ -39 +39 @@
+@@ -28,0 +29 @@
++	int notify;
+@@ -39 +40 @@
 -	fw89_el file, phase, amount, rate, eta;
 +	fw89_element file, phase, amount, rate, eta;
 --- a/src/fetch.c
 +++ b/src/fetch.c
-@@ -39 +39 @@
+@@ -27,0 +28 @@
++#include <fw89/timer.h>
+@@ -28,0 +30 @@
++	int notify;
+@@ -39 +41 @@
 -	uint32_t received; /* fw89_tls_received() when last looked at */
 +	uint32_t received; /* fw89_tls_received_bytes() when last looked at */
-@@ -189 +189 @@
+@@ -189 +191 @@
 -	uint32_t n = fw89_tls_received(f->tls);
 +	uint32_t n = fw89_tls_received_bytes(f->tls);
-@@ -256 +256 @@
+@@ -256 +258 @@
 -		ret = fw89_tls_open(f->tls, fd);
 +		ret = fw89_tls_handshake(f->tls, fd);
-@@ -270 +270 @@
+@@ -270 +272 @@
 -	enum fw89_tls_error error = f->tls ? fw89_tls_error(f->tls) : FW89_TLS_OK;
 +	enum fw89_tls_error error = f->tls ? fw89_tls_get_error(f->tls) : FW89_TLS_ERROR_NONE;
-@@ -273,3 +273,3 @@
+@@ -273,3 +275,3 @@
 -	if (error != FW89_TLS_OK && error != FW89_TLS_ERR_IO) {
 -		res->tls_error = (uint8_t)fw89_tls_error(f->tls);
 -		fw89_tls_error_text(f->tls, res->tls_text, sizeof(res->tls_text));
 +	if (error != FW89_TLS_ERROR_NONE && error != FW89_TLS_ERROR_SOCKET) {
 +		res->tls_error = (uint8_t)fw89_tls_get_error(f->tls);
 +		fw89_tls_get_error_text(f->tls, res->tls_text, sizeof(res->tls_text));
-@@ -534 +534 @@
+@@ -534 +536 @@
 -				err = fw89_fs_write(file->out.file, buf + pos, n);
 +				err = fw89_file_update_write(file->out.file, buf + pos, n);
-@@ -629 +629 @@
+@@ -629 +631 @@
 -		f->tls = fw89_tls_new(f->url.host);
 +		fw89_tls_create(f->url.host, &f->tls);
-@@ -793 +793 @@
+@@ -793 +795 @@
 -				        f->tls ? (unsigned)fw89_tls_received(f->tls) : 0);
 +				        f->tls ? (unsigned)fw89_tls_received_bytes(f->tls) : 0);
-@@ -834 +834 @@
+@@ -834 +836 @@
 -			                   : fw89_fs_write(file->out.file, res->body + off,
 +			                   : fw89_file_update_write(file->out.file, res->body + off,
-@@ -846 +846 @@
+@@ -846 +848 @@
 -		fw89_tls_close(f->tls);
 +		fw89_tls_destroy(f->tls);
+@@ -872,0 +875 @@
++	fw89_app_post(f->notify);
+@@ -945,0 +949,8 @@
++}
++
++void fetch_notify(fetch *f, int id) {
++ pthread_mutex_lock(&f->lock);
++ f->notify = id;
++ if (f->p.finished)
++  fw89_app_post(id);
++ pthread_mutex_unlock(&f->lock);
 --- a/src/fetch.h
 +++ b/src/fetch.h
 @@ -67 +67 @@
 -	char tls_text[96]; /* the same in English, for the log (fw89_tls_error_text) */
 +	char tls_text[96]; /* the same in English, for the log (fw89_tls_get_error_text) */
+@@ -86,0 +87 @@
++void fetch_notify(fetch *f, int id);
 --- a/src/library.c
 +++ b/src/library.c
 @@ -13 +13 @@
@@ -611,28 +629,30 @@
 +	fw89_element id;
 --- a/src/page.c
 +++ b/src/page.c
-@@ -229 +229 @@
+@@ -3,0 +4 @@
++#include <fw89/timer.h>
+@@ -229 +230 @@
 -static bool image_progress(void *context, unsigned permille) {
 +static bool image_progress(unsigned permille, void *context) {
-@@ -233 +233 @@
+@@ -233 +234 @@
 -static int open_picture(const char *bytes, size_t len, const struct fw89_picture_opts *opts,
 +static int open_picture(const char *bytes, size_t len, const struct fw89_picture_options *opts,
-@@ -237 +237 @@
+@@ -237 +238 @@
 -		err = fw89_picture_open_mem(bytes, len, opts, out);
 +		err = fw89_picture_open_from_memory(bytes, len, opts, out);
-@@ -307,3 +307,3 @@
+@@ -307,3 +308,3 @@
 -		struct fw89_picture_opts opts = {.max_w = active->w < 240 ? active->w - 8 : 232,
 -		        .max_h = active->h,
 -		        .bg = 0xffffff,
 +		struct fw89_picture_options opts = {.max_width = active->w < 240 ? active->w - 8 : 232,
 +		        .max_height = active->h,
 +		        .background_rgb = 0xffffff,
-@@ -313,2 +313,2 @@
+@@ -313,2 +314,2 @@
 -		if (!decoded->w || !decoded->h || decoded->w > (unsigned)active->w ||
 -		        decoded->h > (unsigned)active->h) {
 +		if (!decoded->width || !decoded->height || decoded->width > (unsigned)active->w ||
 +		        decoded->height > (unsigned)active->h) {
-@@ -318,4 +318,4 @@
+@@ -318,4 +319,4 @@
 -		*w = decoded->w;
 -		*h = decoded->h;
 -		src = decoded->px;
@@ -641,30 +661,32 @@
 +		*h = decoded->height;
 +		src = decoded->pixels;
 +		size_t size = decoded->width * decoded->height * 2;
-@@ -564,2 +564,2 @@
+@@ -564,2 +565,2 @@
 -	struct fw89_picture_opts opts = {
 -	        .max_w = p->w, .max_h = p->h, .bg = 0xffffff, .progress = image_progress};
 +	struct fw89_picture_options opts = {
 +	        .max_width = p->w, .max_height = p->h, .background_rgb = 0xffffff, .progress = image_progress};
-@@ -568 +568 @@
+@@ -568 +569 @@
 -	if (pic->w > (unsigned)p->w || pic->h > (unsigned)p->h) {
 +	if (pic->width > (unsigned)p->w || pic->height > (unsigned)p->h) {
-@@ -573,3 +573,3 @@
+@@ -573,3 +574,3 @@
 -	int x = (p->w - pic->w) / 2, y = (p->h - pic->h) / 2;
 -	for (unsigned i = 0; i < pic->h; i++)
 -		memcpy(p->back + (i + y) * p->w + x, pic->px + i * pic->w, 2 * pic->w);
 +	int x = (p->w - pic->width) / 2, y = (p->h - pic->height) / 2;
 +	for (unsigned i = 0; i < pic->height; i++)
 +		memcpy(p->back + (i + y) * p->w + x, pic->pixels + i * pic->width, 2 * pic->width);
-@@ -581 +581 @@
+@@ -581 +582 @@
 -	printf("agave: picture %ux%u %s\n", (unsigned)pic->w, (unsigned)pic->h, p->extension);
 +	printf("agave: picture %ux%u %s\n", (unsigned)pic->width, (unsigned)pic->height, p->extension);
-@@ -588 +588 @@
+@@ -588 +589 @@
 -	int fd = fw89_fs_open(path, NULL, NULL);
 +	int fd = fw89_file_open_read(path);
-@@ -615 +615 @@
+@@ -615 +616 @@
 -		err = fw89_fs_write(out.file, p->html + off, p->len - off < 4096 ? p->len - off : 4096);
 +		err = fw89_file_update_write(out.file, p->html + off, p->len - off < 4096 ? p->len - off : 4096);
+@@ -1337,0 +1339 @@
++		fw89_app_post(p->notify);
 --- a/src/phone_font.h
 +++ b/src/phone_font.h
 @@ -9 +9 @@

@@ -5,6 +5,8 @@
  * conditions, sockets, files) isn't needed: FW89's MIDP has its own natives (midp.c).
  */
 #include <pthread.h>
+#include <stdbool.h>
+#include "java_internal.h"
 #include <sched.h>
 #include <string.h>
 #include <stdlib.h>
@@ -64,9 +66,25 @@ static struct {
 /* The VM's time slice: a thread of its own calls back every ms milliseconds. The tick is what
    makes a Java thread that never waits give the VM's loop back (the interpreter checks it at
    every branch), and so what lets a stop reach such a thread. */
+static pthread_mutex_t tick_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t tick_resume = PTHREAD_COND_INITIALIZER;
+static bool parked;
+void vm_park_ticks(bool pause) {
+	pthread_mutex_lock(&tick_lock);
+	parked = pause;
+	if (!pause)
+		pthread_cond_signal(&tick_resume);
+	pthread_mutex_unlock(&tick_lock);
+}
 static void *tick(void *arg) {
 	(void)arg;
 	while (timer.running) {
+		pthread_mutex_lock(&tick_lock);
+		while (parked && timer.running)
+			pthread_cond_wait(&tick_resume, &tick_lock);
+		pthread_mutex_unlock(&tick_lock);
+		if (!timer.running)
+			break;
 		timer.fn(timer.handle);
 		/* A Java thread in Jazelle state never reaches the interpreter's check of the tick:
 		   with JE clear it goes on in software (hal/jazelle_vm.h) and sees it at its next
@@ -107,6 +125,7 @@ javacall_result javacall_time_finalize_timer(javacall_handle handle) {
 	(void)handle;
 	if (timer.running) {
 		timer.running = 0;
+		vm_park_ticks(false);
 		pthread_join(timer.thread, NULL);
 	}
 	return JAVACALL_OK;

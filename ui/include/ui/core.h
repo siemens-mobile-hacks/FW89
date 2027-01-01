@@ -636,7 +636,9 @@ void ui_bench(void);
 /* The app's timers and event subscriptions go when it closes (ui/sdk). */
 void ui_launchable_close_app(fw89_app *app);
 void ui_sdk_notify(uint32_t events);
+void ui_sdk_timer_front(fw89_app *app);
 void ui_sdk_events_tick(void);
+extern int ui_terminal_fd, ui_terminal_listener;
 void ui_sdk_app_closed(fw89_app *app);
 /* Drops the timers and event subscriptions whose callbacks are in [start, end): an app from a
    file is unloaded (fw89_app_start_from_file). */

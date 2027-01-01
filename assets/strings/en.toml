@@ -963,6 +963,10 @@ phone_number = "Phone number"
 battery = "Battery"
 
 [j2me]
+background = "When minimized"
+run_hidden = "Keep running"
+delay_hidden = "Pause after 5 seconds"
+pause_hidden = "Pause immediately"
 name = "phoneME Java"
 status = "MIDlets and CLDC programs"
 midlet = "MIDlet"

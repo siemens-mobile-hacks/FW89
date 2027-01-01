@@ -122,6 +122,7 @@ static bool same_file(struct stamp a, struct stamp b) {
 
 /* Shared by the screen and the thread; the last of the two to let go frees it. */
 struct job {
+	atomic_int notify;
 	atomic_int refs;
 	atomic_bool cancel;
 	pthread_mutex_t lock;
@@ -155,6 +156,8 @@ static void job_put(struct job *j) {
 static bool job_progress(unsigned permille, void *ctx) {
 	struct job *j = ctx;
 	pthread_mutex_lock(&j->lock);
+	if (j->permille / 50 != permille / 50)
+		fw89_app_post(atomic_load(&j->notify));
 	j->permille = permille;
 	pthread_mutex_unlock(&j->lock);
 	return !atomic_load(&j->cancel);
@@ -181,6 +184,7 @@ static bool job_hand(struct job *j, const struct fw89_picture *p, bool preview) 
 		j->delay_ms = p->frame_ms;
 		j->preview = preview;
 		j->fresh = true;
+		fw89_app_post(atomic_load(&j->notify));
 	}
 	pthread_mutex_unlock(&j->lock);
 	return go;
@@ -256,6 +260,7 @@ static void *job_run(void *arg) {
 	bool go = !err && job_hand(j, p, false);
 	pthread_mutex_lock(&j->lock);
 	j->done = true;
+	fw89_app_post(atomic_load(&j->notify));
 	pthread_mutex_unlock(&j->lock);
 	if (go && (p->info.animated) && p->info.frame_count > 1)
 		while (fw89_picture_load_next_frame(p) == 0 && job_hand(j, p, false))
@@ -277,6 +282,7 @@ static struct job *job_start(enum job_kind kind, const char *path, uint32_t max_
 	j->max_w = max_w;
 	j->max_h = max_h;
 	j->started = fw89_uptime_ms();
+	atomic_init(&j->notify, 0);
 	atomic_init(&j->refs, 2);
 	atomic_init(&j->cancel, false);
 	pthread_mutex_init(&j->lock, NULL);
@@ -325,6 +331,7 @@ static uint16_t *job_take(struct job *j) {
 /* --- The folder's listing --------------------------------------------------------------------- */
 
 struct lister {
+	atomic_int notify;
 	atomic_int refs;
 	atomic_bool cancel, done;
 	char dir[PATH_MAX_LEN], self[PATH_MAX_LEN];
@@ -368,6 +375,7 @@ static void *lister_run(void *arg) {
 	if (!atomic_load(&l->cancel))
 		qsort(l->names, l->n, sizeof(*l->names), by_name);
 	atomic_store(&l->done, true);
+	fw89_app_post(atomic_load(&l->notify));
 	lister_put(l);
 	return NULL;
 }
@@ -407,7 +415,7 @@ struct viewer {
 	bool reopen;                          /* the pause ended the open job */
 	char pill[24];                        /* the title's pill: "2/5", or the zoom */
 	uint16_t centre;                      /* the centre softkey's icon */
-	int poll;
+	int poll, frame_timer;
 	/* The folder's pictures, by name; or Gallery's, in its order, with an empty dir. */
 	char dir[PATH_MAX_LEN];
 	char **names;
@@ -780,17 +788,27 @@ static bool update_bars(struct viewer *v) {
 
 static void poll(void *ctx);
 
-/* The jobs are polled while there are any and the app is in front: an animation's thread waits
-   for the screen to take each frame, so it stops with the timer. */
+/* Workers retain only a revocable listener ID. Recheck after binding so
+ * an already completed frame or listing cannot miss its first signal. */
 static void watch(struct viewer *v) {
-	if (v->poll > 0 || v->paused || !(v->job || v->sharp || v->prefetch || v->lister))
+	if (v->paused || !(v->job || v->sharp || v->prefetch || v->lister))
 		return;
-	v->poll = fw89_timer_start_repeating(v->app, POLL_MS, poll, v);
-	if (v->poll > 0)
+	if (v->poll <= 0)
+		v->poll = fw89_app_listen(v->app, poll, v);
+	if (v->poll > 0) {
+		if (v->job)
+			atomic_store(&v->job->notify, v->poll);
+		if (v->sharp)
+			atomic_store(&v->sharp->notify, v->poll);
+		if (v->prefetch)
+			atomic_store(&v->prefetch->notify, v->poll);
+		if (v->lister)
+			atomic_store(&v->lister->notify, v->poll);
+		fw89_app_post(v->poll);
 		return;
-
+	}
 	/* No consumer for the jobs' results. In particular, an animation may be waiting
-	   for the UI to take a frame. Leave a finished picture visible if we have one. */
+	      for the UI to take a frame. Leave a finished picture visible if we have one. */
 	if (v->job && (!v->fit.px || v->fit_temp))
 		v->err = -ENOMEM;
 	if (v->sharp)
@@ -808,6 +826,8 @@ static void watch(struct viewer *v) {
 }
 
 static void unwatch(struct viewer *v) {
+	fw89_timer_stop(v->frame_timer);
+	v->frame_timer = 0;
 	fw89_timer_stop(v->poll);
 	v->poll = 0;
 }
@@ -1137,6 +1157,11 @@ static void show_progress(struct viewer *v, struct job *j, uint32_t now) {
 }
 
 /* The open job: the thumbnail, the fitted copy, an animation's next frame, or a failure. */
+static void frame_due(void *ctx) {
+	struct viewer *v = ctx;
+	v->frame_timer = 0;
+	fw89_app_post(v->poll);
+}
 static void poll_open(struct viewer *v) {
 	struct job *j = v->job;
 	if (!j)
@@ -1179,8 +1204,12 @@ static void poll_open(struct viewer *v) {
 		fw89_screen_rebuild(v->s);
 		return;
 	}
-	if ((int32_t)(now - v->due) < 0)
-		return;
+	if ((int32_t)(now - v->due) < 0) {
+		if (v->frame_timer <= 0)
+			v->frame_timer = fw89_timer_start_once(v->app, v->due - now, frame_due, v);
+		if (v->frame_timer > 0)
+			return;
+	}
 	pthread_mutex_lock(&j->lock);
 	bool anim = (j->info.animated) && j->info.frame_count > 1;
 	bool preview = j->preview, first = !v->fit.px;
@@ -1358,6 +1387,8 @@ static void poll(void *ctx) {
 
 /* Leaves the picture shown: its fitted copy is kept unless it is an animation's or temporary. */
 static void leave_current(struct viewer *v) {
+	fw89_timer_stop(v->frame_timer);
+	v->frame_timer = 0;
 	job_stop(v->job);
 	job_stop(v->sharp);
 	v->job = v->sharp = NULL;
@@ -1446,6 +1477,7 @@ static void load_folder(struct viewer *v, const char *path) {
 	struct lister *l = calloc(1, sizeof(*l));
 	if (!l)
 		return;
+	atomic_init(&l->notify, 0);
 	atomic_init(&l->refs, 2);
 	atomic_init(&l->cancel, false);
 	atomic_init(&l->done, false);

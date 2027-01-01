@@ -169,6 +169,7 @@ static void *load(void *arg) {
 		}
 	}
 	atomic_store(&g.done, true);
+	fw89_app_post(g.timer);
 	return NULL;
 }
 
@@ -190,7 +191,7 @@ static void poll_page(void *ctx);
 
 static void start(bool scan) {
 	if (g.timer <= 0)
-		g.timer = fw89_timer_start_repeating(fw89_screen_app(g.screen), 100, poll_page, NULL);
+		g.timer = fw89_app_listen(fw89_screen_app(g.screen), poll_page, NULL);
 	if (g.timer <= 0) {
 		g.failed = true;
 		return;

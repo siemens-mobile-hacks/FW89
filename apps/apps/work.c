@@ -30,6 +30,7 @@ static void *run(void *arg) {
 	struct work *w = arg;
 	w->def->run(w->arg, &w->dropped);
 	atomic_store(&w->ended, true);
+	fw89_app_post(w->poll);
 	unuse(w);
 	atomic_fetch_sub(&running, 1);
 	return NULL;
@@ -66,13 +67,13 @@ struct work *work_start(fw89_app *app, const struct work_def *def, void *arg) {
 	w->def = def;
 	w->arg = arg;
 	atomic_store(&w->users, 2);
-	w->poll = fw89_timer_start_repeating(app, POLL_MS, poll_end, w);
+	w->poll = fw89_app_listen(app, poll_end, w);
 	pthread_t thread;
 	pthread_attr_t attr;
 	work_attr(&attr, STACK_SIZE);
 	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
 	atomic_fetch_add(&running, 1);
-	int err = w->poll ? pthread_create(&thread, &attr, run, w) : -1;
+	int err = w->poll > 0 ? pthread_create(&thread, &attr, run, w) : -1;
 	pthread_attr_destroy(&attr);
 	if (err) {
 		atomic_fetch_sub(&running, 1);

@@ -382,7 +382,7 @@ static void scan_list(fw89_screen *s, struct fop_list *list, const char *dst, fi
 		return;
 	int err = -ENOMEM;
 	fop_list_path(list, 0, first);
-	int poll = fw89_timer_start_repeating(f->app, POLL_MS, op_poll, f);
+	int poll = fw89_app_listen(f->app, op_poll, f);
 	fop *op =
 	        poll > 0 ? fop_start_list(FOP_SCAN, list, dst, FOP_REFUSE, FOP_ASK, NULL, OP_PRIORITY, &err)
 	             : NULL;
@@ -391,6 +391,7 @@ static void scan_list(fw89_screen *s, struct fop_list *list, const char *dst, fi
 		files_error(pick_over(s), cant, err, files_drive_of(first));
 		return;
 	}
+	fop_watch(op, fw89_app_post, poll);
 	f->op = (struct files_op){.op = op,
 	        .poll = poll,
 	        .screen = s,
@@ -433,7 +434,7 @@ static void op_start(fw89_screen *s, fw89_screen *from, int kind, struct fop_lis
 	char src[FOP_PATH_MAX];
 	fop_list_path(list, 0, src);
 	/* Reserve the completion callback before letting a worker change the filesystem. */
-	int poll = fw89_timer_start_repeating(f->app, POLL_MS, op_poll, f);
+	int poll = fw89_app_listen(f->app, op_poll, f);
 	int err = -ENOMEM;
 	fop *op = poll > 0 ? fop_start_list(kind, list, dst, onto, FOP_ASK, scan, OP_PRIORITY, &err) : NULL;
 	if (!op) {
@@ -442,6 +443,7 @@ static void op_start(fw89_screen *s, fw89_screen *from, int kind, struct fop_lis
 		files_error(pick_over(s), op_cant(kind), err, drive);
 		return;
 	}
+	fop_watch(op, fw89_app_post, poll);
 	f->op = (struct files_op){.op = op,
 	        .poll = poll,
 	        .kind = kind,
@@ -460,7 +462,7 @@ static void op_start(fw89_screen *s, fw89_screen *from, int kind, struct fop_lis
 
 void files_run(fw89_screen *s, struct fop_list *list, const struct files_job *job, void *ctx) {
 	struct files *f = files_of(s);
-	int poll = fw89_timer_start_repeating(f->app, POLL_MS, op_poll, f);
+	int poll = fw89_app_listen(f->app, op_poll, f);
 	int err = -ENOMEM;
 	fop *op = NULL;
 	if (poll > 0)
@@ -472,6 +474,7 @@ void files_run(fw89_screen *s, struct fop_list *list, const struct files_job *jo
 		files_error(s, job->cant, err, files_drive_of(list->dir));
 		return;
 	}
+	fop_watch(op, fw89_app_post, poll);
 	f->op = (struct files_op){.op = op,
 	        .poll = poll,
 	        .kind = FOP_WORK,

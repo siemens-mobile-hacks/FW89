@@ -188,6 +188,34 @@ def main():
         i = c.info()
         check(i is not None and i['request'].get('java') == '-',
               'java-hidden: the run\'s end drops the request')
+
+        for mode in ('pause', 'delay'):
+            ok = send(f'fw89 j2me background tick {mode}', f'j2me: background tick {mode} 0', 10)
+            ok = ok and send('fw89 j2me run tick', 'TickMIDlet: ticking', 30)
+            check(ok, f'java-hidden: launch with {mode}')
+            if not ok:
+                break
+            start = mark()
+            emu('key', name, keys['end'])
+            if mode == 'delay':
+                phone_sleep(name, 3)
+                lines = since(start)
+                check(any(TICKS.search(line) for line in lines) and
+                      not any('javad: parked' in line for line in lines),
+                      'java-hidden: the MIDlet runs during the grace period')
+            ok = wait(r'javad: parked', start, 12)
+            start = mark()
+            phone_sleep(name, 3)
+            check(ok and not any(TICKS.search(line) for line in since(start)),
+                  f'java-hidden: {mode} parks the MIDlet')
+            if mode == 'pause':
+                emu('key', name, keys['app_switcher'])
+                phone_sleep(name, 1)
+                emu('key', name, keys['center'])
+                check(wait(r'javad: unparked', start, 10) and wait(TICKS.pattern, start, 10),
+                      'java-hidden: the MIDlet ticks again on return')
+            check(send('fw89 java stop', r'java: stop \d+ ms', 10),
+                  f'java-hidden: stop after {mode}')
     finally:
         emu('stop', name)
     for f in failures:

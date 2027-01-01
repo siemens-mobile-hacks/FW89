@@ -113,6 +113,8 @@ static void add_file(struct tree_scan *w, struct tree_node *n, const char *name,
 	}
 	pthread_mutex_lock(&w->lock);
 	w->files++;
+	if (w->post && !(w->files % 32))
+		w->post(w->signal);
 	w->bytes += size;
 	pthread_mutex_unlock(&w->lock);
 }

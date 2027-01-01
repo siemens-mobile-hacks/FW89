@@ -61,6 +61,12 @@ int fw89_timer_start_repeating(fw89_app *app, unsigned ms, fw89_timer_callback f
 	return start_timer(app, ms, true, fn, ctx);
 }
 
+int fw89_app_listen(fw89_app *app, fw89_timer_callback fn, void *ctx) {
+	return start_timer(app, 1, true, fn, ctx);
+}
+void fw89_app_post(int id) {
+	(void)id;
+}
 void fw89_timer_stop(int t) {
 	(void)t;
 }

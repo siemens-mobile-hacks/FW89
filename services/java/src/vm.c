@@ -109,6 +109,8 @@ void java_native_sample(void) {
 static bool siemens_platform;
 
 /* Starts the VM and runs it to its end (on the thread of the run). */
+static void park_hidden(void);
+static long pause_delay;
 static int run(const jchar *classpath, const char *main, bool midlet, char *argv[]) {
 	int code;
 
@@ -169,6 +171,8 @@ static int run(const jchar *classpath, const char *main, bool midlet, char *argv
 		/* Stopped: the VM's threads are gone, and the next time slice would be its error. */
 		if (running.stopped)
 			break;
+		if (midlet && pause_delay >= 0)
+			park_hidden();
 	}
 	if (midlet)
 		printf("javad: native free low %lu\n", (unsigned long)native_low);
@@ -205,11 +209,41 @@ static void floor_running(bool run) {
 	pthread_mutex_unlock(&floor_lock);
 }
 
+static long long hidden_at;
+static long long mono_ms(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+static void park_hidden(void) {
+	pthread_mutex_lock(&floor_lock);
+	bool pause = floor_hidden && mono_ms() - hidden_at >= pause_delay;
+	pthread_mutex_unlock(&floor_lock);
+	if (!pause)
+		return;
+	vm_park_ticks(true);
+	printf("javad: parked\n");
+	for (;;) {
+		pthread_mutex_lock(&floor_lock);
+		bool hidden = floor_hidden;
+		pthread_mutex_unlock(&floor_lock);
+		if (!hidden || running.stop || midp_exit_requested())
+			break;
+		midp_wait(-1);
+	}
+	vm_park_ticks(false);
+	printf("javad: unparked\n");
+}
 void vm_shown(bool shown) {
 	pthread_mutex_lock(&floor_lock);
+	bool changed = floor_hidden == shown;
+	if (changed && !shown)
+		hidden_at = mono_ms();
 	floor_hidden = !shown;
 	floor_apply();
 	pthread_mutex_unlock(&floor_lock);
+	if (changed)
+		midp_wake();
 }
 
 struct vm_body {
@@ -584,6 +618,20 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	}
 	snprintf(suite, sizeof(suite), "%.*s", (int)java_suite_len(base), base);
 	midp_set_suite(midlet ? suite : "", midlet ? path : "");
+	pause_delay = -1;
+	if (midlet) {
+		char opt[sizeof(JAVA_OPTIONS_DIR) + sizeof(suite)], line[64];
+		snprintf(opt, sizeof(opt), "%s/%s", JAVA_OPTIONS_DIR, suite);
+		FILE *f = fopen(opt, "r");
+		while (f && fgets(line, sizeof(line), f)) {
+			if (!strcmp(line, "background=pause\n"))
+				pause_delay = 0;
+			if (!strcmp(line, "background=delay\n"))
+				pause_delay = 5000;
+		}
+		if (f)
+			fclose(f);
+	}
 
 	if (midlet)
 		snprintf(cp, sizeof(cp), "%s;%s", JAVA_MIDP_JAR, path);

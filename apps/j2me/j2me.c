@@ -423,7 +423,7 @@ static void j2me_destroy(fw89_app *app) {
 	free(fw89_app_data(app));
 }
 
-/* Minimized, the run goes on unchanged; only the phone's idle clock goes lower (D70). */
+/* The VM applies the suite’s background policy between time slices. */
 static void j2me_pause(fw89_app *app) {
 	struct state *st = fw89_app_data(app);
 	st->paused = true;
@@ -511,6 +511,14 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 		int ret = fw89_java_set_options(argv[1], &o);
 		printf("j2me: scale %s %s %d\n", argv[1], argv[2], ret);
 		return ret < 0 ? -1 : 0;
+	} else if (argc == 3 && !strcmp(argv[0], "background")) {
+		int mode = !strcmp(argv[2], "run")     ? FW89_JAVA_RUN
+		           : !strcmp(argv[2], "delay") ? FW89_JAVA_DELAY
+		           : !strcmp(argv[2], "pause") ? FW89_JAVA_PAUSE
+		                                       : -1;
+		int rc = fw89_java_background_set(argv[1], mode);
+		printf("j2me: background %s %s %d\n", argv[1], argv[2], rc);
+		return rc;
 	} else if (argc == 3 && strcmp(argv[0], "platform") == 0) {
 		struct fw89_java_options o;
 		fw89_java_get_options(argv[1], &o);

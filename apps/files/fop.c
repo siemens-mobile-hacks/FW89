@@ -23,6 +23,9 @@
 #define UNIQUE_MAX 999
 
 struct fop {
+	void (*post)(int);
+	int signal;
+	uint64_t reported;
 	pthread_t thread;
 	pthread_mutex_t lock;
 	pthread_cond_t answered;
@@ -471,6 +474,8 @@ static int remove_at(char *path, size_t n, unsigned depth, fop *op) {
 		if (op && op->kind == FOP_DELETE) {
 			pthread_mutex_lock(&op->lock);
 			op->p.index++;
+			if (op->post && !(op->p.index % 32))
+				op->post(op->signal);
 			snprintf(op->p.item, sizeof(op->p.item), "%s", base_name(path));
 			pthread_mutex_unlock(&op->lock);
 		}
@@ -642,6 +647,8 @@ static int remove_copied(fop *op) {
 static int copy_file(fop *op, const char *from, const char *to, const struct stat *st) {
 	pthread_mutex_lock(&op->lock);
 	op->p.index++;
+	if (op->post && !(op->p.index % 32))
+		op->post(op->signal);
 	snprintf(op->p.item, sizeof(op->p.item), "%s", base_name(from));
 	pthread_mutex_unlock(&op->lock);
 	op->made = false;
@@ -696,6 +703,10 @@ static int copy_file(fop *op, const char *from, const char *to, const struct sta
 		copied += (uint64_t)r;
 		pthread_mutex_lock(&op->lock);
 		op->p.done += (uint64_t)r;
+		if (op->post && op->p.done - op->reported >= 256 * 1024) {
+			op->reported = op->p.done;
+			op->post(op->signal);
+		}
 		pthread_mutex_unlock(&op->lock);
 		test_pause(op);
 	}
@@ -763,6 +774,8 @@ static int decide(fop *op, const char *name, enum question q) {
 		op->p.asking_kinds = q == KINDS;
 		op->p.asking_folder = q == FOLDERS;
 		op->p.asking = true;
+		if (op->post)
+			op->post(op->signal);
 		op->answer = FOP_ASK;
 		while (op->answer == FOP_ASK && !atomic_load(&op->cancel))
 			pthread_cond_wait(&op->answered, &op->lock);
@@ -1171,6 +1184,8 @@ static void *run(void *arg) {
 		closedir(hold);
 	pthread_mutex_lock(&op->lock);
 	op->p.finished = true;
+	if (op->post)
+		op->post(op->signal);
 	op->p.err = err;
 	pthread_mutex_unlock(&op->lock);
 	put(op);
@@ -1320,6 +1335,13 @@ void fop_item_done(fop *op, unsigned i, int err, bool last) {
 	pthread_mutex_unlock(&op->lock);
 }
 
+void fop_watch(fop *op, void (*post)(int), int signal) {
+	pthread_mutex_lock(&op->lock);
+	op->post = post;
+	op->signal = signal;
+	post(signal);
+	pthread_mutex_unlock(&op->lock);
+}
 void fop_get(fop *op, struct fop_progress *out) {
 	pthread_mutex_lock(&op->lock);
 	*out = op->p;

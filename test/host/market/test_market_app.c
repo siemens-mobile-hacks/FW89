@@ -6,6 +6,7 @@
  *
  *   test_market_app
  */
+#include <assert.h>
 #include <fw89/system/app.h>
 #include <fw89/system/bus.h>
 #include <fw89/system/fs.h>
@@ -100,6 +101,10 @@ fetch *fetch_transform(
 }
 fetch *fetch_upload_logs(const struct url *u, int prio, int *err) {
 	return fetch_stream(u, prio, err, NULL);
+}
+void fetch_watch(fetch *f, void (*post)(int), int signal) {
+	assert(f && signal > 0);
+	post(signal);
 }
 void fetch_get(fetch *f, struct fetch_progress *out) {
 	*out = f->p;
