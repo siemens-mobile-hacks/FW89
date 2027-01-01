@@ -763,38 +763,47 @@ static uint32_t record_end(const struct appstore *s, const struct appstore_modul
 	return reach_end(s, m->hot_va, m->hot_size);
 }
 
-/* The cheapest run of NEED bytes before TO (fewest blocks to erase): its address, or 0. */
+/* Whether another used page of AT's block is in [from, to). */
+static bool used_beside(const uint8_t *st, unsigned at, unsigned from, unsigned to, unsigned block) {
+	unsigned first = at - at % block, last = first + block;
+	for (unsigned i = from > first ? from : first; i < to && i < last; i++)
+		if (i != at && st[i] == PAGE_USED)
+			return true;
+	return false;
+}
+
+/* The cheapest run of NEED bytes before TO (fewest blocks to erase): its address, or 0. One pass over
+ * the pages, as a plan asks for every package on the UI thread. */
 static uint32_t find_run(struct appstore *s, const struct space *sp, uint32_t need, uint32_t to,
         unsigned *erases) {
 	uint32_t best = 0;
-	unsigned best_cost = ~0u;
-	for (unsigned k = 0; k < s->f.nspans; k++) {
+	unsigned best_cost = ~0u, n = need / APPSTORE_PAGE;
+	for (unsigned k = 0; k < s->f.nspans && best_cost; k++) {
 		const struct appstore_span *span = &s->f.span[k];
 		uint32_t end = span->start + span->size < to ? span->start + span->size : to;
-		if (span->readonly)
+		if (span->readonly || end <= span->start)
 			continue;
-		for (uint32_t a = span->start; a + need <= end && best_cost; a += APPSTORE_PAGE) {
-			unsigned cost = 0;
-			uint32_t last_block = ERASED;
-			bool ok = true;
-			for (uint32_t p = a; p < a + need; p += APPSTORE_PAGE) {
-				uint8_t st = sp->status[page_index(sp, p)];
-				if (st == PAGE_FREE)
-					continue;
-				uint32_t b = p - (p - span->start) % span->block;
-				if (st != PAGE_USED || !block_erasable(s, sp, b, span->block)) {
-					ok = false;
-					/* Skip past this page: no run through it can work. */
-					a = p;
-					break;
-				}
-				if (b != last_block) {
-					cost++;
-					last_block = b;
-				}
+		const uint8_t *st = sp->status + page_index(sp, span->start);
+		unsigned pages = (end - span->start) / APPSTORE_PAGE, block = span->block / APPSTORE_PAGE;
+		unsigned a = 0, cost = 0; /* the window is [a, p) */
+		bool erasable = false;
+		for (unsigned p = 0; p < pages && best_cost; p++) {
+			if (p % block == 0)
+				erasable = block_erasable(s, sp, span->start + p * APPSTORE_PAGE, span->block);
+			if (st[p] != PAGE_FREE && (st[p] != PAGE_USED || !erasable)) {
+				a = p + 1;
+				cost = 0;
+				continue;
 			}
-			if (ok && cost < best_cost) {
-				best = a;
+			if (st[p] == PAGE_USED && !used_beside(st, p, a, p, block))
+				cost++;
+			if (p + 1 - a > n) {
+				if (st[a] == PAGE_USED && !used_beside(st, a, a + 1, p + 1, block))
+					cost--;
+				a++;
+			}
+			if (p + 1 - a == n && cost < best_cost) {
+				best = span->start + a * APPSTORE_PAGE;
 				best_cost = cost;
 			}
 		}
