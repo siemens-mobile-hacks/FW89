@@ -1739,7 +1739,6 @@ static void note_omitted(const char *bundle, bool omit) {
 static int outcome(
         int ret, const char *name, const char *detail, bool upgrade, char *why, size_t len) {
 	const char *key = "store.failed";
-	long n = 0;
 	if (!ret) {
 		const struct appstore_module *m = appstore_find(&g_s, name);
 		bool waiting = m && m->state == APPSTORE_WAITING;
@@ -1752,10 +1751,7 @@ static int outcome(
 			key = waiting ? "store.waiting" : "store.installed";
 		detail = m ? m->missing : "";
 	} else if (ret == -ENOSPC) {
-		uint32_t free_bytes, total;
-		appstore_space(&g_s, &free_bytes, &total);
-		key = "store.no_space";
-		n = (long)(free_bytes / 1024);
+		key = "store.no_space"; /* without the free space, which may be more, in pieces */
 		syslog(LOG_WARNING, "store: %s: %s\n", name, g_s.error);
 		for (unsigned i = 0; i < g_s.n; i++) {
 			const struct appstore_module *m = &g_s.rec[i];
@@ -1771,7 +1767,7 @@ static int outcome(
 	}
 	if (ret && !*detail)
 		detail = reason(ret);
-	module_say(why, len, key, name, n, detail);
+	module_say(why, len, key, name, 0, detail);
 	syslog(ret ? LOG_WARNING : LOG_INFO, "store: %s (%d)\n", why, ret);
 	return ret;
 }
