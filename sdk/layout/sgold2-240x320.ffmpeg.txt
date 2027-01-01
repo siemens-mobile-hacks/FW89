@@ -114,7 +114,7 @@
 .rodata - libavcodec/opus/parse.c.obj .rodata.default_channel_map 0x23e18 8
 .rodata - libavcodec/opus/parse.c.obj .rodata.opus_default_extradata 0x23e20 36
 .rodata - libavcodec/opus/parser.c.obj .rodata.ff_opus_parser 0x23e7c 48
-.rodata - obj/ffmpeg/package.o .rodata.fw89_ffmpeg_build_bef04ecf8e5a 0x474fc 36
+.rodata - obj/ffmpeg/package.o .rodata.fw89_ffmpeg_build_f21437ff6e7f 0x475f4 36
 .rodata - src/libavcodec/aac_parser.c.obj .rodata.ff_aac_parser 0x0 48
 .rodata - src/libavcodec/ac3_channel_layout_tab.c.obj .rodata.ff_ac3_channel_layout_tab 0x3b8 20
 .rodata - src/libavcodec/ac3_parser.c.obj .rodata.center_levels 0x404 8
@@ -2066,7 +2066,7 @@
 .text - src/libavcodec/mpegvideo.c.obj .text.gray8 0x7fbf4 56
 .text - src/libavcodec/mpegvideo.c.obj .text.unlikely.ff_mpv_common_defaults 0x7fda4 44
 .text - src/libavcodec/mpegvideo.c.obj .text.unlikely.ff_mpv_common_end 0x80384 80
-.text - src/libavcodec/mpegvideo.c.obj .text.unlikely.ff_mpv_common_init 0x803d4 304
+.text - src/libavcodec/mpegvideo.c.obj .text.unlikely.ff_mpv_common_init 0x3dc 336
 .text - src/libavcodec/mpegvideo.c.obj .text.unlikely.ff_mpv_free_context_frame 0x80254 304
 .text - src/libavcodec/mpegvideo.c.obj .text.unlikely.ff_mpv_idct_init 0x7fc64 136
 .text - src/libavcodec/mpegvideo.c.obj .text.unlikely.ff_mpv_init_context_frame 0x7fdd0 1156
@@ -2084,7 +2084,7 @@
 .text - src/libavcodec/mpegvideo_dec.c.obj .text.put_h264_chroma_mc1 0x80710 260
 .text - src/libavcodec/mpegvideo_dec.c.obj .text.unlikely.alloc_dummy_frame 0x80b50 60
 .text - src/libavcodec/mpegvideo_dec.c.obj .text.unlikely.ff_mpeg_flush 0x8372c 60
-.text - src/libavcodec/mpegvideo_dec.c.obj .text.unlikely.ff_mpv_common_frame_size_change 0x831f8 256
+.text - src/libavcodec/mpegvideo_dec.c.obj .text.unlikely.ff_mpv_common_frame_size_change 0x52c 284
 .text - src/libavcodec/mpegvideo_dec.c.obj .text.unlikely.ff_mpv_decode_close 0x831d4 36
 .text - src/libavcodec/mpegvideo_dec.c.obj .text.unlikely.ff_mpv_decode_init 0x830fc 216
 .text - src/libavcodec/mpegvideo_motion.c.obj .text.chroma_4mv_motion 0x84064 488

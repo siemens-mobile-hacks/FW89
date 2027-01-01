@@ -21,25 +21,26 @@
 .rodata - obj/archives/archivejob.o .rodata.archive_run.str1 0x4ac 24
 .rodata - obj/archives/archivejob.o .rodata.archive_wrote.str1 0x4a4 8
 .rodata - obj/archives/archivejob.o .rodata.pack.str1 0xf67c 16
-.rodata - obj/archives/archives.o .rodata.archive_command.str1 0x208 112
+.rodata - obj/archives/archives.o .rodata.archive_command.str1 0xf7ec 124
 .rodata - obj/archives/archives.o .rodata.build.str1 0x104 224
 .rodata - obj/archives/archives.o .rodata.cancelled.str1 0xf0 20
 .rodata - obj/archives/archives.o .rodata.command.str1 0x0 56
 .rodata - obj/archives/archives.o .rodata.destination.str1 0x38 60
+.rodata - obj/archives/archives.o .rodata.failure 0xf7c4 40
+.rodata - obj/archives/archives.o .rodata.failure.str1 0xf6a0 292
 .rodata - obj/archives/archives.o .rodata.fw89_app_archives 0x438 52
 .rodata - obj/archives/archives.o .rodata.key.str1 0xf50c 132
-.rodata - obj/archives/archives.o .rodata.open_archive.str1 0x36c 24
+.rodata - obj/archives/archives.o .rodata.open_archive.str1 0xf868 44
 .rodata - obj/archives/archives.o .rodata.pick_build.str1 0x74 124
 .rodata - obj/archives/archives.o .rodata.pick_row.str1 0x384 16
 .rodata - obj/archives/archives.o .rodata.picker 0x488 28
-.rodata - obj/archives/archives.o .rodata.poll_job 0x354 24
 .rodata - obj/archives/archives.o .rodata.poll_job.str1 0xf590 236
 .rodata - obj/archives/archives.o .rodata.screen 0x46c 28
 .rodata - obj/archives/archives.o .rodata.start.str1 0x1e4 36
 .rodata - obj/archives/archives.o .rodata.str1 0x410 40
 .rodata end 0xfa40 0
 .rodata libfw89_archive.a reader.c.obj .rodata.box 0x528 100
-.rodata libfw89_archive.a reader.c.obj .rodata.extract.str1 0x4f4 12
+.rodata libfw89_archive.a reader.c.obj .rodata.extract.str1 0xf894 28
 .rodata libfw89_archive.a reader.c.obj .rodata.input_read.str1 0x4d0 24
 .rodata libfw89_archive.a reader.c.obj .rodata.input_seek.str1 0x4c4 12
 .rodata libfw89_archive.a reader.c.obj .rodata.last 0x58c 36
@@ -322,9 +323,9 @@
 .text - obj/archives/archives.o .text.activate 0xf6c 208
 .text - obj/archives/archives.o .text.archive_command 0x14b0 1172
 .text - obj/archives/archives.o .text.ask 0x26c 172
-.text - obj/archives/archives.o .text.build 0x86c 528
+.text - obj/archives/archives.o .text.build 0x2db4 668
 .text - obj/archives/archives.o .text.by_name 0x25c 16
-.text - obj/archives/archives.o .text.cancelled 0x72c 100
+.text - obj/archives/archives.o .text.cancelled 0x9e0 120
 .text - obj/archives/archives.o .text.choose_order 0x103c 216
 .text - obj/archives/archives.o .text.clean_preview 0xa7c 156
 .text - obj/archives/archives.o .text.clear 0x1de8 164
@@ -334,9 +335,10 @@
 .text - obj/archives/archives.o .text.descending_size 0xbfc 52
 .text - obj/archives/archives.o .text.destination 0xb4 252
 .text - obj/archives/archives.o .text.destroy 0x1c8 52
+.text - obj/archives/archives.o .text.failure 0x86c 372
 .text - obj/archives/archives.o .text.free_dirs 0x78 60
 .text - obj/archives/archives.o .text.key 0x3c5a8 868
-.text - obj/archives/archives.o .text.open_archive 0x1eb0 528
+.text - obj/archives/archives.o .text.open_archive 0x11ac 604
 .text - obj/archives/archives.o .text.option_chosen 0x215c 80
 .text - obj/archives/archives.o .text.pick_build 0x430 764
 .text - obj/archives/archives.o .text.pick_destroy 0x23c 32
@@ -356,7 +358,7 @@
 .text - obj/archives/archives.o .text.tree_order 0xb34 76
 .text end 0x3d940 0
 .text libfw89_archive.a reader.c.obj .text.archive_process 0x3b3c 156
-.text libfw89_archive.a reader.c.obj .text.extract 0x2db4 996
+.text libfw89_archive.a reader.c.obj .text.extract 0x3d1f0 1092
 .text libfw89_archive.a reader.c.obj .text.from_cp866 0x2c48 152
 .text libfw89_archive.a reader.c.obj .text.input_read 0x2b9c 172
 .text libfw89_archive.a reader.c.obj .text.input_seek 0x2b40 92
@@ -372,6 +374,7 @@
 .text libfw89_archive.a writer.c.obj .text.pack 0x3ca0 696
 .text libfw89_archive.a writer.c.obj .text.pack_file 0x3bd8 200
 .text libfw89_archive.a writer.c.obj .text.pack_lines 0x3f58 492
+.text libfw89_archive.a writer.c.obj .text.unwritable 0x72c 64
 .text libfw89_readers.a adler32.c.obj .text.adler32 0x39fc8 8
 .text libfw89_readers.a adler32.c.obj .text.adler32_z 0x39c64 868
 .text libfw89_readers.a archive_acl.c.obj .text.acl_new_entry 0x2069c 428

@@ -399,11 +399,11 @@
 .rodata libapps.a svr-session.c.apps.netutils.dropbear.o .rodata.svr_remoteclosed.str1 0xfe4 20
 .rodata libapps.a svr-session.c.apps.netutils.dropbear.o .rodata.svr_session.str1 0xff8 40
 .text - obj/ssh/ssh.o .text.clear_access 0x3c 64
-.text - obj/ssh/ssh.o .text.find_shell 0x0 60
+.text - obj/ssh/ssh.o .text.find_task 0x1a4 64
 .text - obj/ssh/ssh.o .text.fw89_ssh_authorized_keys 0x7c 48
 .text - obj/ssh/ssh.o .text.fw89_ssh_password 0xac 28
 .text - obj/ssh/ssh.o .text.openpty 0xc8 220
-.text - obj/ssh/ssh.o .text.platform_ssh_running 0x1a4 84
+.text - obj/ssh/ssh.o .text.platform_ssh_running 0xbbac 100
 .text - obj/ssh/ssh.o .text.platform_ssh_start 0x2a0 616
 .text - obj/ssh/ssh.o .text.platform_ssh_stop 0x1f8 168
 .text end 0x23c40 0

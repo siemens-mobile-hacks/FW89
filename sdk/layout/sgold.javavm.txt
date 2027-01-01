@@ -23,6 +23,7 @@
 .bss libfw89_javavm.a midp.c.obj .bss.files 0x1844 136
 .bss libfw89_javavm.a midp.c.obj .bss.files_count 0x183c 8
 .bss libfw89_javavm.a midp.c.obj .bss.first_flush 0x1d38 8
+.bss libfw89_javavm.a midp.c.obj .bss.front_running 0x5d30 8
 .bss libfw89_javavm.a midp.c.obj .bss.launch 0x1d60 12
 .bss libfw89_javavm.a midp.c.obj .bss.midi_played 0x182c 8
 .bss libfw89_javavm.a midp.c.obj .bss.midi_refused 0x1824 8
