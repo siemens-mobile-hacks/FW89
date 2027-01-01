@@ -536,6 +536,41 @@ Use `tools/docker-kit.sh --help` for the options of `tools/kit.py`. For modes ot
 does not include the external emulator. Use `--quick` for a kit rebuild without acceptance
 tests, or run the native workflow below for those tests.
 
+### Publish firmware and apps
+
+From a clean FW89 checkout with the native kit toolchain and the sibling
+`../fw89-store-backend` checkout (PHP and Composer dependencies installed), run:
+
+```sh
+tools/publish.py
+```
+
+This builds the three shared images, their installers, system packages and Store manifests
+with `tools/kit.py --flasher-only`. It uses the saved layouts and does not run emulator
+acceptance tests. Run the release checks described in [testing.md](testing.md) first.
+The default firmware channel is **testing**. Use `tools/publish.py --stable --version 0.2.1`
+to publish a numbered stable release. The optional number labels the release. Without it
+the Store uses the dated directory name. The app catalog is shared by both channels.
+
+- `--dry-run` builds and compares without committing, staging live uploads or publishing.
+  If patch bumps are needed it reports them and stops before the second build.
+- `--store PATH` selects another store checkout. Publication runs on that filesystem.
+  Use the checkout serving the website to update the live feeds.
+- The Store compares app contents and listings with existing uploads. A changed FW89
+  package that collides with a published version gets a patch bump in its tracked
+  `fw89.json` (for example, 1.0 to 1.0.1). The command commits these bumps together
+  locally and rebuilds the kit so the firmware and catalog agree. It never pushes.
+  The commit remains if a later step fails. Update submodules and external projects
+  in their own repositories.
+- External apps use the Store's `sources.json` refs and configured environment files.
+  Telegram builds from GitHub with the credentials in the store's sibling
+  `../fw89-telegram/.env`. Compiled credentials are readable in downloads.
+
+The command stages a dated release and changed app directories, then calls
+`php bin/console store:publish` once. This validates and publishes **all** staged uploads,
+including any already pending in the store. If validation fails the command restores
+the previous uploads. A rerun with unchanged release manifests, version and catalog skips publication.
+
 ### The hardware kit
 
 With the native toolchain, `tools/kit.py --kit ../my-kit --flasher-only` builds
