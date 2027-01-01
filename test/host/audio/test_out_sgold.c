@@ -388,6 +388,13 @@ static void test_capture(const struct audiod_config *cfg) {
 	amr_start = 0;
 	recording = 8000; /* the caller's stop finds nothing to stop */
 	out->capture_stop(cfg->out_ctx);
+	/* A headset plugged in, whose microphone doesn't start: the player stops the capture twice. */
+	assert(!out->capture_start(cfg->out_ctx, 8000, AUDIOD_OUT_SPEAKER) && !out->capture_stop(cfg->out_ctx));
+	pcm_start = amr_start = -EIO;
+	assert(out->capture_start(cfg->out_ctx, 8000, AUDIOD_OUT_HEADSET) == -EIO);
+	pcm_start = amr_start = 0;
+	recording = 8000;
+	out->capture_stop(cfg->out_ctx);
 
 	/* The converter stays at 8 kHz: the speed is right all the same, but for the first moment. */
 	slow = true;

@@ -736,7 +736,8 @@ as visible. A call, shutdown, low battery, removal of the recording drive or les
 
 Internal sound follows audiod's decoded PCM path. DSP-only tones and synthesizers bypass
 that path. In mixed mode the microphone owns the DSP and clocks the media mix. Decoded
-media goes into the file with the microphone while the speaker is silent.
+media goes into the file with the microphone while the speaker is silent. A MIDI file, which the
+DSP plays, can't be started then (the message of a call or recording) and stops when the recording begins.
 `test/emu/screenrec_test.py` exercises the switcher, saved clip and player.
 
 ### Voice recorder

@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <utils/helix_memory.h>
@@ -7,14 +8,15 @@
 #ifdef FW89_SGOLD_FULL
 /*
  * One MP3 decoder's state in the internal SRAM: a cache line from it takes a ninth of the 700 ns
- * of the SGOLDs' SDRAM, and the state is three times the D-cache. Helix allocates a decoder at
- * once and frees it at once, on audiod's decode thread or with it waiting (player.c, dec_busy), so
- * the pool is only refilled once empty; whatever doesn't fit comes from the heap.
+ * of the SGOLDs' SDRAM, and the state is three times the D-cache. A gapless queue's next track and
+ * a ringtone open a decoder while one is here. Theirs is in the heap whole, so that the memory is
+ * empty again, and the next track can move there, once the one before is closed.
  */
 #define FAST_SIZE (26u * 1024u)
 static uint8_t fast[FAST_SIZE] __attribute__((section(".sram_noinit"), aligned(32)));
 static size_t fast_used;
 static unsigned int fast_live;
+static uintptr_t fast_by; /* the thread allocating the decoder that gets it, 0: none */
 
 bool helix_is_fast(const void *ptr) {
 	return (uintptr_t)ptr - (uintptr_t)fast < FAST_SIZE;
@@ -24,11 +26,30 @@ bool helix_fast_free(void) {
 	return __atomic_load_n(&fast_live, __ATOMIC_ACQUIRE) == 0;
 }
 
-static void *fast_alloc(size_t size) {
-	size = (size + 31u) & ~(size_t)31u;
+static bool fast_mine(void) {
+	return __atomic_load_n(&fast_by, __ATOMIC_ACQUIRE) == (uintptr_t)pthread_self();
+}
+
+void helix_fast_begin(void) {
+	uintptr_t none = 0;
+
+	if (!__atomic_compare_exchange_n(&fast_by, &none, (uintptr_t)pthread_self(), false,
+	            __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+		return;
 	if (helix_fast_free())
 		fast_used = 0;
-	if (size > FAST_SIZE - fast_used)
+	else
+		__atomic_store_n(&fast_by, 0, __ATOMIC_RELEASE);
+}
+
+void helix_fast_end(void) {
+	if (fast_mine())
+		__atomic_store_n(&fast_by, 0, __ATOMIC_RELEASE);
+}
+
+static void *fast_alloc(size_t size) {
+	size = (size + 31u) & ~(size_t)31u;
+	if (!fast_mine() || size > FAST_SIZE - fast_used)
 		return NULL;
 	void *p = fast + fast_used;
 	fast_used += size;
@@ -44,6 +65,9 @@ bool helix_is_fast(const void *ptr) {
 bool helix_fast_free(void) {
 	return false;
 }
+
+void helix_fast_begin(void) {}
+void helix_fast_end(void) {}
 #endif
 
 void *helix_malloc(int size) {

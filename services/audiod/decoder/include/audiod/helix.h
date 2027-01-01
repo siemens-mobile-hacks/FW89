@@ -16,6 +16,9 @@ struct helix_stats helix_stats_read(void);
  * whether that memory is free for a decoder. */
 bool helix_is_fast(const void *ptr);
 bool helix_fast_free(void);
+/* Around one decoder's allocation, which gets the fast memory if that is free. */
+void helix_fast_begin(void);
+void helix_fast_end(void);
 void helix_frame(bool ok);
 
 /* Lower the gain of a stereo AAC-LC access unit without re-encoding it. Returns

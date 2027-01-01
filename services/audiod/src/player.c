@@ -2430,16 +2430,9 @@ static void close_detached(struct player *p, struct track *old[2]) {
 
 /* --- MIDI ------------------------------------------------------------------------------------ */
 
-static bool midi_path(const char *path) {
-	const char *dot = strrchr(path, '.');
-
-	return dot && (strcasecmp(dot, ".mid") == 0 || strcasecmp(dot, ".midi") == 0 ||
-	                  strcasecmp(dot, ".kar") == 0);
-}
-
 /* A MIDI file for the DSP synth. An output without one has no MIDI. */
 static bool synth_path(const struct player *p, const char *path) {
-	return p->cfg.out->midi_bank && midi_path(path);
+	return p->cfg.out->midi_bank && audiod_is_midi(path);
 }
 
 /* Drops the MIDI track; the output thread stops the synth. Lock held. */
@@ -2632,6 +2625,9 @@ static int open_current(struct player *p, const char *path, struct audiod_feed *
 		uint8_t *data = NULL;
 		size_t len = 0;
 
+		/* capture_mix() has the decoders' sound, not the synth's. */
+		if (player_capturing(p))
+			return -EBUSY;
 		if ((err = midi_load(path, &data, &len)) < 0) {
 			pthread_mutex_lock(&p->mu);
 			emit_error(p, err, AUDIOD_AT_READ, ++p->track_ids, AUDIOD_ERROR_FILE);

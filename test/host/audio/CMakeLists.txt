@@ -60,6 +60,15 @@ target_link_options(test_codec_library PRIVATE ${FW89_SANITIZE})
 target_link_libraries(test_codec_library PRIVATE fw89_tags fw89_codec_pvaac fw89_codec_pvmp3)
 add_test(NAME audio.codec_library COMMAND test_codec_library)
 
+# The SGOLDs' helix.c, in the test itself, in place of the decoder library's.
+add_executable(test_helix_pool test_helix_pool.c)
+set_target_properties(test_helix_pool PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON LINKER_LANGUAGE CXX)
+target_include_directories(test_helix_pool PRIVATE "${_dec}/src")
+target_compile_options(test_helix_pool PRIVATE ${FW89_DEC_FLAGS})
+target_link_options(test_helix_pool PRIVATE ${FW89_SANITIZE})
+target_link_libraries(test_helix_pool PRIVATE fw89_audiod_decoder fw89_helix)
+add_test(NAME audio.helix_pool COMMAND test_helix_pool)
+
 # audiod: unit tests of the pipeline, read-ahead and player, and the host pipeline that renders
 # the reference outputs for the emulator tests (test/emu/audiod_test.py).
 foreach(t test_audiod audiod_render audiod_seq)
@@ -156,7 +165,7 @@ add_executable(test_tones test_tones.c "${FW89_ROOT}/services/audiod/src/tones.c
 target_include_directories(test_tones PRIVATE "${FW89_ROOT}/services/audiod/src"
 	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/include")
 target_compile_options(test_tones PRIVATE -UNDEBUG -g -O1 ${FW89_AUDIO_WARNINGS} ${FW89_SANITIZE})
-target_link_options(test_tones PRIVATE ${FW89_SANITIZE})
+target_link_options(test_tones PRIVATE ${FW89_SANITIZE} -Wl,--wrap=pthread_create)
 target_link_libraries(test_tones PRIVATE fw89_audiod m)
 set_target_properties(test_tones PROPERTIES LINKER_LANGUAGE CXX)
 add_test(NAME audiod.tones COMMAND test_tones)

@@ -32,7 +32,9 @@ times. "Trace" is `tools/re/stock_accessory.py --run`, "table" the same tool wit
 As facts 5 and 6, in interrupts and one timer, so nothing polls while nothing is plugged in.
 `accessory_init()` starts it; `accessory_detect()`, `accessory_headset_type()` and
 `accessory_headset()` of `platform/accessory.h` answer from its state and the headset's own two lines,
-as on SGOLD2, and never wait.
+as on SGOLD2, and never wait. An edge that a deep sleep hides is found when the phone next wants to
+sleep and at the next question: `accessory_uart_peer()` and `accessory_detect()` compare the lines with
+the state, except while the detection runs.
 
 Deliberate differences from the stock:
 
@@ -92,6 +94,9 @@ too. **Not proven on the CF75: whether a stereo headset sounds right there**; a 
 
 ## Open questions
 
+- Whether an edge on AC_RTS, AC_CTS or AC_DCD in the deep sleep wakes the CPU or stays pending in its
+  CAPCOM channel's SRC register (HWWAKEUP has EXT and ICU set, [sgold-sleep.md](sgold-sleep.md) fact
+  1), and if neither, where the stock reads the lines again after a sleep. FW89 reads them itself.
 - The levels come from the emulator's board files and the stocks' own tables; no SGOLD phone was
   measured. A real headset whose log line isn't `code 39`, `7D`, `5C` or `7E` answers it.
 - Why the CF75 refuses a stereo headset: its hardware or a choice of the maker.

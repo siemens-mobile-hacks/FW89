@@ -587,6 +587,18 @@ static bool sound_busy(struct daemon *d) {
 	       st.flags & AUDIOD_FLAG_BUSY;
 }
 
+/* audiod will refuse the song that the request chose: a MIDI file while a recording mixes in what
+ * plays. */
+static bool song_refused(struct daemon *d) {
+	struct audiod_status st;
+
+	for (unsigned int i = 0; i < d->n_ops; i++)
+		if (d->ops[i].kind == OP_PLAY && audiod_is_midi(d->ops[i].path))
+			return audiod_client_call(d->bus, AUDIOD_REQ_STATUS, NULL, 0, &st, CALL_MS) == 0 &&
+			       st.flags & AUDIOD_FLAG_NO_MIDI;
+	return false;
+}
+
 static void request_in(struct daemon *d, const struct bus_msg *m) {
 	struct mediad_msg req, reply;
 	memset(&req, 0, sizeof(req));
@@ -626,6 +638,8 @@ static void request_in(struct daemon *d, const struct bus_msg *m) {
 		d->defer = true;
 		mediad_handle(d->md, &req, &reply);
 		d->defer = false;
+		if (plays(req.type) && song_refused(d))
+			reply.status = MEDIAD_ESOUND;
 	}
 	if (m->h.kind != BUS_K_SEND)
 		bus_reply(d->bus, m, reply.status, &reply, sizeof(reply));

@@ -76,6 +76,7 @@ static char paths[2][512]; /* of the slots */
 static uint32_t ids = UINT32_MAX - 2, cur; /* the numbers wrap during the test */
 static atomic_bool quit, card_used, refuse;
 static atomic_bool busy, flagged; /* the sound is in use; STATUS says so */
+static atomic_bool no_midi;       /* a recording mixes in what plays */
 static atomic_uint stops, preloads, at_ms, started_at, refused;
 
 static void state_event(uint8_t state, uint32_t track, uint32_t ms) {
@@ -127,7 +128,8 @@ static void *audiod_main(void *arg) {
 			to[q.u.part.len] = 0;
 			pthread_mutex_unlock(&mu);
 		}
-		if (busy && (m.h.type == AUDIOD_REQ_PATH || m.h.type == AUDIOD_REQ_OPEN)) {
+		if ((busy && (m.h.type == AUDIOD_REQ_PATH || m.h.type == AUDIOD_REQ_OPEN)) ||
+		        (no_midi && m.h.type == AUDIOD_REQ_OPEN && !q.u.open.slot && audiod_is_midi(paths[0]))) {
 			refused++;
 			bus_reply(ab, &m, -EBUSY, NULL, 0);
 			continue;
@@ -152,7 +154,7 @@ static void *audiod_main(void *arg) {
 		st.track = now_open();
 		st.state = st.track ? AUDIOD_PLAYING : AUDIOD_STOPPED;
 		st.position_ms = at_ms;
-		st.flags = flagged ? AUDIOD_FLAG_BUSY : 0;
+		st.flags = (flagged ? AUDIOD_FLAG_BUSY : 0) | (no_midi ? AUDIOD_FLAG_NO_MIDI : 0);
 		bus_reply(ab, &m, 0, &st, sizeof(st));
 	}
 	return NULL;
@@ -746,6 +748,38 @@ static void test_folder(const char *work) {
 	CHECK(ask(MEDIAD_REQ_NOW).u.now.len == SONGS);
 }
 
+/* A recording that mixes in what plays can't have a MIDI file: whoever starts one is told, and the queue
+ * waits at it. */
+static void test_no_midi(const char *work) {
+	char dir[300], path[600];
+	snprintf(dir, sizeof(dir), "%s/midi", work);
+	mkdir(dir, 0755);
+	put_file(dir, "a.mp3");
+	put_file(dir, "b.mid");
+	put_file(dir, "c.mp3");
+	at_ms = 0;
+	no_midi = true;
+	unsigned had = refused;
+	snprintf(path, sizeof(path), "%s/b.mid", dir);
+	CHECK(play_file(path).status == MEDIAD_ESOUND);
+	CHECK(reaches(MEDIAD_STOPPED, 1));
+	CHECK(refused == had + 1 && !now_open());
+	CHECK(ask(MEDIAD_REQ_PLAY).status == MEDIAD_ESOUND);
+	snprintf(path, sizeof(path), "%s/a.mp3", dir);
+	CHECK(play_file(path).status == MEDIAD_EOK);
+	CHECK(reaches(MEDIAD_PLAYING, 0));
+	for (int i = 0; i < 60 && ask(MEDIAD_REQ_NOW).u.now.len != 3; i++)
+		sleep_ms(50);
+	sleep_ms(300);
+	CHECK(ask(MEDIAD_REQ_NEXT).status == MEDIAD_ESOUND);
+	CHECK(reaches(MEDIAD_STOPPED, 1));
+	CHECK(ask(MEDIAD_REQ_NEXT).status == MEDIAD_EOK);
+	CHECK(opened("c.mp3") && reaches(MEDIAD_PLAYING, 2));
+	no_midi = false;
+	CHECK(ask(MEDIAD_REQ_PREV).status == MEDIAD_EOK);
+	CHECK(opened("b.mid") && reaches(MEDIAD_PLAYING, 1));
+}
+
 /* The card's folder is the queue when the card is pulled. */
 static void test_folder_pulled(void) {
 	char away[sizeof(MEDIAD_ROOT_CARD) + 8], path[300], name[16];
@@ -834,6 +868,7 @@ int main(int argc, char **argv) {
 		test_card_drops();
 		test_card_pulled();
 		test_folder(argv[1]);
+		test_no_midi(argv[1]);
 		test_folder_pulled();
 	}
 	mediad_stop();
