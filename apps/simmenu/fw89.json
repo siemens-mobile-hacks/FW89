@@ -4,6 +4,7 @@
   "version": "1.0",
   "title": "SIM menu",
   "license": "MIT",
+  "categories": ["Applications"],
   "screenshots": {
     "240x320": [
       "apps/simmenu/screenshots/240x320.png"

@@ -2,6 +2,7 @@
   "schema": 1,
   "name": "t9en",
   "version": "1.1.1",
+  "categories": ["Applications"],
   "title": {
     "en": "English T9 dictionary",
     "ru": "Английский словарь T9"

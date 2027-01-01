@@ -7,6 +7,7 @@
     "ru": "Музыка"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Player with albums, folders, a queue and an equalizer. Music keeps playing while you use other apps, and the home screen shows the current song.",
     "ru": "Плеер с альбомами, папками, очередью и эквалайзером. Музыка играет, пока вы пользуетесь другими приложениями, а на главном экране видно текущую песню."

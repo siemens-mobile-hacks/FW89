@@ -2,6 +2,7 @@
   "schema": 1,
   "name": "shout",
   "version": "1.0",
+  "categories": ["Applications"],
   "title": "Shout",
   "screenshots": {
     "240x320": [

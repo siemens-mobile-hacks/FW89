@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <fw89/app.h>
@@ -22,10 +23,12 @@
 #endif
 #define UNIQUE_MAX 999
 
+#define REPORT_MS 200 /* between a copy's reports to the dialog */
+
 struct fop {
 	void (*post)(int);
 	int signal;
-	uint64_t reported;
+	uint64_t reported; /* ms, when the dialog was last told */
 	pthread_t thread;
 	pthread_mutex_t lock;
 	pthread_cond_t answered;
@@ -538,6 +541,8 @@ static void test_pause(fop *op) {
 		if (!told) {
 			printf("files: paused at %llu\n", (unsigned long long)done);
 			told = true;
+			if (op->post)
+				op->post(op->signal);
 		}
 		usleep(50 * 1000);
 	}
@@ -703,8 +708,11 @@ static int copy_file(fop *op, const char *from, const char *to, const struct sta
 		copied += (uint64_t)r;
 		pthread_mutex_lock(&op->lock);
 		op->p.done += (uint64_t)r;
-		if (op->post && op->p.done - op->reported >= 256 * 1024) {
-			op->reported = op->p.done;
+		struct timespec now;
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		uint64_t ms = (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
+		if (op->post && ms - op->reported >= REPORT_MS) {
+			op->reported = ms;
 			op->post(op->signal);
 		}
 		pthread_mutex_unlock(&op->lock);

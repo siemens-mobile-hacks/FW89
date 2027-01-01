@@ -295,13 +295,11 @@ static void developer_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	const struct fw89_app_definition *app = entries[i];
 	r->icon = app->icon;
 	r->label = fw89_tr(app->name);
-	if (app->status_line)
-		r->second_line = fw89_tr(app->status_line);
 }
 
 static void developer_build(fw89_screen *s) {
 	fw89_screen_set_title(s, fw89_tr("developer.name"));
-	fw89_screen_set_list(s, count + 6, FW89_ROW_MENU, developer_row, 0);
+	fw89_screen_set_list(s, count + 6, FW89_ROW_SINGLE, developer_row, 0);
 	fw89_list_enable_digit_shortcuts(s);
 	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }

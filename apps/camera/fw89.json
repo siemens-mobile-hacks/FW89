@@ -7,6 +7,7 @@
     "ru": "Камера"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Takes photos and records video, with zoom and exposure.",
     "ru": "Снимает фото и видео, с зумом и экспозицией."

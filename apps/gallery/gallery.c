@@ -47,7 +47,7 @@ struct gallery {
 	pthread_t worker;
 	struct fw89_surface *grid;
 	struct thumbnail *pics[PAGE];
-	int cell;
+	int cell_w, cell_h; /* of the narrowest column */
 	int timer;
 	fw89_screen *screen;
 	char shots[PATH_BYTES]; /* Settings' screenshot location, "" for the default */
@@ -140,8 +140,10 @@ static void *load(void *arg) {
 	} else {
 		for (unsigned i = 0; i < PAGE && g.page + i < g.count && !atomic_load(&g.cancel); i++) {
 			const char *path = g.items[g.page + i].path;
-			struct fw89_picture_options o = {.max_width = g.cell - 6,
-			        .max_height = g.cell - 6,
+			struct fw89_picture_info info;
+			bool sideways = !fw89_picture_get_info(path, &info) && info.quarter_turns % 2;
+			struct fw89_picture_options o = {.max_width = (sideways ? g.cell_h : g.cell_w) - 6,
+			        .max_height = (sideways ? g.cell_w : g.cell_h) - 6,
 			        .background_rgb = 0xffffff,
 			        .progress = progress,
 			        .mode = FW89_PICTURE_MODE_PREVIEW};
@@ -242,22 +244,24 @@ static void poll_page(void *ctx) {
 	fw89_screen_rebuild(g.screen);
 }
 
-static void draw(int x, int y, unsigned i) {
-	int w = g.cell;
-	fw89_surface_fill_rectangle(g.grid, x, y, w - 1, w - 1,
+static void draw(unsigned i) {
+	int column = i % 3, x = column * g.grid->width / 3, y = (int)(i / 3) * g.cell_h;
+	/* A line between the tiles, none at the screen's edge. */
+	int w = (column + 1) * g.grid->width / 3 - x - (column < 2), h = g.cell_h - 1;
+	fw89_surface_fill_rectangle(g.grid, x, y, w, h,
 	        fw89_theme_color(g.page + i == g.at ? FW89_COLOR_ACCENT : FW89_COLOR_DIVIDER));
-	fw89_surface_fill_rectangle(g.grid, x + 2, y + 2, w - 5, w - 5, fw89_theme_color(FW89_COLOR_SURFACE));
+	fw89_surface_fill_rectangle(g.grid, x + 2, y + 2, w - 4, h - 4, fw89_theme_color(FW89_COLOR_SURFACE));
 	if (g.busy)
 		return;
 	struct thumbnail *p = g.pics[i];
 	if (!p) {
-		fw89_surface_draw_line(g.grid, x + 7, y + 7, x + w - 8, y + w - 8, fw89_theme_color(FW89_COLOR_TEXT_SECONDARY));
+		fw89_surface_draw_line(g.grid, x + 7, y + 7, x + w - 7, y + h - 7, fw89_theme_color(FW89_COLOR_TEXT_SECONDARY));
 		return;
 	}
 	int tw = p->w, th = p->h;
 	unsigned turn = p->turn;
 	x += (w - (turn % 2 ? th : tw)) / 2;
-	y += (w - (turn % 2 ? tw : th)) / 2;
+	y += (h - (turn % 2 ? tw : th)) / 2;
 	for (int r = 0; r < th; r++)
 		for (int c = 0; c < tw; c++) {
 			int dx = turn == 1 ? th - 1 - r : turn == 2 ? tw - 1 - c : turn == 3 ? r : c;
@@ -272,14 +276,14 @@ static void build(fw89_screen *s) {
 	/* The name below the pictures takes a caption's line, and a gap where there is room. */
 	bool square = fw89_display_is_square();
 	int name = square ? 12 : 20;
-	if (square)
-		fw89_screen_set_layout(s, FW89_SCREEN_LAYOUT_NO_PADDING);
+	fw89_screen_set_layout(s, FW89_SCREEN_LAYOUT_NO_PADDING);
 	if (!g.grid) {
 		int w, h;
 		fw89_panel_get_inner_size(s, &w, &h);
-		g.cell = (w < h - name ? w : h - name) / 3;
-		if (g.cell > 8)
-			g.grid = fw89_surface_create(w, g.cell * 3);
+		g.cell_w = w / 3;
+		g.cell_h = (h - name) / 3;
+		if (g.cell_w > 8 && g.cell_h > 8)
+			g.grid = fw89_surface_create(w, g.cell_h * 3);
 	}
 	if (!g.grid || g.failed) {
 		fw89_screen_set_empty_message(s, FW89_ICON_WARNING, fw89_tr("gallery.error"), NULL);
@@ -300,10 +304,10 @@ static void build(fw89_screen *s) {
 	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
 	fw89_surface_fill_rectangle(g.grid, 0, 0, g.grid->width, g.grid->height, fw89_theme_color(FW89_COLOR_BACKGROUND));
 	for (unsigned i = 0; i < PAGE && g.page + i < g.count; i++)
-		draw((g.grid->width - 3 * g.cell) / 2 + (int)(i % 3) * g.cell, (int)(i / 3) * g.cell, i);
+		draw(i);
 	fw89_element root = fw89_screen_set_panel(s, square ? FW89_GAP_0 : FW89_GAP_XS);
-	fw89_panel_add_image(s, root, FW89_ELEMENT_ALIGN_CENTER, g.grid->pixels, g.grid->width, g.grid->height, g.grid->stride);
-	fw89_panel_add_text(s, root, FW89_ELEMENT_FILL | (square ? FW89_ELEMENT_ALIGN_CENTER : 0), FW89_TEXT_CAPTION,
+	fw89_panel_add_image(s, root, 0, g.grid->pixels, g.grid->width, g.grid->height, g.grid->stride);
+	fw89_panel_add_text(s, root, FW89_ELEMENT_FILL | FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_CAPTION,
 	        FW89_COLOR_TEXT, fw89_path_file_name(g.items[g.at].path));
 }
 

@@ -7,6 +7,7 @@
     "ru": "Архиватор"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Opens archives and unpacks them to the phone or card.",
     "ru": "Открывает архивы и распаковывает их в телефон или на карту."

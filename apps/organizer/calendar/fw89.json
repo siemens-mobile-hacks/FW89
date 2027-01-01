@@ -7,6 +7,7 @@
     "ru": "Календарь"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Month view with your events, repeating events, reminders and the birthdays of your contacts.",
     "ru": "Месяц с вашими событиями, повторами, напоминаниями и днями рождения контактов."

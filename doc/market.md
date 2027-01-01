@@ -4,8 +4,8 @@ On E71, EL71, S75, S68 and C81 open **Apps → App store** (left softkey) or
 **App store** in the main menu (6). The store uses the phone's Internet connection. Set
 the clock before connecting so TLS can check certificate dates.
 
-**Browse apps** shows up to 25 compatible packages on each page. Use Left and Right
-to switch between **Apps** and **Installed**. The phone matches packages locally.
+**Applications** and **Games** show up to 25 compatible packages on each page. Use Left and Right
+to switch between the category and **Installed**, which has both. The phone matches packages locally.
 The Installed tab loads the remaining catalog pages once and puts all available
 updates first, marked with an up arrow. In the unfiltered Installed tab,
 **Options → Update all** installs those updates directly, one at a time. It
@@ -14,13 +14,14 @@ failure. Completed updates stay installed. Open the app and press
 **Options** to choose **Update directly** or **Download, then update**. After the
 update, the arrow disappears and the details show the new version.
 For installed apps, **Options → Run** starts the local version. **Uninstall** asks
-for confirmation. Libraries and data packages have no Run action.
+for confirmation. Libraries and data packages have no Run action. After installing an app the
+store asks whether to run it (**Yes** or **No**); an update doesn't ask.
 
 The store keeps the unfiltered catalog in memory until the app closes or its URL
 changes. **Options → Refresh** fetches the current listing again. A failed refresh
 leaves the existing listing available.
 
-**Search** matches app names, titles and descriptions, including translated listings.
+**Search** covers both categories. It matches app names, titles and descriptions, including translated listings.
 Type up to 32 characters and press **Search** or Centre. The query stays above the
 results on both tabs, even when there are no matches. Use **Options → Search** to edit it.
 After searching from a listing, **Back** or **#** returns to the previous tab,
@@ -134,6 +135,7 @@ below are relative to the configured store's base URL, with any prefix preserved
   and the total number of matches. `lang` selects English or Russian for searching and displaying listings.
   `screen` gives the active panel size in pixels.
   The shared `sgold` platform can have a 132×176, 130×130 or 128×160 panel.
+  An app whose `categories` have `Games` is listed in Games, any other in Applications.
   An app can list supported sizes in its optional `screens` field. Firmware feeds
   use the image name alone. `sdk` is the phone's `FW89_API_VERSION`. The
   server answers with the newest version of each app that runs on it, and leaves out

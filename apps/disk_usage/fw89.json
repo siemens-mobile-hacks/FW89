@@ -7,6 +7,7 @@
     "ru": "Что занято"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Shows which folders fill the phone and the card, largest first, and deletes what you don't need.",
     "ru": "Показывает, какие папки занимают телефон и карту, начиная с самых больших, и удаляет ненужное."

@@ -129,7 +129,7 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
 - **Lists:** wrap around at both ends; scroll by whole rows; a 2–3 px scroll bar on the right and a
   position counter (`3/10`) in the header when the list is longer than the screen. Rows of an open list
   that show the time follow each minute, keeping the focus and the scroll place. Digits 1–9 open
-  rows directly in Library, Settings, Developer, Other and Shortcuts with its pages. A row may lead with a picture
+  rows directly in Library, Settings, Developer, Other and the Keyboard pages. A row may lead with a picture
   instead of an icon (`fw89_row.image`: a game's icon in Apps): fitted to the cover thumb's square
   (22/36 px; 18/30 px in a one-line row, `FW89_SIZE_ROW_IMAGE`) on a raised tile, a picture up to half that size grown by whole pixels; the rows
   without one keep their icon centred in the same square (`FW89_ROW_IMAGE`), so the text lines up.
@@ -347,7 +347,7 @@ screen adds to the conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
-| `idle` | Status bar with the time and network name, the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), top widget (by default the clock and date), card status line, bottom widget (by default the player with cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys with the names of what they open (Music and Files by default, Music and Phone on the E71 and the SK65) and the menu icon between them | Centre: main menu. The softkeys: their targets, set in [Shortcuts](#shortcuts), an app resumed where you left it (Music: Now playing when it starts, Library when nothing is queued); one without a target has no name and does nothing. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the Phone menu (`power-menu`). Hold END: the phone switches off. Send: the [dialled calls](#call-lists) |
+| `idle` | Status bar with the time and network name, the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), top widget (by default the clock and date), card status line, bottom widget (by default the player with cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys with the names of what they open (Music and Files by default, Music and Phone on the E71 and the SK65) and the menu icon between them | Centre: main menu. The softkeys: their targets, set in [Settings → Keyboard](#idle-screen-and-main-menu-keys), an app resumed where you left it (Music: Now playing when it starts, Library when nothing is queued); one without a target has no name and does nothing. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the Phone menu (`power-menu`). Hold END: the phone switches off. Send: the [dialled calls](#call-lists) |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card", or "Shared with PC" while a PC has the slot | as idle |
 
@@ -384,7 +384,7 @@ phone, also in the 3×3 menu.
   tile is moved it follows the cursor, the title says so, and Centre or a key makes the two places
   change their targets; Cancel leaves everything as it was. On an empty place the key only selects
   it, and Centre opens the picker. `*` is always Other: nothing can be put there. The same list of
-  places is in Settings → Keyboard → [Shortcuts](#shortcuts) → Main menu, with *Change*, *Remove* and *Reset
+  places is in Settings → Keyboard → [Main menu](#idle-screen-and-main-menu-keys), with *Change*, *Remove* and *Reset
   menu*.
 - **Folder shortcuts** follow the keypad in both user folders and Other. Keys `1` to `9`
   open the first nine items. Press `*` for the tenth, `0` for the eleventh or `#` for the
@@ -482,11 +482,11 @@ What a place of the main menu, a softkey of the idle screen or a speed dial key 
 - **Names, not positions:** a target is saved as `tel:NUMBER`, `app:ID`, `java:PATH` or `set:PAGE`,
   with the name it had, so a restart or an update of the app changes nothing. The page ids are in
   `pages` (`ui/appmgr/target.c`) and never get another meaning. What moves keeps its old name as well
-  (`moved`): `app:speeddial` and `set:display/menu` open their pages of Shortcuts.
+  (`moved`): `app:speeddial` and `set:display/menu` open their pages of Settings → Keyboard.
 - **The list opens at once:** the Java programs come from the cached list that Apps shows too
   (`fw89/system/jars.h`). When it changes, the rows follow and the focus stays on its row. Two
   programs of one title have their files' names. They have the Java icon, not their own.
-- **A Java program's own icon** is on its place in the main menu and in the pages of Shortcuts
+- **A Java program's own icon** is on its place in the main menu and in the pages of Settings → Keyboard
   (`ui/theme/java_icons.c`), from the first frame if it is one of the
   [kept icons](../java.md#the-icons-are-kept). Else a thread reads it from the jar, and until then the
   Java icon is there. A jar without an icon keeps that one. While the card is out, its programs keep
@@ -511,13 +511,13 @@ apply as for [the Phone menu](../powerd.md). Like other apps, it leaves Other wh
 The sheet of END on the idle screen (`power-menu`) is a target too, **App → Phone menu**
 (`app:phonemenu`): it goes to the idle screen and opens there. A softkey calls it *Phone*.
 
-### Shortcuts
+### Idle screen and main menu keys
 
-Settings → Keyboard → Shortcuts (`apps/shortcuts`) has what the keys open. The list row shows the softkeys' names.
+Settings → Keyboard has a page each for what the speed dial keys, the idle screen's softkeys and the main menu's
+places open (`apps/shortcuts`). The Idle screen row shows the softkeys' names. Back returns to Keyboard.
 
 | Id | Screen | Keys |
 |---|---|---|
-| `shortcuts` | Speed dial, Idle screen, Main menu (no Speed dial in the SGOLD RAM image) | centre or the digit |
 | `speed` | The keys 1 to 9 with what they open ([below](#speed-dial)) | centre or the digit |
 | `idle` | Left softkey and Right softkey, each with the icon and name of its target | Centre or the digit: the picker of [targets](#targets), without phone numbers. Options (left softkey): *Change* (*Assign* for an empty one), *Remove*, *Reset softkeys*, which asks first and brings the defaults back: Music and Files, on the E71 and the SK65 Music and the [Phone menu](#phone-menu) |
 | `layout` | The places of the [main menu](#main-menu) but `*` | as `idle`, with *Reset menu* |
@@ -541,7 +541,7 @@ opens the picker if it has none.
 A digit of an app or a page stays typed there, as the dialler is for numbers, and a toast says
 where it works. A long press after another digit leaves the typed number alone.
 
-Settings → Keyboard → [Shortcuts](#shortcuts) → Speed dial lists the keys with icon and name. Press a digit or choose its row: *Edit* for a
+Settings → Keyboard → Speed dial (not in the SGOLD RAM image) lists the keys with icon and name. Press a digit or choose its row: *Edit* for a
 number, *Change* (the picker) and *Clear*, which asks first. Numbers are digits with an optional
 leading +, up to 32 characters, and show their contact's name. Each key has its own checked file,
 `/data/fw89var/apps/speeddial/N`; a number is stored in a form older firmware reads too, any other
@@ -698,7 +698,7 @@ folder chosen in Settings. The newest 512 pictures appear first, nine per page. 
 indicates a partial list. Options filters the list to Photos (Pictures and DCIM) or Screenshots
 (Screenshots and the chosen screenshot folder). Choose Refresh to pick up new files.
 
-Use the arrow keys to browse and centre to open the selection in Pictures, which goes through the
+The thumbnails fill the width of the screen. Use the arrow keys to browse and centre to open the selection in Pictures, which goes through the
 album in the same order; opened from Files, it goes through the folder by name. Back returns to the
 same position. Removing Pictures leaves the thumbnail
 grid available. A diagonal mark indicates an unreadable image. Scanning
@@ -1428,7 +1428,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | Id | Screen | Keys |
 |---|---|---|
 | `settings-list` | Bluetooth (where supported), Appearance, Display, Sound, Apps, Storage, Keyboard, Processor, Date and time, Language, SIM and network (not in the SGOLD RAM image), Reset settings | Centre or 1–9 for the first nine visible rows |
-| `keyboard` | [Keypad lock](#keypad-lock), [Shortcuts](#shortcuts), [Keys](#keys) | Centre or a digit opens a page |
+| `keyboard` | [Keypad lock](#keypad-lock), [Speed dial](#speed-dial), [Idle screen and Main menu](#idle-screen-and-main-menu-keys), [Keys](#keys) | Centre or a digit opens a page |
 | `bluetooth` | The radio's switch, Add device (the search), My device and the known devices. While a link is up: the device and the service, *Disconnect*, the IP addresses and, on a network link, the SSH server ([../bluetooth.md](../bluetooth.md#pair-and-select-a-service)) | Bluetooth is first on supported phones. Centre on the switch turns the radio on or off; on *Cancel*, *Disconnect* or a failed link it cancels, disconnects or retries. In the search, the left softkey stops it or searches again |
 | `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, after *Mode* the headset's *Audio codec*, which shows the codec, sample rate and bitrate while connected; the SSH server's access; the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
 | `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |

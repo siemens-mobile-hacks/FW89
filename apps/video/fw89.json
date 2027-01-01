@@ -7,6 +7,7 @@
     "ru": "Видео"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Plays videos from the phone or card.",
     "ru": "Показывает видео из телефона или с карты."

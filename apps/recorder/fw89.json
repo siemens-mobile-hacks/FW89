@@ -7,6 +7,7 @@
     "ru": "Диктофон"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Records the microphone to WAV files, also in the background. It does not record calls.",
     "ru": "Записывает звук с микрофона в файлы WAV, в том числе в фоне. Звонки не записывает."

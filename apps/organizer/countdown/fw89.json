@@ -7,6 +7,7 @@
     "ru": "Таймер"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "A timer that rings like an alarm. It keeps running when you leave the app.",
     "ru": "Таймер со звонком, как у будильника. Идёт и после выхода из приложения."

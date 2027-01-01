@@ -7,6 +7,7 @@
     "ru": "Расчёт дат"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "Counts the days between two dates, or adds days to a date.",
     "ru": "Считает дни между датами или прибавляет дни к дате."

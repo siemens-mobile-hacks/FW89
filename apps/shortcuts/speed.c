@@ -153,8 +153,8 @@ static bool load(void) {
 	return keys != NULL;
 }
 
-void speed_push(fw89_app *app) {
-	if (!load() || !fw89_screen_push(app, &def, NULL))
+void speed_open(fw89_app *app) {
+	if (!load() || !fw89_screen_replace_root(app, &def, NULL))
 		fw89_error_show(fw89_tr("ui.no_memory"));
 }
 

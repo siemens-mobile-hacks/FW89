@@ -38,6 +38,12 @@ int main(void) {
 	assert(c.items[0].icon == 87 && c.items[0].nshots == 1);
 	assert(!strcmp(c.items[0].description, "hello\nworld"));
 	free(c.items);
+	char games[] = "{\"schema\":1,\"total\":2,\"apps\":[{" FILE_FIELDS(
+	        ".pkg89") ",\"categories\":[\"Games\"]},{" FILE_FIELDS(
+	        ".pkg89") ",\"categories\":[\"Applications\"]}]}";
+	assert(!fw89_catalog_read(&c, games, strlen(games), "sgold2-240x320", "EL71", false));
+	assert(c.count == 2 && c.items[0].game && !c.items[1].game);
+	free(c.items);
 	char updates[] =
 	        "{\"schema\":1,\"updates\":[{" BUILD "\"models\":[\"e71\"]," FILE_FIELDS(
 	                ".upd89") "},{" BUILD

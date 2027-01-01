@@ -2,6 +2,7 @@
   "schema": 1,
   "name": "ffmpeg",
   "version": "9.1",
+  "categories": ["Applications"],
   "title": {
     "en": "FFmpeg video decoders",
     "ru": "Видеодекодеры FFmpeg"

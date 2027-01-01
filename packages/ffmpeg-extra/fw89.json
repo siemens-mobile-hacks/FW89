@@ -2,6 +2,7 @@
   "schema": 1,
   "name": "ffmpeg-extra",
   "version": "9.1",
+  "categories": ["Applications"],
   "title": {
     "en": "Extra video codecs",
     "ru": "Дополнительные видеокодеки"

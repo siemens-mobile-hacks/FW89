@@ -15,6 +15,7 @@ struct catalog_item {
 	const char *shots[8];
 	unsigned nshots;
 	uint16_t icon;
+	bool game; /* in the category Games; everything else is an application */
 };
 
 struct catalog {

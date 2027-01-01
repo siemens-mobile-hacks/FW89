@@ -27,7 +27,8 @@ struct grid {
 	struct fw89_surface *surface;
 	fw89_element image, caption;
 	struct tile tiles[PAGE];
-	unsigned base, shown, cell;
+	unsigned base, shown;
+	int cell_w, cell_h; /* of the narrowest column */
 	bool busy, valid;
 	pthread_t thread;
 	int timer;
@@ -42,12 +43,12 @@ static bool progress(unsigned value, void *ctx) {
 	struct grid *g = ctx;
 	return !atomic_load(&g->cancel);
 }
-static void video(struct grid *g, struct tile *t, int box) {
+static void video(struct grid *g, struct tile *t, int box_w, int box_h) {
 	fw89_video *v = NULL;
 	if (fw89_video_open(t->path, FW89_VIDEO_SILENT_PREVIEW, &v))
 		return;
-	fw89_video_view(v, box, box, 0, &t->w, &t->h);
-	if (t->w > 0 && t->w <= box && t->h > 0 && t->h <= box && !fw89_video_play(v)) {
+	fw89_video_view(v, box_w, box_h, 0, &t->w, &t->h);
+	if (t->w > 0 && t->w <= box_w && t->h > 0 && t->h <= box_h && !fw89_video_play(v)) {
 		uint16_t *pixels = malloc(t->w * t->h * 2);
 		uint32_t seq = 0;
 		for (int i = 0; pixels && i < 100 && !atomic_load(&g->cancel); i++) {
@@ -64,9 +65,11 @@ static void video(struct grid *g, struct tile *t, int box) {
 	}
 	fw89_video_close(v);
 }
-static void picture(struct grid *g, struct tile *t, int box) {
-	struct fw89_picture_options o = {.max_width = box,
-	        .max_height = box,
+static void picture(struct grid *g, struct tile *t, int box_w, int box_h) {
+	struct fw89_picture_info info;
+	bool sideways = !fw89_picture_get_info(t->path, &info) && info.quarter_turns % 2;
+	struct fw89_picture_options o = {.max_width = sideways ? box_h : box_w,
+	        .max_height = sideways ? box_w : box_h,
 	        .background_rgb = 0xffffff,
 	        .progress = progress,
 	        .context = g,
@@ -78,7 +81,7 @@ static void picture(struct grid *g, struct tile *t, int box) {
 	}
 	if (!p)
 		return;
-	if (p->width <= (unsigned)box && p->height <= (unsigned)box) {
+	if (p->width <= o.max_width && p->height <= o.max_height) {
 		size_t bytes = p->width * p->height * 2;
 		t->w = p->width;
 		t->h = p->height;
@@ -107,9 +110,9 @@ static void *worker(void *ctx) {
 		for (unsigned i = 0; i < PAGE && !atomic_load(&g->cancel); i++) {
 			struct tile *t = &g->tiles[i];
 			if (t->kind == FW89_FILE_VIDEO)
-				video(g, t, g->cell - 6);
+				video(g, t, g->cell_w - 6, g->cell_h - 6);
 			if (t->kind == FW89_FILE_PICTURE)
-				picture(g, t, g->cell - 6);
+				picture(g, t, g->cell_w - 6, g->cell_h - 6);
 			atomic_store(&g->ready, i + 1);
 			fw89_app_post(g->timer);
 		}
@@ -246,20 +249,26 @@ void files_metadata(struct files_folder *d) {
 		}
 	start(g);
 }
+static void column(const struct grid *g, unsigned i, int *x, int *w) {
+	*x = (int)(i % 3) * g->surface->width / 3;
+	*w = (int)(i % 3 + 1) * g->surface->width / 3 - *x;
+}
 static void draw(struct grid *g, unsigned i, unsigned pos, bool ready) {
 	struct fw89_surface *s = g->surface;
 	struct files_entry *e = &g->folder->e[pos];
-	int w = g->cell, x = (s->width - w * 3) / 2 + (i % 3) * w, y = (i / 3) * w;
+	int x, w, h = g->cell_h - 1, y = (int)(i / 3) * g->cell_h;
+	column(g, i, &x, &w);
+	w -= i % 3 < 2; /* a line between the tiles, none at the screen's edge */
 	bool focus = pos == g->folder->at;
 	uint16_t ink = fw89_theme_color(FW89_COLOR_TEXT_SECONDARY), accent = fw89_theme_color(FW89_COLOR_ACCENT),
 	         bg = fw89_theme_color(FW89_COLOR_SURFACE);
-	fw89_surface_fill_rectangle(s, x, y, w - 1, w - 1, focus ? accent : fw89_theme_color(FW89_COLOR_DIVIDER));
+	fw89_surface_fill_rectangle(s, x, y, w, h, focus ? accent : fw89_theme_color(FW89_COLOR_DIVIDER));
 	int pad = focus ? 3 : 1;
-	fw89_surface_fill_rectangle(s, x + pad, y + pad, w - 1 - pad * 2, w - 1 - pad * 2, bg);
+	fw89_surface_fill_rectangle(s, x + pad, y + pad, w - pad * 2, h - pad * 2, bg);
 	struct tile *t = g->tiles + i;
 	if (ready && t->pixels) {
 		int tw = t->w, th = t->h, r = t->turn;
-		int left = x + (w - (r % 2 ? th : tw)) / 2, top = y + (w - (r % 2 ? tw : th)) / 2;
+		int left = x + (w - (r % 2 ? th : tw)) / 2, top = y + (h - (r % 2 ? tw : th)) / 2;
 		for (int a = 0; a < th; a++)
 			for (int b = 0; b < tw; b++) {
 				int dx = r == 1 ? th - 1 - a : r == 2 ? tw - 1 - b : r == 3 ? a : b;
@@ -267,17 +276,17 @@ static void draw(struct grid *g, unsigned i, unsigned pos, bool ready) {
 				s->pixels[(top + dy) * s->stride + left + dx] = t->pixels[a * tw + b];
 			}
 	} else if (e->dir) {
-		fw89_surface_fill_rectangle(s, x + w / 5, y + w / 3, w * 3 / 5, w * 2 / 5, accent);
-		fw89_surface_fill_rectangle(s, x + w / 5, y + w / 4, w / 4, w / 6, accent);
+		fw89_surface_fill_rectangle(s, x + w / 5, y + h / 3, w * 3 / 5, h * 2 / 5, accent);
+		fw89_surface_fill_rectangle(s, x + w / 5, y + h / 4, w / 4, h / 6, accent);
 	} else {
-		fw89_surface_fill_rectangle(s, x + w / 3, y + w / 4, w / 3, w / 2, ink);
+		fw89_surface_fill_rectangle(s, x + w / 3, y + h / 4, w / 3, h / 2, ink);
 		for (int a = 0; a < 3; a++)
-			fw89_surface_fill_rectangle(s, x + w / 3 + 2, y + w / 3 + a * w / 8, w / 3 - 4, 1, bg);
+			fw89_surface_fill_rectangle(s, x + w / 3 + 2, y + h / 3 + a * h / 8, w / 3 - 4, 1, bg);
 	}
 	if (!e->dir && fw89_file_get_kind(e->name) == FW89_FILE_VIDEO) {
-		fw89_surface_fill_rectangle(s, x + w - 15, y + w - 15, 11, 11, 0);
+		fw89_surface_fill_rectangle(s, x + w - 14, y + h - 14, 11, 11, 0);
 		for (int a = 0; a < 4; a++)
-			fw89_surface_fill_rectangle(s, x + w - 12 + a, y + w - 13 + a, 1, 7 - 2 * a, 0xffff);
+			fw89_surface_fill_rectangle(s, x + w - 11 + a, y + h - 12 + a, 1, 7 - 2 * a, 0xffff);
 	}
 	if (e->marked) {
 		fw89_surface_fill_rectangle(s, x + 3, y + 3, 12, 12, accent);
@@ -303,11 +312,12 @@ void files_grid_focus(fw89_screen *s, unsigned pos) {
 		return;
 	}
 	/* Keep the decoded page and invalidate only the two changed cells. */
-	unsigned w = g->cell;
 	for (unsigned j = 0; j < 2; j++) {
 		unsigned at = j ? pos : old, i = at - g->base;
 		draw(g, i, at, i < g->shown);
-		fw89_element_redraw_image_part(s, g->image, (g->surface->width - w * 3) / 2 + i % 3 * w, i / 3 * w, w, w);
+		int x, w;
+		column(g, i, &x, &w);
+		fw89_element_redraw_image_part(s, g->image, x, (int)(i / 3) * g->cell_h, w, g->cell_h);
 	}
 	fw89_element_set_text(s, g->caption, d->e[pos].name);
 	counter(s, d);
@@ -318,23 +328,25 @@ bool files_grid(fw89_screen *s) {
 	if (!g)
 		return false;
 	int w, h;
+	fw89_screen_set_layout(s, FW89_SCREEN_LAYOUT_NO_PADDING);
 	fw89_panel_get_inner_size(s, &w, &h);
 	h -= fw89_display_is_square() ? 12 : 22;
-	int cell = (w < h ? w : h) / 3;
-	if (cell < 18)
+	int cell_w = w / 3, cell_h = h / 3;
+	if (cell_w < 18 || cell_h < 18)
 		return false;
-	if (!g->surface || g->surface->width != w || g->surface->height != cell * 3) {
+	if (!g->surface || g->surface->width != w || g->surface->height != cell_h * 3) {
 		fw89_surface_destroy(g->surface);
-		g->surface = fw89_surface_create(w, cell * 3);
+		g->surface = fw89_surface_create(w, cell_h * 3);
 		if (!g->surface)
 			return false;
 	}
 	unsigned base = d->at / PAGE * PAGE;
-	if (g->valid && (base != g->base || g->cell != (unsigned)cell))
+	if (g->valid && (base != g->base || g->cell_w != cell_w || g->cell_h != cell_h))
 		files_grid_cancel(d);
 	if (!g->busy && !g->valid) {
 		g->base = base;
-		g->cell = cell;
+		g->cell_w = cell_w;
+		g->cell_h = cell_h;
 		g->valid = true;
 		bool media = false;
 		for (unsigned i = 0; i < PAGE && base + i < d->n; i++) {
@@ -354,13 +366,13 @@ bool files_grid(fw89_screen *s) {
 			start(g);
 	}
 	bool ready = g->valid && g->base == base && !atomic_load(&g->cancel);
-	fw89_surface_fill_rectangle(g->surface, 0, 0, w, cell * 3, fw89_theme_color(FW89_COLOR_BACKGROUND));
+	fw89_surface_fill_rectangle(g->surface, 0, 0, w, cell_h * 3, fw89_theme_color(FW89_COLOR_BACKGROUND));
 	for (unsigned i = 0; i < PAGE && base + i < d->n; i++)
 		draw(g, i, base + i, ready && i < g->shown);
 	counter(s, d);
 	fw89_element root = fw89_screen_set_panel(s, FW89_GAP_0);
 	g->image =
-	        fw89_panel_add_image(s, root, FW89_ELEMENT_ALIGN_CENTER, g->surface->pixels, w, cell * 3, g->surface->stride);
+	        fw89_panel_add_image(s, root, 0, g->surface->pixels, w, cell_h * 3, g->surface->stride);
 	g->caption = fw89_panel_add_text(s, root, FW89_ELEMENT_FILL | FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_CAPTION,
 	        FW89_COLOR_TEXT, d->e[d->at].name);
 	return true;

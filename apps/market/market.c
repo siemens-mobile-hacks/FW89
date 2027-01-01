@@ -70,7 +70,7 @@ struct market {
 	char address[URL_MAX + 1];
 	struct market_page *pages, *loading, *cached;
 	unsigned cached_page, cached_next, cached_row;
-	bool cached_installed, return_to_catalog;
+	bool cached_installed, cached_games, return_to_catalog;
 	const char *description; /* borrowed only while starting the upload */
 	struct catalog_item *item;
 	struct catalog_item local_item;
@@ -79,7 +79,9 @@ struct market {
 	int job_wait; /* the list is built again after a store job */
 	struct app_row rows[PAGE];
 	unsigned count, total, upgrades;
-	bool installed, reveal, removing_users;
+	bool installed, games, reveal, removing_users;
+	char run[32]; /* what was just installed, while it is offered to run */
+	int run_kind;
 	struct fw89_gallery gallery;
 	unsigned thumb_index, thumb_tried;
 	size_t png_size[8];
@@ -220,6 +222,7 @@ static void cache_catalog(struct market *m) {
 	m->cached_page = m->page;
 	m->cached_next = m->next_page;
 	m->cached_installed = m->installed;
+	m->cached_games = m->games;
 	m->cached_row = m->count ? fw89_list_focused_row(m->list) : 0;
 }
 
@@ -272,6 +275,23 @@ static struct fw89_store_package *lookup(
 	return NULL;
 }
 
+/* Whether the list shows it: Installed has both categories, and so has a search. */
+static bool listed(const struct market *m, const char *query, const struct catalog_item *item,
+        bool local, bool installed) {
+	return local == installed && (installed || *query || item->game == m->games);
+}
+
+static unsigned count_listed(const struct market *m, const char *query, const struct market_page *p,
+        struct fw89_store_package *packages, int n, bool installed) {
+	unsigned count = 0;
+	for (; p; p = p->next)
+		for (unsigned i = 0; i < p->catalog.count; i++) {
+			const struct catalog_item *item = &p->catalog.items[i];
+			count += listed(m, query, item, lookup(packages, n, item->file.name) != NULL, installed);
+		}
+	return count;
+}
+
 static void receive(struct market *m, char *body, size_t len) {
 	struct market_page *p = calloc(1, sizeof(*p));
 	if (!p || fw89_catalog_read(
@@ -288,7 +308,7 @@ static void receive(struct market *m, char *body, size_t len) {
 		tail = &(*tail)->next;
 	*tail = p;
 	/* Installed needs every page to put updates first and include withdrawn apps.
-	 * Keep the package inventory local. The Apps tab can stop once its page is full. */
+	 * Keep the package inventory local. The other tab can stop once its page is full. */
 	bool more = m->channel < 0 && m->pending * PAGE < p->catalog.total;
 	if (more) {
 		if (p->catalog.count != PAGE) {
@@ -298,11 +318,7 @@ static void receive(struct market *m, char *body, size_t len) {
 		}
 		struct fw89_store_package *packages = NULL;
 		int n = local_packages(m, &packages);
-		for (unsigned i = 0; i < p->catalog.count; i++) {
-			bool local = lookup(packages, n, p->catalog.items[i].file.name) != NULL;
-			if (local == m->wanted_installed)
-				m->matched++;
-		}
+		m->matched += count_listed(m, m->requested, p, packages, n, m->wanted_installed);
 		if (packages != m->packages)
 			free(packages);
 		if (m->wanted_installed ? n > 0 : m->matched < m->wanted_page * PAGE) {
@@ -392,6 +408,26 @@ static void update_next(fw89_screen *s, const struct catalog_item *previous) {
 	transfer(s, INSTALL_RAM, 0);
 }
 
+static void run_app(const char *app, int kind) {
+	char path[64], why[160];
+	if (kind == FW89_MODULE_CONSOLE) {
+		snprintf(path, sizeof(path), "run:/app/bin/%s", app);
+		if (fw89_app_start("terminal", path) < 0)
+			fw89_error_show(fw89_tr("ui.unavailable"));
+	} else {
+		snprintf(path, sizeof(path), "/app/bin/%s", app);
+		if (fw89_app_start_from_file(path, NULL, why, sizeof(why)) < 0)
+			fw89_error_show(why);
+	}
+}
+
+static void run_installed(fw89_screen *s, bool yes) {
+	struct market *m = state(s);
+	fw89_screen_pop(s); /* Back from the app leads to the list */
+	if (yes)
+		run_app(m->run, m->run_kind);
+}
+
 static void installed(fw89_screen *s, int ret, const char *why) {
 	if (ret) {
 		fw89_error_show(why);
@@ -404,6 +440,19 @@ static void installed(fw89_screen *s, int ret, const char *why) {
 	}
 	if (m->bundle) {
 		apps_updated(s);
+		return;
+	}
+	struct fw89_store_package p;
+	if (m->channel < 0 && !m->local && !fw89_store_package(m->item->file.name, &p) && p.app[0] &&
+	        p.state == FW89_STORE_READY) {
+		strcpy(m->run, p.app);
+		m->run_kind = p.kind;
+		fw89_dialog_show(s, &(struct fw89_dialog){.icon = FW89_ICON_CHECK_CIRCLE,
+		                            .title = why,
+		                            .text = fw89_tr("market.run_ask"),
+		                            .accept_label = fw89_tr("alarm.yes"),
+		                            .dismiss_label = fw89_tr("alarm.no"),
+		                            .answered = run_installed});
 		return;
 	}
 	fw89_toast_show(why, FW89_ICON_CHECK);
@@ -1075,16 +1124,7 @@ static void chosen(fw89_screen *s, int index) {
 		return;
 	unsigned choice = m->choices[index];
 	if (choice == RUN_APP) {
-		char path[64], why[160];
-		if (m->local->kind == FW89_MODULE_CONSOLE) {
-			snprintf(path, sizeof(path), "run:/app/bin/%s", m->local->app);
-			if (fw89_app_start("terminal", path) < 0)
-				fw89_error_show(fw89_tr("ui.unavailable"));
-		} else {
-			snprintf(path, sizeof(path), "/app/bin/%s", m->local->app);
-			if (fw89_app_start_from_file(path, NULL, why, sizeof(why)) < 0)
-				fw89_error_show(why);
-		}
+		run_app(m->local->app, m->local->kind);
 	} else if (choice == REMOVE_APP)
 		uninstall(s);
 	else if (choice == OPEN_BUNDLE) {
@@ -1269,7 +1309,8 @@ static void collect_rows(struct market *m, int n) {
 			for (unsigned i = 0; i < p->catalog.count; i++) {
 				struct catalog_item *item = &p->catalog.items[i];
 				struct fw89_store_package *local = lookup(m->packages, n, item->file.name);
-				if ((local != NULL) == m->installed && upgrade(local, item) == (pass == 0))
+				if (listed(m, m->query, item, local != NULL, m->installed) &&
+				        upgrade(local, item) == (pass == 0))
 					add_row(m, item, local);
 			}
 		if (!pass)
@@ -1327,6 +1368,23 @@ static void list_row(fw89_screen *s, unsigned n, struct fw89_row *r) {
 		r->tail = FW89_TAIL_UPDATE;
 }
 
+/* Why the list has no rows. */
+static const char *empty_text(const struct market *m, bool unknown) {
+	if (unknown && m->installed)
+		return "store.busy";
+	if (m->channel >= 0)
+		return "market.no_channels";
+	if (*m->query)
+		return "market.empty";
+	if (m->installed)
+		return "market.no_apps";
+	for (const struct market_page *p = m->pages; p; p = p->next)
+		for (unsigned i = 0; i < p->catalog.count; i++)
+			if (p->catalog.items[i].game == m->games)
+				return m->games ? "market.all_games_installed" : "market.all_installed";
+	return "market.empty";
+}
+
 static void job_over(void *ctx) {
 	struct market *m = ctx;
 	if (fw89_store_running())
@@ -1354,7 +1412,11 @@ static void list_build(fw89_screen *s) {
 			if (m->job_wait <= 0)
 				m->job_wait = fw89_timer_start_repeating(m->app, 300, job_over, m);
 		}
-		fw89_title_tabs(s, fw89_tr("market.available"), fw89_tr("market.installed"), m->installed);
+		fw89_title_tabs(s,
+		        fw89_tr(*m->query  ? "market.available"
+		                : m->games ? "market.games"
+		                           : "market.applications"),
+		        fw89_tr("market.installed"), m->installed);
 		if (*m->query)
 			fw89_list_set_path_line(s, m->query);
 	} else
@@ -1372,12 +1434,7 @@ static void list_build(fw89_screen *s) {
 	else
 		fw89_screen_set_empty_message(s,
 		        m->channel < 0 && *m->query ? FW89_ICON_MAGNIFYING_GLASS_MINUS : FW89_ICON_GLOBE,
-		        fw89_tr(unknown && m->installed      ? "store.busy"
-		                : m->channel >= 0            ? "market.no_channels"
-		                : m->installed && !*m->query ? "market.no_apps"
-		                                             : *m->query                   ? "market.empty"
-		                                             : "market.all_installed"),
-		        NULL);
+		        fw89_tr(empty_text(m, unknown)), NULL);
 	fw89_screen_set_softkeys(s, m->channel < 0 ? fw89_tr("ui.options") : NULL,
 	        m->count ? FW89_ICON_CHECK : FW89_ICON_NONE, fw89_tr("ui.back"));
 }
@@ -1394,12 +1451,11 @@ static void extend(fw89_screen *s, bool installed, unsigned page) {
 	m->extending = true;
 	m->wanted_installed = installed;
 	m->wanted_page = page;
-	m->matched = 0;
-	int n = local_packages(m, NULL);
-	if (installed == m->installed)
-		m->matched = m->total;
-	else if (n)
-		m->matched = (m->next_page - 1) * PAGE - m->total;
+	struct fw89_store_package *packages = NULL;
+	int n = local_packages(m, &packages);
+	m->matched = count_listed(m, m->query, m->pages, packages, n, installed);
+	if (packages != m->packages)
+		free(packages);
 	browse(m, s, m->next_page, m->query);
 }
 
@@ -1753,9 +1809,11 @@ static void upload_confirmed(fw89_screen *s, bool yes) {
 
 static void home_row(fw89_screen *s, unsigned n, struct fw89_row *r) {
 	static const char *const keys[] = {
-	        "market.catalog", "market.search", "market.updates", "market.upload", "settings.name"};
-	static const unsigned icons[] = {FW89_ICON_SQUARES_FOUR, FW89_ICON_MAGNIFYING_GLASS_PLUS,
-	        FW89_ICON_DEVICE_MOBILE, FW89_ICON_ARROW_UP, FW89_ICON_GEAR_SIX};
+	        "market.applications", "market.games", "market.search", "market.updates", "market.upload",
+	        "settings.name"};
+	static const unsigned icons[] = {FW89_ICON_SQUARES_FOUR, FW89_ICON_GAME_CONTROLLER,
+	        FW89_ICON_MAGNIFYING_GLASS_PLUS, FW89_ICON_DEVICE_MOBILE, FW89_ICON_ARROW_UP,
+	        FW89_ICON_GEAR_SIX};
 	r->label_scrolls = true;
 	r->label = fw89_tr(keys[n]);
 	r->icon = icons[n];
@@ -1765,24 +1823,38 @@ static void home_row(fw89_screen *s, unsigned n, struct fw89_row *r) {
 
 static void home_build(fw89_screen *s) {
 	fw89_screen_set_title(s, fw89_tr("market.name"));
-	fw89_screen_set_list(s, 5, FW89_ROW_SINGLE, home_row, 0);
+	fw89_screen_set_list(s, 6, FW89_ROW_SINGLE, home_row, 0);
 	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+}
+
+/* One catalog serves both categories. */
+static void open_category(struct market *m, fw89_screen *s, bool games) {
+	m->games = games;
+	if (!m->cached) {
+		browse(m, s, 1, "");
+		return;
+	}
+	if (m->cached_games != games) {
+		m->cached_page = 1;
+		m->cached_row = 0;
+		m->cached_installed = false;
+	}
+	restore_catalog(m);
+	if (m->list && !m->installed && m->next_page && m->total < PAGE)
+		extend(m->list, false, 1);
 }
 
 static void home_select(fw89_screen *s, unsigned row) {
 	struct market *m = state(s);
 	m->channel = -1;
 	m->installed = false;
-	if (!row) {
-		if (m->cached)
-			restore_catalog(m);
-		else
-			browse(m, s, 1, "");
-	} else if (row == 1) {
-		edit(m);
+	if (row < 2) {
+		open_category(m, s, row == 1);
 	} else if (row == 2) {
-		open_channels(m);
+		edit(m);
 	} else if (row == 3) {
+		open_channels(m);
+	} else if (row == 4) {
 		char message[URL_MAX + 256];
 		snprintf(message, sizeof(message), "%s\n\n%s%s", fw89_tr("market.upload_confirm"),
 		        m->address, LOGS_PATH);

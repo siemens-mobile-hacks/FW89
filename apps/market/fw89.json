@@ -1,9 +1,10 @@
 {
   "schema": 1,
   "name": "market",
-  "version": "1.2",
+  "version": "1.2.1",
   "title": "App store",
   "license": "MIT",
+  "categories": ["Applications"],
   "screenshots": {
     "240x320": [
       "apps/market/screenshots/240x320.png"

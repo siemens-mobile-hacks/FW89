@@ -7,6 +7,7 @@
     "ru": "Часы мира"
   },
   "license": "MIT",
+  "categories": ["Applications"],
   "description": {
     "en": "The time in up to 22 cities.",
     "ru": "Время в 22 городах."

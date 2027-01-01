@@ -70,7 +70,7 @@ Here is a project with a bundled source dependency, an independent library and s
   "authors": [{ "name": "Example developer" }],
   "license": "MIT",
   "homepage": "https://example.org/weather",
-  "categories": ["Weather"],
+  "categories": ["Applications"],
   "screenshots": {
     "240x320": ["screenshots/large.png"],
     "132x176": ["screenshots/small.png"]
@@ -103,6 +103,8 @@ Here is a project with a bundled source dependency, an independent library and s
   (currently Russian, `ru`). `screenshots` is an ordered list of PNG paths, or a map
   from screen sizes to lists, with an optional `all` fallback. Authors have a required
   `name` and optional `email` and `homepage`. Use an SPDX identifier for `license`.
+- `categories` is `["Applications"]` or `["Games"]`, the two lists of the phone's App store. Without it
+  the app is in Applications.
 - `icon`, `platforms`, `screens`, `sdk.min` and `sdk.max` use the values in
   [App store metadata](#app-store-metadata). Unknown fields and duplicate keys fail the build.
 

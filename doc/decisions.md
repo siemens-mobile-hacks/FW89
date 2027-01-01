@@ -1172,7 +1172,7 @@ and an open editor do hold the lock off; it comes once the idle screen is back.
 ### D211. The idle screen's softkeys are targets like the menu's places
 
 They are stored with the menu, as places 12 and 13, and have the same picker. Speed dial, the softkeys and
-the main menu are set together in Settings, Shortcuts (D171). [ui/README.md](ui/README.md#shortcuts)
+the main menu are set in Settings, Keyboard (D171). [ui/README.md](ui/README.md#idle-screen-and-main-menu-keys)
 
 ### D222. The music key leads into Music and back; `*` and `#` switch inside it
 

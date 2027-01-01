@@ -2,6 +2,7 @@
   "schema": 1,
   "name": "codecs",
   "version": "1.4.1",
+  "categories": ["Applications"],
   "title": {
     "en": "Audio codecs",
     "ru": "Аудиокодеки"
