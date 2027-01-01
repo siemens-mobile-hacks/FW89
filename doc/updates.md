@@ -171,7 +171,8 @@ the layouts it is for: `a`, `b88`, `b72` and `b56`. The stock's data between the
 there, the Start whole. The body's header has to fit its file and must not ask for a newer Start than the one beside it. The
 Start is the same in every build, so the updater finds it in place and doesn't erase it. A file from before the
 Start (its first part is another one in each build) is still taken, to go back to such a version. The packages come in a `.pkg89`, because the apps area differs by layout; an
-`.upd89` that writes it has to name the layout.
+`.upd89` that writes it has to name the layout. That is what
+`tools/full_update.py` makes ([below](#with-the-apps-area)).
 
 **What it may write**, flash offsets:
 
@@ -225,6 +226,26 @@ file (S66, C75). From a memory card the S66 and CX75, in an emulator with a mode
 controller; the usual one has none ([gap](emu-gaps/2026-12-13-s66-mmc.md)), so the test is skipped there.
 The other phones share the code and the ranges, but no install of
 FW89 on them has been tried on a phone either ([sgold-port.md](sgold-port.md)).
+
+## With the apps area
+
+A new SDK major stops every installed app until it is rebuilt, and the Store replaces only apps that are
+marked as its own. For a phone with older ones, `tools/full_update.py` makes updates of the firmware
+and the default apps together, from a kit's core-only `.upd89` with the release files beside it:
+
+```sh
+tools/full_update.py -o first-update kit/flasher/*/*.upd89
+```
+
+There is one file for layout A, one for layouts B and one for each SGOLD2 image.
+
+- **Every installed app is replaced** by the default ones. `/data` isn't touched.
+- **SGOLD2:** the file ends at 0x1000000, above which the user's `/data` may start, and leaves out
+  `ffmpeg-extra`, which the Store then offers. An app of another name above that address stays as it was. On
+  the SK65 the same goes for apps above 0x1200000.
+- **The file is larger than an SGOLD's updater memory,** so it is installed from Files, not over ADB. It
+  needs about 8 MB free in `/data` or on the card.
+- **Keep it out of the kit and of the Store's uploads,** where every `.upd89` has to be a release.
 
 ## Tests
 

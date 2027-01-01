@@ -6,11 +6,13 @@ import struct
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
 import check_updater  # noqa: E402
+import full_update  # noqa: E402
 import upd89  # noqa: E402
 from sgold import contract, full, start, update  # noqa: E402
 
@@ -93,6 +95,27 @@ class Sgold(unittest.TestCase):
         full.validate_image(sgold_image())
         for at in (0, full.BODY - full.START):
             self.assertEqual(sgold_image()[at + 0x54:at + 0x5C], name.encode() + b'\0')
+
+
+class WithApps(unittest.TestCase):
+    def test_places(self):
+        """Whole apps areas, no app where the phone wouldn't find it, and nothing above apps_min."""
+        seen = []
+
+        def install(data, base, spans, core, packages, managed):
+            self.assertTrue(managed)
+            seen.append([(a - full_update.BASE, a + n - full_update.BASE) for a, n, _, _ in spans])
+
+        with unittest.mock.patch.object(full_update.appstore, 'install', install):
+            a, b = full_update.sgold('', [])
+            runs = [[(at, at + len(data)) for at, data in parts] for _, parts, _ in (a, b)]
+            self.assertEqual(runs, [[(0x1000000, 0x1800000)],
+                                    [(0xA0000, 0x200000), (0x220000, 0x800000), (0xE00000, 0x1200000)]])
+            self.assertEqual(sorted(a[2] + b[2]), sorted(update.layouts()))
+            self.assertEqual(seen, [runs[0], full_update.SGOLD_B_SPANS])
+            for phones in full_update.SGOLD2.values():
+                (_, [(at, data)], _), = full_update.sgold2('', [], phones, 0x700000)
+                self.assertEqual((at, at + len(data)), (0x800000, 0x1000000))
 
 
 ELF = """
