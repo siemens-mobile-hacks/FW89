@@ -432,6 +432,49 @@ static void case_parent(void) {
 	}
 }
 
+static bool there(const char *path) {
+	struct stat st;
+	int ret = FAT.stat(&g_mnt, path, &st);
+	CHECK(ret == 0 || ret == -ENOENT);
+	return ret == 0;
+}
+
+static void move(const char *from, const char *to) {
+	char path[64];
+	EQ(FAT.rename(&g_mnt, from, to), 0);
+	CHECK(!there(from) && there(to));
+	snprintf(path, sizeof(path), "%s/deep/f.bin", to);
+	EQ(wrong(path, 700, 700, 7), 0);
+}
+
+/* A folder moves with what is in it, never into itself. fsck.vfat checks its "..". */
+static void case_moved(void) {
+	static const char *const own[] = {"a long name/x", "A LONG NAME/x", "a long name/deep/x", "%s/x", "%s/Deep/x"};
+	struct fat_dirinfo_s info;
+	char alias[16], path[32];
+	EQ(FAT.mkdir(&g_mnt, "p", 0777), 0);
+	EQ(FAT.mkdir(&g_mnt, "q", 0777), 0);
+	EQ(FAT.mkdir(&g_mnt, "p/one", 0777), 0);
+	EQ(FAT.mkdir(&g_mnt, "p/one/deep", 0777), 0);
+	EQ(put("p/one/deep/f.bin", 700, 7), 0);
+	move("p/one", "q/a folder from p");
+	move("q/a folder from p", "in the root");
+	move("in the root", "q/two");
+	move("q/two", "q/three");
+	EQ(FAT.rename(&g_mnt, "p", "q/three/p"), 0);
+	move("q/three", "a long name");
+	EQ(fat_finddirentry(g_fs, &info, "a long name"), 0);
+	const char *entry = (const char *)&g_fs->fs_buffer[info.fd_seq.ds_offset];
+	snprintf(alias, sizeof(alias), "%.*s", (int)strcspn(entry, " "), entry);
+	CHECK(strlen(alias) <= 8 && there(alias));
+	for (size_t i = 0; i < sizeof(own) / sizeof(own[0]); i++) {
+		snprintf(path, sizeof(path), own[i], alias);
+		EQ(FAT.rename(&g_mnt, "a long name", path), -EINVAL);
+	}
+	EQ(wrong("a long name/deep/f.bin", 700, 700, 7), 0);
+	CHECK(there("a long name/p") && there("q") && !there("p"));
+}
+
 static void case_card_full(void) {
 	struct file f;
 	struct stat st;
@@ -991,6 +1034,45 @@ static int fill_folder(const char *folder, int clusters) {
 	return n;
 }
 
+/* A move that a bad sector stops leaves one of the two names. The new one's entries begin in every
+ * place of a sector in turn. */
+static void case_bad_move(void) {
+	static const char *const from[] = {"p/one", "p/file.bin"}, *const inside[] = {"/deep/f.bin", ""};
+	const char *to = "q/a name that takes several entries.bin";
+	char path[80];
+	EQ(FAT.mkdir(&g_mnt, "p", 0777), 0);
+	EQ(FAT.mkdir(&g_mnt, "q", 0777), 0);
+	EQ(FAT.mkdir(&g_mnt, "p/one", 0777), 0);
+	EQ(FAT.mkdir(&g_mnt, "p/one/deep", 0777), 0);
+	EQ(put("p/one/deep/f.bin", 700, 7), 0);
+	EQ(put("p/file.bin", 700, 7), 0);
+	const off_t q = fat_cluster2sector(g_fs, first_cluster("q"));
+	for (int round = 0; round < 16; round++) {
+		const off_t sectors[] = {fat_cluster2sector(g_fs, first_cluster("p/one")),
+		                         fat_cluster2sector(g_fs, first_cluster("p")), q, q + 1};
+		for (int i = 0; i < 16; i++) {
+			const char *old = from[i / 8];
+			off_t *bad = i & 4 ? &g_bad_write : &g_bad_read;
+			if (g_clu == 512 && (i & 3) == 3)
+				continue;
+			*bad = sectors[i & 3];
+			int ret = FAT.rename(&g_mnt, old, to);
+			*bad = -1;
+			CHECK(ret == 0 || ret == -EIO);
+			bool moved = there(to);
+			EQ(there(old), !moved);
+			if (ret == 0)
+				CHECK(moved);
+			snprintf(path, sizeof(path), "%s%s", moved ? to : old, inside[i / 8]);
+			EQ(wrong(path, 700, 700, 7), 0);
+			if (moved)
+				EQ(FAT.rename(&g_mnt, to, old), 0);
+		}
+		snprintf(path, sizeof(path), "q/%d", round);
+		EQ(put(path, 0, 0), 0);
+	}
+}
+
 /* Everything that looks for a name in a folder that can't be read to its end: it isn't known
  * whether the name is there. */
 static void not_known(const char *folder, const char *name) {
@@ -1319,7 +1401,7 @@ int main(int argc, char **argv) {
 		void (*run)(void);
 	} cases[] = {{"gap", case_gap}, {"shrink", case_shrink}, {"extend", case_extend},
 	        {"root-names", case_root_names}, {"full-directory", case_full_directory},
-	        {"short-names", case_short_names}, {"parent", case_parent},
+	        {"short-names", case_short_names}, {"parent", case_parent}, {"moved", case_moved}, {"bad-move", case_bad_move},
 	        {"card-full", case_card_full}, {"two-gb", case_two_gb},
 	        {"over-two-gb", case_over_two_gb}, {"listing", case_listing},
 	        {"listing-moved", case_listing_moved}, {"long-utf8", case_long_utf8},

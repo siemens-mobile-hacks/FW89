@@ -18,6 +18,7 @@
 #include "../flashmap/instant_program.h"
 
 #include <sieffs.h>
+#include "../../../third_party/sieffs/src/sieffs_internal.h"
 
 #define NOR_BASE 0xa0000000u
 #define DIE_SIZE 0x2000000u
@@ -429,6 +430,8 @@ static int driver_mount(struct drive *d, const char *options) {
 	cfg.name = name;
 	if ((p = strstr(options, "chunk=")))
 		cfg.chunk_size = (uint32_t)atoi(p + 6);
+	if ((p = strstr(options, "ids=")))
+		cfg.id_limit = (uint32_t)strtoul(p + 4, NULL, 0);
 	cfg.readonly = strstr(options, ",ro,") != NULL;
 	cfg.trust_blank = strstr(options, "trustblank") != NULL;
 	cfg.index.keys = d->keys;
@@ -663,6 +666,46 @@ static bool untouched(void) {
 
 static bool whole(struct drive *d, unsigned keep) {
 	return d && !d->vol.readonly && file_is(d, "/KEEP", KEEP_SIZE, keep) && file_is(d, "/DIR/F", 300, 7);
+}
+
+static uint32_t highest_id(const struct drive *d) {
+	uint32_t top = 0;
+	for (uint32_t i = 0; i < d->vol.nslots; i++)
+		if (d->vol.keys[i] != ID_NONE && index_id(d->vol.keys[i]) > top)
+			top = index_id(d->vol.keys[i]);
+	return top;
+}
+
+/* The stock stops at every start on a record past the ids its index holds. A volume that has one
+ * already mounts all the same, and loses it with the file. */
+static void stock_ids(const char *map_name) {
+	static const struct {
+		const char *point;
+		uint32_t limit;
+	} vols[] = {{"/data", 0xfffa}, {"/cache", 0x1000}, {"/config", 0x4000}};
+	snprintf(what, sizeof(what), "ids, map %s", map_name);
+	make_phone(map_name);
+	for (unsigned v = 1; v < 3; v++) {
+		struct drive *d = raw_drive(&map_named(map_name)->volume[v], map_named(map_name)->volume[v].name);
+		d->vol.last_id = vols[v].limit + 0x100;
+		CHECK(!put_file(d, "/HIGH", KEEP_SIZE, 9) && highest_id(d) > vols[v].limit);
+		sieffs_unmount(&d->vol);
+	}
+	START({
+		CHECK(fw89_sgold_storage() == 0 && fw89_storage_state() == FW89_STORAGE_STOCK);
+		for (unsigned v = 0; v < 3; v++) {
+			struct drive *d = at(vols[v].point);
+			CHECK(whole(d, v) && (!v || file_is(d, "/HIGH", KEEP_SIZE, 9)));
+			CHECK(!v || (!sieffs_unlink(&d->vol, "/HIGH") && highest_id(d) < vols[v].limit));
+			d->vol.last_id = vols[v].limit - 12;
+			for (unsigned i = 0; i < 4; i++) {
+				char path[16];
+				snprintf(path, sizeof(path), "/NEW%u", i);
+				CHECK(!put_file(d, path, KEEP_SIZE, 20 + i) && highest_id(d) < vols[v].limit);
+			}
+			CHECK(highest_id(d) >= vols[v].limit - 4);
+		}
+	});
 }
 
 /* A start after the cut: every volume mounted, writable, with its files. */
@@ -1451,6 +1494,8 @@ int main(int argc, char **argv) {
 		return 0;
 	}
 	cut_updates();
+	stock_ids("a");
+	stock_ids("b88");
 	untagged_blocks("a");
 	untagged_blocks("b88");
 	nested_maps();

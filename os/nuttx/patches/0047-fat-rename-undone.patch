@@ -1,0 +1,191 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: a rename that a bad sector stops leaves one entry, the old one unless that is gone already, and
+the ".." of a directory leads to where it is.
+
+Why: after an error both names could stay, with the same clusters, and removing one of them freed
+the other's data; a directory could have moved with its old parent in its "..".
+
+diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -3950,6 +3950,51 @@
+ }
+ 
+ /****************************************************************************
++ * Name: fat_putparent
++ *
++ * Description: FW89: Write the parent into the ".." of the directory at
++ *   'dircluster'.  After an error it holds what it did before.
++ *
++ ****************************************************************************/
++
++static int fat_putparent(FAR struct fat_mountpt_s *fs, off_t dircluster,
++                         off_t parent)
++{
++  FAR uint8_t *direntry = &fs->fs_buffer[DIR_SIZE];
++  uint8_t saved[DIR_SIZE];
++  bool dirty;
++  int ret;
++
++  ret = fat_fscacheread(fs, fat_cluster2sector(fs, dircluster));
++  if (ret < 0 || direntry[DIR_NAME] != '.' || direntry[DIR_NAME + 1] != '.')
++    {
++      return ret;
++    }
++
++  /* The root is 0 there */
++
++  if (fs->fs_type == FSTYPE_FAT32 && parent == fs->fs_rootbase)
++    {
++      parent = 0;
++    }
++
++  dirty = fs->fs_dirty;
++  memcpy(saved, direntry, DIR_SIZE);
++  DIR_PUTFSTCLUSTHI(direntry, parent >> 16);
++  DIR_PUTFSTCLUSTLO(direntry, parent);
++  fs->fs_dirty = true;
++
++  ret = fat_fscacheflush(fs);
++  if (ret < 0)
++    {
++      memcpy(direntry, saved, DIR_SIZE);
++      fs->fs_dirty = dirty;
++    }
++
++  return ret;
++}
++
++/****************************************************************************
+  * Name: fat_rename
+  *
+  * Description: Rename a file or directory
+@@ -3973,6 +4018,7 @@
+   uint8_t *direntry;
+   uint8_t dirstate[DIR_SIZE - DIR_ATTRIBUTES];
+   uint8_t ntres;
++  bool moved = false;
+   int ret;
+ 
+   /* Sanity checks */
+@@ -4002,6 +4048,16 @@
+       goto errout_with_lock;
+     }
+ 
++  /* FW89: what is in the buffer from here on is this rename's, so that it
++   * can be dropped after an error.
++   */
++
++  ret = fat_fscacheflush(fs);
++  if (ret < 0)
++    {
++      goto errout_with_lock;
++    }
++
+   /* Find the directory entry for the oldrelpath (there may be multiple
+    * directory entries if long file name support is enabled).
+    */
+@@ -4110,7 +4166,7 @@
+   ret = fat_dirnamewrite(fs, &dirinfo);
+   if (ret < 0)
+     {
+-      goto errout_with_lock;
++      goto errout_with_newentry;
+     }
+ 
+   /* Copy the unchanged information into the new short file name entry.  The
+@@ -4131,15 +4187,31 @@
+   newsector = fs->fs_currentsector;
+   newindex  = dirinfo.dir.fd_index;
+ 
++  /* FW89: the ".." of a directory that moves leads to its new parent */
++
++  if (dircluster != 0 && newparent != oldparent)
++    {
++      ret = fat_putparent(fs, dircluster, newparent);
++      if (ret < 0)
++        {
++          goto errout_with_newentry;
++        }
++
++      moved = true;
++    }
++
+   /* Remove the old entry, flushing the new directory entry to disk.  If
+    * the old file name was a long file name, then multiple directory
+-   * entries may be freed.
++   * entries may be freed.  FW89: after an error it may be gone and only wait
++   * in the buffer to be written.
+    */
+ 
+   ret = fat_freedirentry(fs, &dirseq);
+-  if (ret < 0)
++  if (ret < 0 && (!fs->fs_dirty ||
++                  fs->fs_currentsector != dirseq.ds_sector ||
++                  fs->fs_buffer[dirseq.ds_offset] != DIR0_EMPTY))
+     {
+-      goto errout_with_lock;
++      goto errout_with_newentry;
+     }
+ 
+   /* Move open handles to the new directory entry so that later syncs
+@@ -4158,42 +4230,27 @@
+         }
+     }
+ 
+-  /* FW89: the ".." of a directory that moved leads to its new parent, 0 for
+-   * the root.
+-   */
++  /* Write the old entry to disk and update FSINFO if necessary */
+ 
+-  if (dircluster != 0 && newparent != oldparent)
+-    {
+-      ret = fat_fscacheread(fs, fat_cluster2sector(fs, dircluster));
+-      if (ret < 0)
+-        {
+-          goto errout_with_lock;
+-        }
++  ret = fat_updatefsinfo(fs);
++  raiselock_unlock(&fs->fs_lock);
++  return ret;
+ 
+-      direntry = &fs->fs_buffer[DIR_SIZE];
+-      if (direntry[DIR_NAME] == '.' && direntry[DIR_NAME + 1] == '.')
+-        {
+-          if (fs->fs_type == FSTYPE_FAT32 && newparent == fs->fs_rootbase)
+-            {
+-              newparent = 0;
+-            }
+-
+-          DIR_PUTFSTCLUSTHI(direntry, newparent >> 16);
+-          DIR_PUTFSTCLUSTLO(direntry, newparent);
+-          fs->fs_dirty = true;
+-        }
+-    }
++errout_with_newentry:
+ 
+-  /* Write the old entry to disk and update FSINFO if necessary */
++  /* FW89: two entries must not lead to the same clusters */
+ 
+-  ret = fat_updatefsinfo(fs);
+-  if (ret < 0)
++  if (fs->fs_dirty)
+     {
+-      goto errout_with_lock;
++      fs->fs_dirty         = false;
++      fs->fs_currentsector = -1;
+     }
+ 
+-  raiselock_unlock(&fs->fs_lock);
+-  return OK;
++  fat_freedirentry(fs, &dirinfo.fd_seq);
++  if (moved)
++    {
++      fat_putparent(fs, dircluster, oldparent);
++    }
+ 
+ errout_with_lock:
+   raiselock_unlock(&fs->fs_lock);

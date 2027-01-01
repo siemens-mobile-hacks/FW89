@@ -298,7 +298,7 @@ block.
 
 | Option | Value |
 |---|---|
-| `ids=` | ids the volume's index holds in the phone's drive table: EL71, E71 and C81 `0xC400`, `0x3000`, `0x2000`; S75 and S68 `0xFFFA`, `0xC00`, `0x1800` (FFS_0, FFS_1, FFS_2). The stock firmware stops at boot on a record past it |
+| `ids=` | ids the volume's index holds in the phone's drive table: EL71, E71 and C81 `0xC400`, `0x3000`, `0x2000`; S75 and S68 `0xFFFA`, `0xC00`, `0x1800` (FFS_0, FFS_1, FFS_2); every SGOLD `0xFFFA`, `0x1000`, `0x4000` (FFS, FFS_B, FFS_C; [hw/sgold-ffs.md](hw/sgold-ffs.md) fact 11). New records stay below it, because the stock firmware stops at boot on one past it. A volume that has such a record mounts all the same; it goes with its file |
 | `chunk=` | piece size; 2048 by default, 1024 for SGOLD volumes (2048 for the SK65's `FFS`). The phones' `FFS_2` has 4096-byte pieces. A volume with larger pieces than `chunk=` doesn't mount (`sieffs: <name> has larger pieces than chunk=<n>`) |
 | `records=` | records per erase block the index has room for. Without it, what the volume holds when it is full of whole pieces: two for each `chunk=`, or for each 2048 bytes if pieces are larger |
 | `first=` | the block the scan starts at: 32 for the S75's stock FFS_0, as in the phone's block table |
@@ -710,7 +710,8 @@ identification sequence are in [hw/mmci.md](hw/mmci.md#sequence).
 0045). A read of a file fails with `EIO` at that place. In a folder the entries before it are listed and can be
 opened; what depends on the rest, as the end of the listing, a name that isn't found before it or a new
 entry, fails with `EIO`. So does a folder whose clusters lead back into themselves (patch 0046). Data that
-couldn't be written is an error of the next access to the file, at the latest of `close()`.
+couldn't be written is an error of the next access to the file, at the latest of `close()`. A rename or move
+that fails leaves the file or folder under one of the two names (patch 0047).
 
 ### Formatting a card
 
@@ -757,7 +758,7 @@ to tell).
 | `test/emu/cut_format_test.py` | a cut format: the question, Not now, Settings, Format (EL71, S75, S66) |
 | `test/emu/sgold_noffs.py` | an SGOLD stock whose layout doesn't match: RAM file systems |
 | `test/emu/card_test.py` | the card: none, directory, image, hot plug, long names, formatting |
-| `test/host/fat/test_fat.c`, `run_fat_test.py` | NuttX's FAT driver with the patches on FAT12, FAT16 and FAT32, `fsck.vfat` after each case: sizes, names, listings, a full or pulled card, sectors that fail, damaged folders |
+| `test/host/fat/test_fat.c`, `run_fat_test.py` | NuttX's FAT driver with the patches on FAT12, FAT16 and FAT32, `fsck.vfat` after each case: sizes, names, moved folders, listings, a full or pulled card, sectors that fail, damaged folders |
 | `test/host/fat/test_cardfat.c`, `run_cardfat_test.py` | a formatted card's layout for every size, a cut at each write; the FAT driver writes into the first and last clusters or fills the card, `fsck.vfat` before and after, 64 MiB and 2 GiB exactly |
 | `test/host/fat/run_limits_test.py` | the same on cards on both sides of 4084 and 65524 clusters, small FAT32 cards, and FAT32 cards with a damaged info sector or none |
 | `test/host/flashmap`, `test/host/sieffs` | identify rules, the border, chip models, the driver's rename and power-cut rules |

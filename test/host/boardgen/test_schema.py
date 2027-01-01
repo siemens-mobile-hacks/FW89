@@ -94,7 +94,7 @@ class S66Shell(Base):
             self.assertIn(f'.card_bridge = &{name}_card_bridge', table)
         self.assertEqual(table.count('.phone = FW89_PHONE_'), 16)
         self.assertRegex(header, r'FW89_SGOLD_MAPS +5')
-        self.assertIn('{"FFS", 2, 2048, {{0xa1600000u, 0xa1d00000u}, {0xa2020000u, 0xa4000000u}}}', table)
+        self.assertIn('{"FFS", 2, 2048, 0xfffa, {{0xa1600000u, 0xa1d00000u}, {0xa2020000u, 0xa4000000u}}}', table)
         self.assertEqual(table.count('.has_card = true'), 5)
         self.assertEqual(table.count('.card_mmc_only = true'), 5)
         self.assertIn('CONFIG_FW89_HAVE_CARD=y', (self.dir / 'defconfig.fragment').read_text())

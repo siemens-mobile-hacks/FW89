@@ -624,6 +624,7 @@ def sgold_header(maps, versions):
         '\tconst char *name;',
         '\tuint8_t runs;',
         '\tuint16_t chunk; /* piece size, the configuration record\'s */',
+        '\tuint16_t ids;   /* the ids the stock\'s index holds */',
         '\tstruct {',
         '\t\tuint32_t start, end;',
         '\t} run[FW89_SGOLD_MAP_RUNS];',
@@ -653,9 +654,9 @@ def sgold_header(maps, versions):
     ])
 
 
-def sgold_maps(maps, base, chunks, apps, disk, exits):
-    """The volume maps' table: FFS, FFS_B, FFS_C of each, with their piece sizes (default 1024),
-    the map's apps area, FW89's own disk and the stock's EXIT."""
+def sgold_maps(maps, base, chunks, ids, apps, disk, exits):
+    """The volume maps' table: FFS, FFS_B, FFS_C of each, with their piece sizes (default 1024) and
+    ids, the map's apps area, FW89's own disk and the stock's EXIT."""
     lines = ['const struct fw89_sgold_map fw89_sgold_maps[FW89_SGOLD_MAPS] = {']
     for name, m in maps.items():
         lines.append(f'    {{"{name}", {{')
@@ -665,7 +666,7 @@ def sgold_maps(maps, base, chunks, apps, disk, exits):
                 raise ValueError(f'map {name}: {vol} has more than 3 runs')
             text = ', '.join(f'{{{base + a:#010x}u, {base + e:#010x}u}}' for a, e in runs)
             chunk = chunks.get(name, {}).get(vol, 1024)
-            lines.append(f'        {{"{vol}", {len(runs)}, {chunk}, {{{text}}}}},')
+            lines.append(f'        {{"{vol}", {len(runs)}, {chunk}, {ids[vol]:#06x}, {{{text}}}}},')
         spans = apps[name]
         if len(spans) > 3:
             raise ValueError(f'map {name}: more than 3 apps runs')

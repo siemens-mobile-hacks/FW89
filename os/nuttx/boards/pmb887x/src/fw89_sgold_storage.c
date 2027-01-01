@@ -716,9 +716,12 @@ static int register_volume(struct stock *s) {
 
 static int mount_volume(struct stock *s) {
 	bool ro = STOCK_FLAGS || read_only;
-	/* The piece size is the stock's (the SK65's two-die FFS cuts 2048-byte pieces). */
-	snprintf(s->options, sizeof(s->options), "layout=sgold,%schunk=%u,name=%s",
+	/* The piece size is the stock's (the SK65's two-die FFS cuts 2048-byte pieces), and so are the ids:
+	 * the stock stops at every start on a record past them (doc/hw/sgold-ffs.md fact 11). */
+	int n = snprintf(s->options, sizeof(s->options), "layout=sgold,%schunk=%u,name=%s",
 	        ro ? "ro," : "", s->vol ? s->vol->chunk : 1024u, s->name);
+	if (s->vol)
+		snprintf(s->options + n, sizeof(s->options) - (size_t)n, ",ids=0x%x", s->vol->ids);
 	uint64_t t0 = hal_time_us();
 	int ret = nx_mount(s->device, s->mount, "sieffs", ro ? MS_RDONLY : 0, s->options);
 	unsigned ms = (unsigned)((hal_time_us() - t0) / 1000);
