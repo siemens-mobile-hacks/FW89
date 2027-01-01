@@ -2266,8 +2266,9 @@ another's folder by mistake. It is no protection, since packages run with full r
 program is known by its task, a library stands for its package, and an app linked into the image has
 its ID from the build. The lookup doesn't take the store's lock, which a job can hold for long. SDK
 1.0's `fw89_app_get_file_path` stays for old packages and FW89's own data: always the phone's folder. A file under the
-old name `<ID>.<name>` moves when its app first asks for a path, so nothing has to run at an update. Older
-firmware doesn't find the files that have moved. Files and the idle screen look for their files
+old name `<ID>.<name>` moves when its app first asks for a path, so nothing has to run at an update. For a
+package built with SDK 1.0 it stays where it is while the app has no folder, since such a package may list
+its files by those names, as Notes did. Older firmware doesn't find the files that have moved. Files and the idle screen look for their files
 without making the folder.
 
 ### D224. App visibility controls display timers

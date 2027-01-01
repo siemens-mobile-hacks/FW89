@@ -114,8 +114,8 @@ static inline int fw89_app_get_large_path(const char *name, char *buf, size_t le
 #endif
 }
 
-/* As fw89_app_get_path for an app named by the caller, without subfolders. Deprecated since SDK
-   1.1: use fw89_app_get_path. */
+/* As fw89_app_get_path for an app named by the caller, without subfolders, but the old
+   "<ID>.<name>" while the app has no folder. Deprecated since SDK 1.1: use fw89_app_get_path. */
 int fw89_app_get_file_path(const char *app_id, const char *name, char *buf, size_t len);
 
 /* The .~fw and .~fw.tmp suffixes are reserved for completed and pending replacements.

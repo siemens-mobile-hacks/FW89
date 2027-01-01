@@ -18,7 +18,10 @@
 
 #include <fw89/fs.h>
 
+#include "module.h"
 #include "sdk_port.h"
+
+#pragma weak module_id_at /* not in images and tests without packages */
 
 struct fw89_file_update {
 	struct safefile f;
@@ -263,8 +266,9 @@ static void take_over(const char *path, const char *id, const char *name, struct
 	free(data);
 }
 
-/* PHONE: FW89's own data and packages built with SDK 1.0. */
-enum place { PHONE, SMALL, SMALL_TO_READ, LARGE };
+/* PHONE: FW89's own data. OLD_PACKAGE: a package built with SDK 1.0, which may look in the folder of
+ * all apps for its old names: they stay until FW89 or a newer version of it has the app's own. */
+enum place { PHONE, OLD_PACKAGE, SMALL, SMALL_TO_READ, LARGE };
 
 static int path_with(struct work *w, const char *id, const char *name, char *buf, size_t len,
         enum place place) {
@@ -279,6 +283,13 @@ static int path_with(struct work *w, const char *id, const char *name, char *buf
 	if (n < 0 || (size_t)n >= len || n >= SAFEFILE_PATH_MAX) {
 		buf[0] = 0;
 		return -ENAMETOOLONG;
+	}
+	if (place == OLD_PACKAGE) {
+		struct stat st;
+		buf[slash] = 0;
+		bool own = !stat(buf, &st);
+		buf[slash] = own ? '/' : '.';
+		on_phone = own;
 	}
 	bool folder = !*name || buf[n - 1] == '/';
 	if (buf[n - 1] == '/')
@@ -337,10 +348,13 @@ int fw89_app_path_to_read_of(const char *app_id, const char *name, char *buf, si
 	return app_path(app_id, name, buf, len, SMALL_TO_READ);
 }
 
-int fw89_app_get_file_path(const char *app_id, const char *name, char *buf, size_t len) {
+__attribute__((noinline)) int fw89_app_get_file_path(const char *app_id, const char *name,
+        char *buf, size_t len) {
+	char id[MODULE_ID_SIZE];
 	if (!name || !*name || strchr(name, '/'))
 		return -EINVAL;
-	return app_path(app_id, name, buf, len, PHONE);
+	bool package = module_id_at && module_id_at((uintptr_t)__builtin_return_address(0), id);
+	return app_path(app_id, name, buf, len, package ? OLD_PACKAGE : PHONE);
 }
 
 int fw89_file_update_begin(const char *path, fw89_file_update **out) {

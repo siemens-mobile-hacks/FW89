@@ -86,11 +86,16 @@ def main():
     (card / f'fw89var/apps/nano/{game:08x}/files').mkdir(parents=True)
     (card / f'fw89var/apps/nano/{game:08x}/progress.rms').write_bytes(b'old')
     (card / f'fw89var/apps/nano/{game:08x}/files/song.txt').write_bytes(b'old')
+    # An image: with a directory as the card QEMU ends when a folder is renamed.
+    image = out / 'card.img'
+    image.unlink(missing_ok=True)
+    subprocess.run(['mkfs.vfat', '-F', '32', '-s', '1', '-C', image, '40960'], check=True)
+    subprocess.run(['mcopy', '-s', '-i', image, card / 'fw89var', '::'], check=True)
     run('tools/fw89.py', 'flash', '--board', 'el71', '--data-dir', data,
         '--no-samples', '--out', flash)
     try:
         emu('start', '--device', 'siemens-el71', '--flash', flash, '--serial', '--rw',
-            '--sdcard', card)
+            '--sdcard', image)
         emu('serial', '--expect', 'input: END released', '--timeout', '150')
         phone_sleep(name, 3)
         send('fw89 terminal mirror', 'terminal: OK')

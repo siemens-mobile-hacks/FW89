@@ -217,6 +217,29 @@ static void test_app_folders(void) {
 	CHECK_INT(fw89_app_path_of("own", "a", path, 0), -EINVAL);
 	CHECK_INT(OWN("a/b/c.txt/d"), -ENOTDIR);
 
+	/* A package of SDK 1.0 finds its files under their old names, and keeps new ones there, until
+	   the app's own folder is made. */
+	snprintf(old, sizeof(old), "%s/notes.3.txt", apps_dir);
+	put(old, "note");
+	caller = "notes";
+#define OLD(name) fw89_app_get_file_path("notes", name, path, sizeof(path))
+	CHECK(OLD("3.txt") == 0 && !strcmp(path, old) && !access(old, F_OK));
+	snprintf(want, sizeof(want), "%s/notes.4.txt", apps_dir);
+	CHECK(OLD("4.txt") == 0 && !strcmp(path, want));
+	CHECK_INT(fw89_file_replace(path, "new", 3), 0);
+	CHECK(fw89_app_get_path("", path, sizeof(path)) == 0 && access(old, F_OK) && access(want, F_OK));
+	snprintf(want, sizeof(want), "%s/notes/4.txt", apps_dir);
+	CHECK(OLD("4.txt") == 0 && !strcmp(path, want));
+	holds(path, "new");
+	CHECK_INT(OLD("3.txt"), 0);
+	holds(path, "note");
+	caller = NULL;
+	snprintf(old, sizeof(old), "%s/list.a", apps_dir);
+	put(old, "fw");
+	CHECK_INT(fw89_app_get_file_path("list", "a", path, sizeof(path)), 0);
+	CHECK(access(old, F_OK));
+	holds(path, "fw");
+
 	/* The caller's folder; the firmware's own code has none. */
 	CHECK(fw89_app_get_path("a", path, sizeof(path)) == -ENOTSUP && !path[0]);
 	caller = "own";
