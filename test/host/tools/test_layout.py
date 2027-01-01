@@ -372,19 +372,19 @@ class Module(unittest.TestCase):
 
 class Updates(unittest.TestCase):
     def test_dirty_hole_before_clean_tail(self):
-        a = layout.Area('.text', {'.text end': (32768, 0)}, 8192, optimize=True)
+        a = layout.Area('.text', {'.text end': (40960, 0)}, 8192, optimize=True)
         a.keep([(0, 8192), (8704, 24576)])
         a.mark(8192, 10)
         self.assertEqual(a.put(128, 4, 0)[0], 8192)
         self.assertEqual(a.put(100, 4, 0, previous=8448)[0], 8448)
         self.assertEqual(a.put(1024, 4, 0)[0], 24576)
-        self.assertEqual(a.finish(0), 32768)
+        self.assertEqual(a.finish(0), 40960)
 
     def test_growth_respects_tail(self):
-        a = layout.Area('.text', {'.text end': (16384, 0)}, 8192, optimize=True)
+        a = layout.Area('.text', {'.text end': (20480, 0)}, 4096, optimize=True)
         a.keep([(0, 12000)])
         self.assertEqual(a.put(260, 4, 0, extra=64), (12000, layout.room(260)))
-        self.assertEqual(a.finish(0), 16384)
+        self.assertEqual(a.finish(0), 20480)
 
     def test_literals(self):
         _, _, old = layout.pack_strings(b'abcdef\0unchanged\0last\0', 'pool ', {}, 24)
@@ -500,7 +500,7 @@ class TextTail(unittest.TestCase):
         area.keep([(0, end - 0x800)])
         at, size = area.put(16, 4, 0)
         self.assertEqual(at, end - 0x800)
-        self.assertLessEqual(at + size + layout.PAGE, area.finish(0))
+        self.assertLessEqual(at + size + layout.DETOURS, area.finish(0))
 
 
 class Saved(unittest.TestCase):
