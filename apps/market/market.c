@@ -132,6 +132,7 @@ static void browse(struct market *m, fw89_screen *s, unsigned page, const char *
 static void transfer(fw89_screen *s, enum action action, unsigned shot);
 static void load_shots(struct market *m);
 static void name_builds(struct market *m);
+static void stop_background(struct market *m);
 
 static struct market *state(fw89_screen *s) {
 	return fw89_app_data(fw89_screen_app(s));
@@ -176,6 +177,7 @@ static const char *save_endpoint(struct market *m, const char *text) {
 	if (err)
 		return fw89_tr("settings.save_failed");
 	clear_pages(&m->cached);
+	stop_background(m);
 	forget_known(m);
 	m->endpoint = base;
 	strcpy(m->address, address);
