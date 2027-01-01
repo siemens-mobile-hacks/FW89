@@ -580,7 +580,8 @@ static void late_parts(unsigned run) {
 		assert(!turn() && messages() == 2);
 		now_s += 1;
 		assert(turn() == 1 && !turn());
-		assert(!telephony_sms_get(0, &m) && m.id == announced_id && m.unread);
+		assert(!telephony_sms_get(1, &m) && m.id == announced_id && m.unread && !strcmp(m.text, "C"));
+		assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "A"));
 		assert(!part_of(4, 2, 4, 2, 'B'));
 		now_s += 100;
 		assert(!turn() && messages() == 3);
@@ -620,6 +621,82 @@ static void late_parts(unsigned run) {
 		while (!telephony_sms_get(0, &m))
 			assert(!telephony_sms_delete(m.id));
 		assert(!unlink(SMS_DAT_PATH) && !rmdir(SMS_FOLDER) && !rmdir(SMS_SYSTEM));
+		assert(!rmdir(SMS_DIR));
+	}
+}
+
+/* A full part: 67 times the same letter, in UCS-2. */
+static int letters_part(uint8_t ref, uint8_t total, uint8_t part, uint16_t letter) {
+	uint8_t pdu[14 + 1 + 6 + 134] = {0x40, 4, 0x91, 0x21, 0x43, 0, 8, 0x62, 0x21, 0x61, 0, 0, 0, 0,
+	                                 140, 5, 0, 3, ref, total, part};
+	for (unsigned i = 21; i < sizeof(pdu); i += 2) {
+		pdu[i] = letter >> 8;
+		pdu[i + 1] = (uint8_t)letter;
+	}
+	return receive((const uint8_t[]){0x91, 0x21}, 2, pdu, sizeof(pdu));
+}
+
+/* The list has the parts of a message too long to join in reading order, from row on. */
+static void in_order(unsigned row, unsigned parts, uint16_t letter) {
+	struct telephony_sms m;
+	for (unsigned i = 1; i <= parts; i++) {
+		const unsigned c = letter + i;
+		const char utf8[] = {(char)(0xe0 | c >> 12), (char)(0x80 | (c >> 6 & 63)), (char)(0x80 | (c & 63)), 0};
+		assert(!telephony_sms_get(row + i - 1, &m) && !strncmp(m.text, utf8, 3));
+	}
+}
+
+static void long_messages(unsigned run) {
+	static const uint8_t order[] = {3, 1, 2, 10, 4, 5, 9, 6, 8, 7, 11};
+	struct telephony_sms m;
+	char text[TELEPHONY_SMS_TEXT];
+	telephony_sms_start();
+	if (run == 0) {
+		/* Ten parts of Cyrillic are one message. A list gets its beginning, a reader all of it. */
+		for (unsigned i = 0; i < 10; i++)
+			assert(messages() == i && !letters_part(1, 10, order[i], 0x42f + order[i]));
+		assert(messages() == 1 && !telephony_sms_get(0, &m));
+		assert(strlen(m.text) == 480 && !strncmp(m.text, "аа", 4) && !strcmp(m.text + 478, "г"));
+		assert(!telephony_sms_text(m.id, text, sizeof(text)) && strlen(text) == 10 * 67 * 2);
+		assert(!strncmp(text, m.text, 480) && !strcmp(text + strlen(text) - 4, "йй"));
+		assert(telephony_sms_text(m.id, text, 1340) == -ENOSPC);
+		assert(!telephony_sms_text(m.id, text, 1341) && telephony_sms_text(m.id + 1, text, 9) == -ENOENT);
+		assert(!telephony_sms_read(m.id) && !telephony_sms_get(0, &m) && !m.unread);
+		assert(!telephony_sms_delete(m.id) && !messages());
+		assert(!deliver_text("short", 1) && !telephony_sms_get(0, &m));
+		assert(!telephony_sms_text(m.id, text, sizeof(text)) && !strcmp(text, "short"));
+		assert(!telephony_sms_delete(m.id));
+
+		/* Eleven parts of three-byte letters are too long, here twice with the same reference. */
+		for (unsigned twice = 0; twice < 2; twice++)
+			for (unsigned i = 0; i < 11; i++)
+				assert(!letters_part(2, 11, order[i], (twice ? 0x5000 : 0x4e00) + order[i]));
+		assert(!deliver_text("after", 2) && messages() == 23);
+		assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "after"));
+		in_order(1, 11, 0x5000);
+		in_order(12, 11, 0x4e00);
+	} else {
+		/* As the stock's own, which have no place of arrival. */
+		for (unsigned i = 0; run == 2 && i < SMS_DAT_SLOTS; i++) {
+			char hint[sizeof(SMS_DIR) + 16];
+			snprintf(hint, sizeof(hint), SMS_DIR "/%02u.idx", i);
+			unlink(hint);
+		}
+		assert(messages() == 23);
+		if (run == 1) {
+			in_order(1, 11, 0x5000);
+			in_order(12, 11, 0x4e00);
+			return;
+		}
+		unsigned row = 0;
+		assert(!telephony_sms_get(row, &m));
+		if (!strcmp(m.text, "after"))
+			row = 1;
+		in_order(row, 11, 0x5000);
+		while (!telephony_sms_get(0, &m))
+			assert(!telephony_sms_delete(m.id));
+		assert(!unlink(SMS_DAT_PATH) && !rmdir(SMS_FOLDER) && !rmdir(SMS_SYSTEM));
+		unlink(SMS_DIR "/untold");
 		assert(!rmdir(SMS_DIR));
 	}
 }
@@ -922,6 +999,8 @@ int main(void) {
 	paired_reboot();
 	for (unsigned i = 0; i < 3; i++)
 		in_child(late_parts, i);
+	for (unsigned i = 0; i < 3; i++)
+		in_child(long_messages, i);
 	in_child(flash_run, 0);
 	legacy();
 	pid_t child = fork();

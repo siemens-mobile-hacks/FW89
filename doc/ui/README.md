@@ -838,11 +838,13 @@ new one, from the first time Calendar opens.
 
 In Notes, event titles and message bodies, press **Send** to open editing tools.
 A held `*` opens them too. Choose Select text and move with the arrows, or choose Select all. Copy and Cut
-use the selection, or the whole field if there is no selection. Clear deletes a
-selection. Paste replaces it if the new text fits. Up and Down move between
+use the selection, or the whole field if there is no selection; in an empty one they say *Nothing to copy*
+and the clipboard keeps what it had. Clear deletes a
+selection. Paste replaces it if the new text fits, and so does what is typed or chosen from the symbols.
+Up and Down move between
 display lines. The same menu inserts a new line and has the input language.
-The clipboard is shared in memory and clears on reboot. Filenames and number
-fields retain the ordinary editor.
+The clipboard is shared in memory and clears on reboot. Filenames keep the ordinary editor, and
+phone numbers have only Paste.
 
 ### Terminal
 
@@ -1203,7 +1205,9 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
 - *Field:* three lines (two on the square screens), accent border. The name has a blinking cursor;
   the letter being chosen is underlined on a tinted background. Renaming a file starts with the
   cursor before the extension, which can be changed like the rest of the name.
-- *Below the field:* the alphabet (`EN`/`RU`) and a length counter out of 255 (FAT long names).
+- *Below the field:* the alphabet (`EN`/`RU`) and a length counter out of 255 (FAT long names), red while
+  the text is longer than its use allows. A key that finds no room gives the notice *Text too long*, in a
+  phone number *Number too long*.
 - *Candidate strip:* while a key is cycling, all its characters, with the current one
   highlighted: one row, or two even ones when they don't fit (key 0's fifteen on both screens).
   Otherwise a key legend in two columns: `#` with the mode that is on now, always the pill's text, `*`
@@ -1213,7 +1217,8 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
   small screen leaves out `0` and `1` there. The 130 × 130 screen has room for four keys: among letters
   without a T9 word it leaves out the held ones, and while candidates or a key's letters show, the
   alphabet and the counter are hidden.
-- *Softkeys:* Done, the check icon, and on the right *Clear*, *Cancel* while the cursor is at the start
+- *Softkeys:* Done, the check icon; while a field that opened empty is empty, *Cancel* and the X, with
+  which both the left softkey and centre leave it. On the right *Clear*, *Cancel* while the cursor is at the start
   of the text (it leaves without a change; not in a prose editor), or *Back* when the field is empty.
 - *Keys:*
   - 2–9: letters. A press within 1 s cycles to the next one; a pause or another key commits.
@@ -1227,7 +1232,7 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
     nothing more until its next press.
   - `*`: the symbol table. Hold `*`: Options, with *Input language*: *Automatic* (the interface's),
     English or Russian, for every editor until the phone restarts. In a one-line field that is the
-    only option.
+    only option, in a phone number *Paste* is: it takes the digits of the copied text and a `+` before them.
   - Right softkey: erase the character before the cursor (a letter still cycling goes first); held, the
     word before it, and another every 1.2 s. With the field empty, it goes back without saving.
   - Left/Right: move the cursor (and commit); held, by words. Up/Down: a line in prose, else to the
@@ -1258,7 +1263,8 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
 - *Phone numbers* (a message's recipient, a contact's number, speed dial; `fw89_number_push`): digits
   only, and a held `0` at the start is `+`, as in the dialler. Where a number may have tones (a contact, the
   speed dial, a shortcut) a held `0` further on is a [pause](#pauses-and-tones). `#` does nothing, the symbol table offers
-  only `+ * #`, and the legend shows `*` *Symbols* and hold `0`: `+` while the field is empty, then *Pause*.
+  only `+ * #`, and the legend shows `*` *Symbols*, hold `*` *Options* and hold `0`: `+` while the field is
+  empty, then *Pause*.
 - *Sentence case:* a sentence starts with `Abc`; a password doesn't.
 - *FAT names:* the 0 key leaves out, and the symbol table dims, the characters FAT forbids
   (`\ / : * ? " < > |`). Saving refuses an empty name and a name already in the folder,
@@ -1963,7 +1969,8 @@ snoozed; and one while the phone sleeps with its screen off.
 ### Messages
 
 **Options → Links and numbers** lists the addresses (`http://`, `https://`, `www.`) and the numbers in a
-message as they are written. Choose a value, then Copy, Call or Open. Opening a web link requires Agave.
+message as they are written. Choose a value, then Copy or Open, and for a number Copy, Call, *Send message*
+or *Add to contacts*. Opening a web link requires Agave.
 A phone number may be written in groups, parted by a space, a hyphen or parentheses: from `+` or a Russian
 8 on, with the area code in parentheses, or as `495 123-45-67` and `123-45-67`. The digits of dates, times
 and sums stay in pieces.
@@ -1985,17 +1992,20 @@ and sums stay in pieces.
   reference and status code. They can be read and deleted. Reply is unavailable.
 - The counter shows GSM 7-bit units out of 160, or UCS-2 characters out of 70 for text such as
   Cyrillic. Some GSM symbols take two units. Longer texts use up to 152 GSM units or 66
-  UCS-2 characters per part, within 480 UTF-8 bytes. A two-unit symbol stays in one part.
+  UCS-2 characters per part, within 480 UTF-8 bytes: 480 Latin or 240 Cyrillic letters, which the
+  counter takes into account. A two-unit symbol stays in one part.
 - The left softkey or green Send opens a confirmation showing the destination
   and, for multipart texts, the number of SMS. Each part can incur a charge. Cancel keeps
   the draft. If transmission is disabled, the warning leaves the composer open. Back keeps
   the draft. It is written to the phone's memory (`messages/draft`) when the
   composer or Messages is left, with what is typed in an open editor, and only if it changed; it is there
   after a restart and goes when it is sent or emptied. A text that is too long to send is kept as well, up
-  to the editor's 1,023 bytes. Reply and Send again ask before replacing a draft.
-- Phone messages appear newest first. Opening a received message marks it read. Centre or Options
+  to the editor's 1,023 bytes. Reply, Forward and Send again ask before replacing a draft.
+- Phone messages appear newest first; the parts of a long message that is incomplete or
+  [too long to join](../sms-dat.md#editing-and-recovery) in reading order. Opening a received message marks it read. Centre or Options
   offers Reply (New SMS for outgoing messages) and Delete, and first Send again for a message that
-  failed, which fills in its recipient and text. A sender name, including one made
+  failed, which fills in its recipient and text. *Forward* fills in the text alone, and *Copy text* copies
+  it; both refuse one longer than the editor's 1,023 bytes. A sender name, including one made
   entirely of digits, has no reply address. Deletion requires confirmation. Sent means the SMS
   centre accepted the message. Only a Delivered report confirms receipt by the destination phone. A
   failure stops the sequence. Earlier parts may already have arrived. An interrupted send is never

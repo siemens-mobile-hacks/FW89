@@ -50,6 +50,13 @@ int fw89_sms_get_by_id(uint32_t id, struct fw89_sms *out) {
 	*out = *find(id);
 	return 0;
 }
+static char longer[FW89_SMS_TEXT_MAX]; /* the whole text of the message longer_id */
+static uint32_t longer_id;
+int fw89_sms_get_text(uint32_t id, char *buf, size_t len) {
+	if (!find(id))
+		return -ENOENT;
+	return (size_t)snprintf(buf, len, "%s", id == longer_id ? longer : find(id)->text) < len ? 0 : -ENOSPC;
+}
 int fw89_sms_delete(uint32_t id) {
 	const struct fw89_sms *msg = find(id);
 	if (!msg)
@@ -63,9 +70,17 @@ int fw89_sms_delete(uint32_t id) {
 int fw89_sms_mark_read(uint32_t id) {
 	return find(id) ? 0 : -ENOENT;
 }
+/* As the SDK's, for one-byte characters of the GSM alphabet and two-byte ones outside it. */
 int fw89_sms_get_length(const char *words, struct fw89_sms_length *out) {
-	*out = (struct fw89_sms_length){(unsigned)strlen(words), 1600, 1, false};
-	return 0;
+	unsigned n = 0;
+	bool gsm = true;
+	for (const char *p = words; *p; p++) {
+		n += (*p & 0xc0) != 0x80;
+		gsm &= !(*p & 0x80);
+	}
+	unsigned one = gsm ? 160 : 70, more = gsm ? 152 : 66, parts = n <= one ? 1 : (n + more - 1) / more;
+	*out = (struct fw89_sms_length){n, parts > 1 ? parts * more : one, parts, gsm};
+	return strlen(words) > 480 ? -E2BIG : 0;
 }
 int fw89_sms_submit_parts(const char *number, const char *words, unsigned max_parts, uint32_t flags, uint32_t *id) {
 	(void)number;
@@ -147,15 +162,21 @@ int fw89_app_start(const char *id, const char *arg) {
 void fw89_status_get(struct fw89_status *out) {
 	*out = (struct fw89_status){0};
 }
+static char clipboard[1024];
 int fw89_clipboard_set_text(const char *words) {
-	(void)words;
+	if (strlen(words) >= sizeof(clipboard))
+		return -1;
+	strcpy(clipboard, words);
 	return 0;
 }
+static char page[FW89_SMS_TEXT_MAX + 200];
 void fw89_textview(fw89_screen *s, const char *words) {
-	(void)s, (void)words;
+	(void)s;
+	snprintf(page, sizeof(page), "%s", words);
 }
+static char called[32];
 void fw89_call_place_confirmed(const char *number) {
-	(void)number;
+	snprintf(called, sizeof(called), "%s", number);
 }
 int fw89_format_date_time_short(uint32_t when, char *buf, size_t len) {
 	(void)when;
@@ -352,6 +373,98 @@ static void test_draft_size(void) {
 	CHECK(file_is(phone_draft, old));
 }
 
+static void letters(char *to, unsigned n) {
+	*to = 0;
+	while (n--)
+		to = strcpy(to, "ж") + 2;
+}
+
+/* The counter is in characters, up to what the text's 480 bytes take. */
+static void test_counter(void) {
+	char words[700];
+	unsigned used, limit;
+	static const struct {
+		unsigned n, limit;
+		int rc;
+	} cyrillic[] = {{0, 160, 0}, {10, 70, 0}, {71, 132, 0}, {199, 240, 0}, {240, 240, 0}, {241, 240, -E2BIG}, {280, 240, -E2BIG}},
+	  latin[] = {{160, 160, 0}, {161, 304, 0}, {470, 480, 0}, {480, 480, 0}, {481, 480, -E2BIG}};
+	for (unsigned i = 0; i < 7; i++) {
+		letters(words, cyrillic[i].n);
+		CHECK(body_count(words, &used, &limit, NULL) == cyrillic[i].rc);
+		CHECK(used == cyrillic[i].n && limit == cyrillic[i].limit);
+	}
+	for (unsigned i = 0; i < 5; i++) {
+		memset(words, 'x', latin[i].n);
+		words[latin[i].n] = 0;
+		CHECK(body_count(words, &used, &limit, NULL) == latin[i].rc);
+		CHECK(used == latin[i].n && limit == latin[i].limit);
+	}
+}
+
+static void choose(const char *item) {
+	CHECK(view_key(the_app.top, &left));
+	int index = 0;
+	const char *p = sheet_items;
+	for (size_t n = strlen(item); *p && (strncmp(p, item, n) || p[n] != '|'); index++)
+		p = strchr(p, '|') + 1;
+	CHECK(*p);
+	sheet_chosen(the_app.top, index);
+}
+
+static void test_whole_text(void) {
+	struct messages *m = start();
+	m->number[0] = m->text[0] = 0;
+	longer_id = put(FW89_SMS_RECEIVED, true, "beginning");
+	letters(longer, 400);
+	strcat(longer, " 8 (916) 123-45-67");
+	publish(longer_id);
+	select_row(the_app.top, 1);
+	view_build(the_app.top);
+	CHECK(!strncmp(page, "now\n", 4) && !strcmp(page + 4, longer));
+	choose("messages.copy_text");
+	CHECK(!strcmp(clipboard, longer) && !strcmp(last_toast, "tools.calc_copied"));
+	last_toast[0] = 0;
+
+	/* A number in it: Copy, Call, Send message. */
+	choose("extras.links");
+	sheet_chosen(the_app.top, 0);
+	CHECK(!strcmp(sheet_items, "extras.copy|extras.call|contacts.message|"));
+	sheet_chosen(the_app.top, 0);
+	CHECK(!strcmp(clipboard, "8 (916) 123-45-67") && !strcmp(last_toast, "tools.calc_copied"));
+	last_toast[0] = 0;
+	sheet_chosen(the_app.top, 1);
+	CHECK(!strcmp(called, "89161234567"));
+	sheet_chosen(the_app.top, 2);
+	CHECK(the_app.top == m->compose && !strcmp(m->number, "89161234567") && !m->text[0]);
+	fw89_screen_pop(the_app.top);
+
+	/* Forward takes all of it, after the question for the draft that is there now. */
+	dialog_title = "";
+	choose("messages.forward");
+	CHECK(!strcmp(dialog_title, "messages.replace"));
+	dialog_done(the_app.top, true);
+	CHECK(the_app.top == m->compose && !m->number[0] && !strcmp(m->text, longer));
+	m->text[0] = 0;
+	fw89_screen_pop(the_app.top);
+
+	/* More than an editor holds. */
+	letters(longer, 600);
+	select_row(the_app.top, 1);
+	strcpy(m->text, "draft");
+	choose("messages.forward");
+	dialog_done(the_app.top, true);
+	CHECK(the_app.top == m->view && !strcmp(m->text, "draft") && !strcmp(last_error, "messages.long"));
+	last_error[0] = 0;
+	choose("messages.copy_text");
+	CHECK(!strcmp(last_error, "messages.long") && !last_toast[0]);
+	last_error[0] = 0;
+	m->text[0] = 0;
+	CHECK(!strcmp(failure(-ENOTCONN), "messages.offline"));
+	stop();
+	held = 0;
+	longer_id = 0;
+}
+
 int main(int argc, char **argv) {
 	if (argc < 2)
 		return 2;
@@ -367,6 +480,8 @@ int main(int argc, char **argv) {
 	test_delete_all();
 	test_draft_place();
 	test_draft_size();
+	test_counter();
+	test_whole_text();
 	printf("test_messages_app: %s\n", failures ? "FAIL" : "OK");
 	return failures ? 1 : 0;
 }

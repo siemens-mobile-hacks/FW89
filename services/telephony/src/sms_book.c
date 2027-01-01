@@ -162,16 +162,26 @@ static bool describe(const uint8_t *slot, struct item *item) {
 	return true;
 }
 
+static uint32_t set_of(const uint8_t *slot, const struct item *item) {
+	if (item->parts.total < 2)
+		return 0;
+	const uint8_t how[] = {item->parts.total, item->parts.wide, item->parts.ref >> 8,
+	        (uint8_t)item->parts.ref, item->parts.dcs, item->state, address_type(slot)};
+	const uint32_t key[] = {hash(how, sizeof(how)), hash(slot + 3, 1u + slot[3]),
+	        hash(item->number, strlen(item->number))};
+	return hash(key, sizeof(key)) | 1;
+}
+
 /* Join complete and unambiguous concatenations only. Incomplete, oversized
- * or reused references stay accessible as separate segments. */
+ * (room) or reused references stay accessible as separate segments. */
 static void join(const uint8_t *records, struct item *items,
-        struct sms_book_entry *links, unsigned count, unsigned first) {
+        struct sms_book_entry *links, unsigned count, unsigned first, size_t room) {
 	const struct item *head = items + first;
 	unsigned total = head->parts.total;
 	if (head->parts.part != 1 || total < 2 || total > count)
 		return;
 	uint8_t slots[254] = {0};
-	unsigned size = 0;
+	size_t size = 0;
 	for (unsigned i = 0; i < count; i++) {
 		struct item *p = items + i;
 		if (!same_set(records, items, first, i))
@@ -182,7 +192,7 @@ static void join(const uint8_t *records, struct item *items,
 		slots[n] = i + 1;
 		size += p->len;
 	}
-	if (size >= sizeof(((struct telephony_sms *)0)->text))
+	if (size >= room)
 		return;
 	for (unsigned i = 0; i < total; i++)
 		if (!slots[i])
@@ -206,12 +216,14 @@ static void index_book(const struct sms_dat *dat, struct item *items, uint32_t *
 			continue;
 		entries[i].hash = hash(slot, SMS_DAT_RECORD);
 		entries[i].named = (address_type(slot) & 0x70) == 0x50;
+		entries[i].set = set_of(slot, p);
+		entries[i].part = p->parts.part;
 		struct hint hint;
 		if (load_hint(i, &hint))
 			p->order = hint.order;
 	}
 	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++)
-		join(dat->slots[0], items, entries, SMS_DAT_SLOTS, i);
+		join(dat->slots[0], items, entries, SMS_DAT_SLOTS, i, TELEPHONY_SMS_TEXT);
 	/* The stock slot number is not chronological. Prefer incoming timestamps
 	 * for imported records, then the persisted order of FW89 additions. */
 	uint32_t previous = 0;
@@ -291,12 +303,38 @@ int sms_book_loose(uint8_t set[SMS_DAT_SLOTS]) {
 	return rc;
 }
 
-static int get_record(unsigned slot, struct telephony_sms *msg, uint8_t *copy, unsigned count) {
+void sms_book_gather(uint8_t *list, unsigned n, unsigned first) {
+	for (unsigned i = 0; i < n; i++) {
+		if (list[i] < first || !entries[list[i] - first].set || entries[list[i] - first].next)
+			continue;
+		const uint32_t set = entries[list[i] - first].set;
+		unsigned end = i + 1;
+		for (unsigned j = end; j < n; j++) {
+			uint8_t slot = list[j];
+			if (slot < first || entries[slot - first].set != set || entries[slot - first].next)
+				continue;
+			unsigned at = end, part = entries[slot - first].part;
+			while (at > i && entries[list[at - 1] - first].part > part)
+				at--;
+			if (at > i && entries[list[at - 1] - first].part == part)
+				break; /* of an older message with the same reference */
+			memmove(list + at + 1, list + at, j - at);
+			list[at] = slot;
+			end++;
+		}
+		i = end - 1;
+	}
+}
+
+/* Returns 1 when the text was cut. */
+static int get_record(unsigned slot, struct telephony_sms *msg, char *text, size_t size,
+        uint8_t *copy, unsigned count) {
 	int fd = open(SMS_DAT_PATH, O_RDONLY);
 	if (fd < 0)
 		return -errno;
 	int rc = 0;
-	struct sms_parts last;
+	bool cut = false;
+	struct sms_parts last = {0};
 	for (unsigned i = slot, n = 0;; i = entries[i].next - 1, n++) {
 		uint8_t record[SMS_DAT_RECORD];
 		off_t offset = 2 + i * SMS_DAT_RECORD;
@@ -328,28 +366,31 @@ static int get_record(unsigned slot, struct telephony_sms *msg, uint8_t *copy, u
 		}
 		if (i == slot) {
 			*msg = part;
-			last = parts;
+			*text = 0;
 			struct hint hint;
 			if (load_hint(slot, &hint)) {
 				msg->time = hint.time;
 				msg->error = hint.error;
 			}
-		} else {
-			if (!sms_dat_append(msg->text, &last, part.text, &parts)) {
-				rc = -EOVERFLOW;
-				break;
-			}
-			msg->unread |= part.unread;
 		}
+		msg->unread |= part.unread;
+		cut = cut || !sms_dat_append(text, size, &last, part.text, &parts);
 		if (!entries[i].next)
 			break;
 	}
 	close(fd);
-	return rc;
+	return rc ? rc : cut;
 }
 
 int sms_book_get(unsigned slot, struct telephony_sms *msg) {
-	return get_record(slot, msg, NULL, 0);
+	int rc = get_record(slot, msg, msg->text, sizeof(msg->text), NULL, 0);
+	return rc > 0 ? 0 : rc;
+}
+
+int sms_book_text(unsigned slot, char *text, size_t size) {
+	struct telephony_sms msg;
+	int rc = get_record(slot, &msg, text, size, NULL, 0);
+	return rc > 0 ? -ENOSPC : rc;
 }
 
 int sms_book_export(unsigned slot, uint8_t **copy) {
@@ -363,7 +404,7 @@ int sms_book_export(unsigned slot, uint8_t **copy) {
 	uint8_t *data = malloc(count * (SMS_DAT_RECORD - 2));
 	if (!data)
 		return -ENOMEM;
-	int rc = get_record(slot, NULL, data, count);
+	int rc = get_record(slot, NULL, NULL, 0, data, count);
 	if (rc) {
 		free(data);
 		return rc;
@@ -441,11 +482,13 @@ static int store(const struct telephony_sms *msg, const uint8_t *record, uint32_
 			for (unsigned j = 0; j < SMS_DAT_SLOTS; j++)
 				if (j == i || ids[j])
 					describe(dat->slots[j], &items[j]);
+			entries[i].set = set_of(dat->slots[i], &items[i]);
+			entries[i].part = items[i].parts.part;
 			for (unsigned j = 0; j < SMS_DAT_SLOTS; j++) {
 				if (items[j].parts.part != 1 || entries[j].next ||
 				        !same_set(dat->slots[0], items, i, j))
 					continue;
-				join(dat->slots[0], items, entries, SMS_DAT_SLOTS, j);
+				join(dat->slots[0], items, entries, SMS_DAT_SLOTS, j, TELEPHONY_SMS_TEXT);
 				if (entries[j].next) {
 					for (unsigned k = j; entries[k].next; k = entries[k].next - 1)
 						ids[entries[k].next - 1] = 0;
@@ -526,8 +569,13 @@ int sms_book_replace(const struct telephony_sms *msg, const uint8_t *record, uin
 			entries[rest - 1] = (struct sms_book_entry){.free = true};
 			rest = next;
 		}
-		if (!part)
+		if (!part) {
+			struct item fresh = {0};
+			describe(record, &fresh);
 			entries[i].next = 0;
+			entries[i].set = set_of(record, &fresh);
+			entries[i].part = fresh.parts.part;
+		}
 		entries[i].hash = hash(dat->slots[i], SMS_DAT_RECORD);
 		i = (int)first_of((unsigned)i);
 		save_hint((unsigned)i, entries[i].hash, msg->id, msg->time, 0);
@@ -613,7 +661,7 @@ int sms_book_index_card(uint8_t records[][SMS_DAT_RECORD], unsigned count,
 			describe(records[i], &items[i]);
 	}
 	for (unsigned i = 0; i < count; i++)
-		join(records[0], items, links, count, i);
+		join(records[0], items, links, count, i, sizeof(((struct telephony_sms *)0)->text));
 	for (unsigned i = 0; i < count; i++)
 		if (links[i].next)
 			links[links[i].next - 1].free = true;

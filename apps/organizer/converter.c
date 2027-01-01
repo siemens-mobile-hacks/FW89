@@ -151,7 +151,10 @@ static void activate(fw89_screen *s, unsigned index) {
 	} else if (isfinite(convert(c))) {
 		char text[40];
 		decimal(text, convert(c), 12);
-		fw89_clipboard_set_text(text);
+		if (fw89_clipboard_set_text(text))
+			fw89_error_show(fw89_tr("tools.failed"));
+		else
+			fw89_toast_show(fw89_tr("tools.calc_copied"), FW89_ICON_CHECK);
 	}
 }
 

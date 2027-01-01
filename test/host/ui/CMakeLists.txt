@@ -67,7 +67,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer agave me
 	terminal market apps music files settings about simmenu cellmon camera usb btreceive shortcuts)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about music files)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures shortcuts alarm music files)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" countdown world_time date_calc calendar contacts notes)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" countdown world_time date_calc calendar contacts notes converter)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" messages calls shortcuts contacts
 	music files)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_video.c" video)
@@ -568,7 +568,8 @@ foreach(board el71 s75)
 	target_compile_options(${cname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${cname} PRIVATE ${UI_SANITIZE}
 		-Wl,--wrap=fw89_ussd_start,--wrap=fw89_ussd_get_result,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
-		-Wl,--wrap=fw89_sms_get_by_index,--wrap=fw89_sms_get_by_id,--wrap=fw89_sms_mark_read,--wrap=fw89_sms_get_length
+		-Wl,--wrap=fw89_sms_get_by_index,--wrap=fw89_sms_get_by_id,--wrap=fw89_sms_get_text,--wrap=fw89_sms_mark_read
+		-Wl,--wrap=fw89_sms_get_length
 		-Wl,--wrap=fw89_sms_submit_parts,--wrap=fw89_file_pick
 		-Wl,--wrap=fw89_sms_delete,--wrap=fw89_sms_is_waiting_for_space
 		-Wl,--wrap=fw89_sms_get_mailbox_counts,--wrap=fw89_sms_get_flash_message)
@@ -859,7 +860,7 @@ foreach(board el71 s75)
 	set(oname ui_organizer_${board})
 	add_executable(${oname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/organizer/countdown.c" "${FW89_ROOT}/apps/organizer/world_time.c"
-		"${FW89_ROOT}/apps/organizer/date_calc.c" "${FW89_ROOT}/apps/organizer/calendar.c"
+		"${FW89_ROOT}/apps/organizer/date_calc.c" "${FW89_ROOT}/apps/organizer/converter.c" "${FW89_ROOT}/apps/organizer/calendar.c"
 		"${FW89_ROOT}/apps/notes/notes.c" "${FW89_ROOT}/apps/contacts/contacts.c"
 		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" "${gen}/ui_tokens.h")
 	add_dependencies(${oname} fw89_build_info_${board} ui_zones)

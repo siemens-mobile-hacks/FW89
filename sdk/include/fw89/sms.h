@@ -35,8 +35,11 @@ struct fw89_sms {
 	bool unread;
 	bool sender_is_name; /* number holds a name, such as a company's */
 	char number[FW89_PHONE_NUMBER_MAX + 1];
-	char text[481]; /* UTF-8 */
+	char text[481]; /* UTF-8. Only the beginning of a longer one: fw89_sms_get_text() */
 };
+
+/* Room for the whole text of any message, with its end. */
+#define FW89_SMS_TEXT_MAX 2048
 
 #define FW89_STRUCT_V_SMS_LENGTH 1
 struct fw89_sms_length {
@@ -56,6 +59,10 @@ int fw89_sms_get_by_id(uint32_t id, struct fw89_sms *out);
 /* Reads a zero-based position, newest first. Returns -ENOENT at the end. Positions can change after
  * any mailbox event. Keep the returned ID. */
 int fw89_sms_get_by_index(unsigned index, struct fw89_sms *out);
+
+/* Copies the whole text of a stored message, of which struct fw89_sms has up to 480 bytes.
+ * Returns 0, -ENOENT, or -ENOSPC when len is too small; FW89_SMS_TEXT_MAX always does. (SDK 1.2) */
+int fw89_sms_get_text(uint32_t id, char *buf, size_t len);
 
 /* Counts encoded units and required parts. Extension characters may consume two units. Returns
  * -E2BIG with counts still filled if the message exceeds the sending limit. */

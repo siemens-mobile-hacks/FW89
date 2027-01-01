@@ -243,7 +243,7 @@ void ui_mtstrip_hints(lv_obj_t *below, const struct mt *m, const char *mode, boo
 	const bool held = !m->phone && !(UI_SQUARE && letters);
 	const bool plus = m->phone && !m->code && (!m->text[0] || !strcmp(m->text, "0"));
 	const bool shown[] = {
-	        !m->phone, !m->code, held, held, letters, letters, plus,
+	        !m->phone, !m->code, held, held || (m->phone && !m->code), letters, letters, plus,
 	        m->tones && !plus};
 	lv_obj_set_flex_flow(below, LV_FLEX_FLOW_ROW_WRAP);
 	lv_obj_set_style_pad_row(below, 1, 0);

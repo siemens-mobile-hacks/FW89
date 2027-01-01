@@ -27,8 +27,8 @@ int sms_dat_decode(const uint8_t *slot, struct telephony_sms *out, struct sms_pa
 int sms_dat_deliver(uint8_t *slot, const uint8_t *sca, size_t sca_len, const uint8_t *tpdu,
         size_t len, struct telephony_sms *msg, struct sms_parts *parts);
 /* Adds the next part's text. last describes the part before it and becomes parts.
- * False when the whole does not fit. */
-bool sms_dat_append(char text[], struct sms_parts *last, const char *more,
+ * False when it does not fit and was cut. */
+bool sms_dat_append(char *text, size_t size, struct sms_parts *last, const char *more,
         const struct sms_parts *parts);
 struct siegsm_sms_data;
 int sms_dat_part(uint8_t *slot, const struct telephony_sms *msg, const struct siegsm_sms_data *data);

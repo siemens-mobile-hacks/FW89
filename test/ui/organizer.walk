@@ -12,7 +12,7 @@ key center
 expect world_time/world-time
 shot world-time
 key soft_right
-key 2
+key 3
 expect countdown/countdown
 key center                                         # five minutes
 elapse 298000
@@ -41,7 +41,7 @@ key soft_right
 key soft_right
 expect menu
 # The deadline belongs to the system even after Back closes the app.
-key 2
+key 3
 expect countdown/countdown
 key center
 key soft_right
@@ -74,3 +74,16 @@ type 29022024
 key center
 expect date_calc/date-calc
 shot date
+# Centre on a result copies it and says so.
+key down
+key down
+key center
+expect date_calc/date-calc+toast
+cfg hold=0
+wait 2500
+cfg hold=1
+ui app-open converter
+expect converter/converter
+key up
+key center
+expect converter/converter+toast

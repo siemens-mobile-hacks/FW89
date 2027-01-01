@@ -29,6 +29,98 @@ ui editor text ab
 key send
 key 6
 ui editor text
+# --- A held * opens Options and keeps the marking: Cut and Copy take the marked text alone
+ui editor open One_two_three
+key star:long
+key 1
+key left:long
+key star:long
+expect editor/editor+sheet
+key 6
+ui editor text One_two
+ui editor open
+key star:long
+key 3
+ui editor text _three
+# An empty text has nothing to copy, and the clipboard keeps what it had.
+ui editor open
+key star:long
+key 2
+expect editor/editor+toast
+key star:long
+key 6
+key star:long
+key 3
+ui editor text _three
+# What is typed or chosen from the symbols takes the place of the marked text.
+ui editor open hello_good
+key star:long
+key 1
+key left:long
+key 5:900
+ui editor text hello5
+ui editor open hello_good
+key star:long
+key 1
+key left:long
+key star
+key soft_right
+ui editor text hello_good
+key star
+ui editor symbol !
+key center
+ui editor text hello!
+# --- At the limit a key says so; with T9 and without, and in a number
+cfg hold=0
+ui editor open a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_hi
+expect editor/editor
+key 4
+expect editor/editor+toast
+ui editor text a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_hi
+wait 2500
+ui editor field checked abcd
+key 2
+expect editor/editor
+key 3
+expect editor/editor+toast
+ui editor text abcda
+wait 2500
+ui editor field number 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
+key 1
+expect editor/editor
+key 1
+expect editor/editor+toast
+ui editor text 1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
+wait 2500
+cfg hold=1
+# --- The X of an empty field leaves it, on the left softkey and on centre, though it is refused
+ui editor cover
+ui editor field checked
+key center
+expect editor/cover
+ui editor field checked
+key soft_left
+expect editor/cover
+ui editor field checked ab
+key center
+expect editor/editor+error
+key soft_right
+# --- A number field takes the digits of a copied text
+ui editor open Call_+7_(916)_123-45
+key star:long
+key 2
+ui editor field number
+key star:long
+key 1
+ui editor text +791612345
+ui editor open no_digits
+key star:long
+key 2
+ui editor field number 5
+key star:long
+key 1
+expect editor/editor+toast
+ui editor text 5
 # --- A key that closed a menu does nothing more in the editor while it stays down
 ui editor open one_two_three
 key soft_right

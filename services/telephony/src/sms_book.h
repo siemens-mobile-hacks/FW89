@@ -25,7 +25,11 @@ bool sms_book_whole(unsigned slot);
 /* The unread parts of long messages that aren't: those of one message have the same number, any
  * other slot 0. */
 int sms_book_loose(uint8_t set[SMS_DAT_SLOTS]);
+/* list holds slots + first, the newest message first. Brings the parts of a long message that
+ * isn't joined together, in reading order, to the place of the newest of them. */
+void sms_book_gather(uint8_t *list, unsigned n, unsigned first);
 int sms_book_get(unsigned slot, struct telephony_sms *msg);
+int sms_book_text(unsigned slot, char *text, size_t size);
 int sms_book_submit(const struct telephony_sms *msg, const struct siegsm_sms_data *parts, unsigned n);
 /* record holds the received SMS_DAT_RECORD bytes. ids is the live slot map for a multipart
  * delivery, NULL for a single part. */
@@ -38,6 +42,8 @@ int sms_book_change(unsigned slot, bool remove, bool report, int result);
 /* Card callers supply an independent array of zeroed links. */
 struct sms_book_entry {
 	uint32_t hash;
+	uint32_t set; /* the same for all parts of a long message, or 0 */
+	uint8_t part;
 	uint8_t next; /* one-based slot, zero ends the message */
 	bool free, named;
 };

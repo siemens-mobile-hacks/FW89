@@ -650,7 +650,7 @@ the UI in [ui/README.md](ui/README.md#messages).
 
 - Text goes out on SAPI 3 with the service centre from EF-SMSP or the configuration. One part holds
   160 GSM septets (escapes count) or 70 UCS-2 characters; with a 16-bit reference a part holds 152 or
-  66. At most 480 UTF-8 bytes and eight parts.
+  66. At most 480 UTF-8 bytes and eight parts; received texts are joined up to [2,047 bytes](sms-dat.md).
 - `fw89_sms_send` permits one part. Messages uses `fw89_sms_parts` and `fw89_sms_submit`, or
   `fw89_sms_submit_report`, and sends no more parts than the user confirmed.
 - Each RP-ACK permits the next part. The connection of the part before stays open until the next

@@ -17,6 +17,8 @@ static bool held, fail, offline;
 static uint8_t waiting[FW89_SMS_WAITING_KINDS];
 static unsigned told;
 static struct fw89_sms flash;
+static char longer[FW89_SMS_TEXT_MAX]; /* the whole text of the last long message, longer_id */
+static uint32_t longer_id;
 
 static struct fw89_sms *by_id(uint32_t id) {
 	for (unsigned i = 0; i < count; i++)
@@ -39,7 +41,19 @@ static uint32_t add(const char *number, const char *text, uint8_t state) {
 }
 
 uint32_t sms_arrive(const char *number, const char *text) {
-	return add(number, text, FW89_SMS_RECEIVED);
+	uint32_t id = add(number, text, FW89_SMS_RECEIVED);
+	if (strlen(text) > strlen(box[0].text)) {
+		longer_id = id;
+		snprintf(longer, sizeof(longer), "%s", text);
+	}
+	return id;
+}
+
+int __wrap_fw89_sms_get_text(uint32_t id, char *buf, size_t len) {
+	const struct fw89_sms *m = by_id(id);
+	if (!m)
+		return -ENOENT;
+	return (size_t)snprintf(buf, len, "%s", id == longer_id ? longer : m->text) < len ? 0 : -ENOSPC;
 }
 
 int __wrap_fw89_sms_get_by_index(unsigned index, struct fw89_sms *out) {
@@ -65,9 +79,17 @@ int __wrap_fw89_sms_mark_read(uint32_t id) {
 	return 0;
 }
 
+/* As the SDK's, but only ASCII is of the GSM alphabet. */
 int __wrap_fw89_sms_get_length(const char *text, struct fw89_sms_length *out) {
-	*out = (struct fw89_sms_length){(unsigned)strlen(text), 160, 1, true};
-	return 0;
+	unsigned n = 0;
+	bool gsm = true;
+	for (const char *p = text; *p; p++) {
+		n += (*p & 0xc0) != 0x80;
+		gsm &= !(*p & 0x80);
+	}
+	unsigned one = gsm ? 160 : 70, more = gsm ? 152 : 66, parts = n <= one ? 1 : (n + more - 1) / more;
+	*out = (struct fw89_sms_length){n, parts > 1 ? parts * more : one, parts, gsm};
+	return strlen(text) > 480 ? -E2BIG : 0;
 }
 
 int __wrap_fw89_sms_submit_parts(
