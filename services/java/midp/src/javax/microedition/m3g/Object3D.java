@@ -134,7 +134,10 @@ public abstract class Object3D {
 	}
 
 	public final Object3D duplicate() {
-		return dup();
+		Object3D copy = dup();
+		if (this instanceof Node)
+			Node.alignToCopies((Node) copy, (Node) copy, (Node) this);
+		return copy;
 	}
 
 	/* Keep a private visited set per search so even reentrant calls can

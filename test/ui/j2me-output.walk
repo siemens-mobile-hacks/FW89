@@ -58,3 +58,34 @@ ui j2me open {root}/test/java/hello-cldc.jar
 wait 3000
 wait 100
 shot long                                          # its end, not its beginning
+key soft_right
+wait 300
+# "Stop ... and start ...?": the program ends by itself under the question. The other one waits for the
+# answer all the same: Cancel leaves it out.
+ui j2me open {root}/test/java/hello-cldc.jar
+wait 3000
+wait 100
+ui j2me open {root}/test/java/math.jar
+text @j2me.stop_title
+wait 3000
+wait 100
+text @j2me.stop_title
+key soft_right
+wait 3000
+wait 100
+text hello-cldc
+key soft_right
+wait 300
+ui j2me open {root}/test/java/hello-cldc.jar
+wait 3000
+wait 100
+ui j2me open {root}/test/java/math.jar
+wait 3000
+wait 100
+key soft_left                                      # Stop, though there is nothing to stop
+wait 3000
+wait 100
+text math
+key soft_right
+wait 300
+expect home

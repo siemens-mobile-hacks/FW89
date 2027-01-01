@@ -121,12 +121,29 @@ static nj_status request(void *arg, const char *url, const char *method, const c
         const nj_u1 *body, nj_u4 size, int *status, char *response, nj_size cap, nj_u1 **out,
         nj_u4 *length, void *(*allocate)(void *, nj_u4), void *ctx) {
 	struct url u;
-	if (url_parse(&u, url) || strpbrk(method, " \r\n"))
+	/* struct url has room for the Store's addresses. A game's path and query can be longer. */
+	char server[URL_MAX + 1];
+	const char *path = strstr(url, "://");
+	if (!path)
 		return NJ_ERR;
+	path += 3 + strcspn(path + 3, "/?#");
+	if (path - url > URL_MAX || strpbrk(method, " \r\n"))
+		return NJ_ERR;
+	memcpy(server, url, path - url);
+	server[path - url] = 0;
+	if (url_parse(&u, server))
+		return NJ_ERR;
+	int path_len = strcspn(path, "#");
+	while (path_len && strchr(" \t\r\n", path[path_len - 1]))
+		path_len--;
+	for (int i = 0; i < path_len; i++)
+		if ((unsigned char)path[i] <= ' ' || path[i] == 127)
+			return NJ_ERR;
 	char buf[8192];
 	int n = snprintf(buf, sizeof(buf),
-	        "%s %s HTTP/1.0\r\nHost: %s%s%s\r\nConnection: close\r\nContent-Length: %u\r\n", method,
-	        u.path, u.host, *u.port ? ":" : "", u.port, (unsigned)size);
+	        "%s %s%.*s HTTP/1.0\r\nHost: %s%s%s\r\nConnection: close\r\nContent-Length: %u\r\n",
+	        method, *path == '/' ? "" : "/", path_len, path, u.host, *u.port ? ":" : "", u.port,
+	        (unsigned)size);
 	if (n < 0 || (size_t)n >= sizeof(buf))
 		return NJ_ERR;
 	while (headers && *headers) {

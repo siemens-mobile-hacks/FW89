@@ -43,7 +43,7 @@
 
 #define FW89_NATIVES(X) \
 	X(screenWidth, jint) X(screenHeight, jint) X(flushGame, jboolean) X(flush, void) X(window, jboolean) \
-	X(getEvent, jint) \
+	X(getEvent, jint) X(monotonicMs, jlong) \
 	X(open, jint) X(read, jint) X(write, jint) X(seek, jint) X(length, jint) X(close, jint) \
 	X(remove, jint) X(rename, jint) X(exists, jint) X(list, jobject) X(mkdir, jint) \
 	X(vibrate, jboolean) X(backlight, void) X(playTone, void) X(wake, void) X(rmsDir, jobject) \
@@ -181,16 +181,29 @@ static pthread_mutex_t ev_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct midp_event ev_queue[EV_QUEUE];
 static int ev_head, ev_count;
 static bool exit_requested;
+static bool front_running; /* the event loop took a front event and hasn't asked for the next one */
 static long long ev_deadline_next; /* the nearest waiter's deadline, 0: none */
 static sem_t ev_sem = SEM_INITIALIZER(0);
 static unsigned ev_wakes; /* Java's wake() calls: they end every getEvent() wait */
+
+/* Whether the same event waits already. Lock held. */
+static bool ev_waiting(const struct midp_event *ev) {
+	for (int i = 0; i < ev_count; i++) {
+		const struct midp_event *q = &ev_queue[(ev_head + i) % EV_QUEUE];
+		if (q->type == ev->type && q->a == ev->a && q->b == ev->b && q->c == ev->c)
+			return true;
+	}
+	return false;
+}
 
 static void ev_post(const struct midp_event *ev) {
 	pthread_mutex_lock(&ev_lock);
 	bool fresh = ev_count == 0;
 	if (ev->type == MIDP_EV_EXIT)
 		exit_requested = true;
-	if (ev_count < EV_QUEUE) {
+	if (ev->type == MIDP_EV_REPEAT && ev_waiting(ev)) {
+		/* A MIDlet that is busy for long: the repeats would take the place of the release. */
+	} else if (ev_count < EV_QUEUE) {
 		ev_queue[(ev_head + ev_count) % EV_QUEUE] = *ev;
 		ev_count++;
 	} else if (ev->type == MIDP_EV_EXIT || ev->type == MIDP_EV_FRONT) {
@@ -220,10 +233,19 @@ bool midp_exit_requested(void) {
 	return requested;
 }
 
+bool midp_front_heard(void) {
+	pthread_mutex_lock(&ev_lock);
+	bool heard = !front_running;
+	for (int i = 0; i < ev_count; i++)
+		heard = heard && ev_queue[(ev_head + i) % EV_QUEUE].type != MIDP_EV_FRONT;
+	pthread_mutex_unlock(&ev_lock);
+	return heard;
+}
+
 void midp_events_clear(void) {
 	pthread_mutex_lock(&ev_lock);
 	ev_head = ev_count = 0;
-	exit_requested = false;
+	exit_requested = front_running = false;
 	ev_deadline_next = 0;
 	pthread_mutex_unlock(&ev_lock);
 }
@@ -235,13 +257,18 @@ void midp_wake(void) {
 static bool ev_take(struct midp_event *ev) {
 	bool got = false;
 	pthread_mutex_lock(&ev_lock);
+	bool heard = front_running;
+	front_running = false;
 	if (ev_count > 0) {
 		*ev = ev_queue[ev_head];
 		ev_head = (ev_head + 1) % EV_QUEUE;
 		ev_count--;
+		front_running = ev->type == MIDP_EV_FRONT;
 		got = true;
 	}
 	pthread_mutex_unlock(&ev_lock);
+	if (heard)
+		midp_wake(); /* the VM's loop may wait for it (vm.c, park_hidden) */
 	return got;
 }
 
@@ -433,6 +460,11 @@ jint Java_fw89_midp_Native_getEvent(void) {
 		KNI_ReturnInt(0);
 	event_return(&ev);
 	KNI_ReturnInt(1);
+}
+
+/* The time for Java's delays and deadlines. */
+jlong Java_fw89_midp_Native_monotonicMs(void) {
+	KNI_ReturnLong(now_ms());
 }
 
 /* --- Files -------------------------------------------------------------------------------- */
@@ -1000,6 +1032,26 @@ jint Java_fw89_midp_Native_midiDuration(void) {
 	KNI_EndHandles();
 	free(owned);
 	KNI_ReturnInt(err ? err : (jint)(info.duration_ms & 0x7FFFFFFF));
+}
+
+static bool midi_track_is(enum audiod_state state) {
+	struct audiod_status st;
+
+	return midi_track && midi_status(&st) == 0 && st.track == midi_track &&
+	       st.format == TAGS_FMT_MIDI && st.state == state;
+}
+
+bool midp_midi_pause(void) {
+	return midi_track_is(AUDIOD_PLAYING) &&
+	       bus_send(javad_bus(), BUS_EP_AUDIOD, AUDIOD_REQ_PAUSE, NULL, 0) == 0;
+}
+
+void midp_midi_resume(void) {
+	struct bus_msg reply;
+
+	/* Waits for the answer: MidiSound takes a track it finds paused for an ended one. */
+	if (midi_track_is(AUDIOD_PAUSED))
+		bus_call(javad_bus(), BUS_EP_AUDIOD, AUDIOD_REQ_PLAY, NULL, 0, &reply, MIDI_CALL_MS);
 }
 
 void midp_midi_stop(void) {

@@ -353,6 +353,6 @@ const struct fw89_app_definition nano_app = {.id = "nano",
         .pause = suspend,
         .resume = resume,
         .destroy = destroy};
-FW89_REQUIRES("core", "1.1");
+FW89_REQUIRES("core", "1.2");
 FW89_APP("nano", FW89_APP_VERSION, nano_app);
 FW89_TITLE("Nano J2ME");

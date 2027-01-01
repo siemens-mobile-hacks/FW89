@@ -132,6 +132,11 @@ public final class Native {
 		}
 	}
 
+	/* Far from System.currentTimeMillis(), as the phone's: a time of the wrong clock shows. */
+	public static long monotonicMs() {
+		return System.nanoTime() / 1000000;
+	}
+
 	public static int getEvent(int[] ev, int timeout) {
 		synchronized (events) {
 			long until = System.currentTimeMillis() + timeout;
@@ -328,6 +333,7 @@ public final class Native {
 
 	/* What the MIDlet asked of the phone's devices, for the tests. */
 	public static int vibrated, vibraStrength, lit, tones;
+	public static int[] lastTone;
 
 	public static String rmsDir() {
 		return System.getProperty("fw89.rms", "tmp/rms") + "/";
@@ -345,6 +351,7 @@ public final class Native {
 
 	public static void playTone(int note, int ms, int volume) {
 		tones++;
+		lastTone = new int[] {note, ms, volume};
 	}
 
 	/* The host has no synth: MIDI fails as without audiod (-ENOENT). */

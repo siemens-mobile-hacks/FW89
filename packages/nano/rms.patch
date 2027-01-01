@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: MIT
+# A change replaces the record store, which stays whole if the power or the room runs out.
+--- nj_lib_rms.c
++++ nj_lib_rms.c
+@@ -78,6 +78,9 @@
+  * path comes from nj_port.rms_dir, or the working directory.
+  */
+ #include "nj_midp.h"
++#include <fw89/fs.h>
++#include <errno.h>
++#include <unistd.h>
+ 
+ #if NJ_USE_LIBC
+ #  include <string.h>
+@@ -473,7 +476,7 @@
+     nj_file  f;
+     int      use_port;
+ #if NJ_USE_LIBC
+-    FILE    *fp;        /* hosted fallback; the port's hooks win when present */
++    fw89_file_update *fp; /* the store stays whole until the commit */
+ #endif
+     nj_u1    buf[NJ_RS_WRITE_BUF];
+     nj_u4    used;      /* bytes in buf not yet handed to the file */
+@@ -578,8 +581,7 @@
+         return 1;
+     }
+ #if NJ_USE_LIBC
+-    w->fp = fopen(path, "wb");
+-    return w->fp != NULL;
++    return !fw89_file_update_begin(path, &w->fp);
+ #else
+     return 0;
+ #endif
+@@ -602,7 +604,7 @@
+         w->written += n;
+     } else {
+ #if NJ_USE_LIBC
+-        if (fwrite(p, 1u, n, w->fp) != n) {
++        if (fw89_file_update_write(w->fp, p, n)) {
+             w->failed = 1;
+             return;
+         }
+@@ -690,7 +692,7 @@
+     }
+ #if NJ_USE_LIBC
+     else if (w->fp) {
+-        if (fclose(w->fp) != 0) {
++        if (fw89_file_update_commit(w->fp) != 0) {
+             ok = 0;
+         }
+         w->fp = NULL;
+@@ -1267,10 +1269,15 @@
+         exists = vm->port->file_exists(vm->port->ud, path);
+     } else {
+ #if NJ_USE_LIBC
+-        FILE *t = fopen(path, "rb");
+-        exists = t != NULL;
+-        if (t) {
+-            fclose(t);
++        int fd = fw89_file_open_read(path);
++        exists = fd >= 0;
++        if (exists) {
++            close(fd);
++        } else if (fd != -ENOENT) {
++            /* Not a new store: an empty one must not replace it. */
++            (void)nj_throw(vm, "javax/microedition/rms/RecordStoreException",
++                           "cannot open the record store file");
++            return NULL;
+         }
+ #else
+         exists = 0;
+@@ -1463,7 +1470,7 @@
+             rms_setint(vm, state, NJ_C_RMETA, "openCount", count - 1);
+             return NJ_OK;
+         }
+-        if (rs_save(vm, rs, 0) != NJ_OK) return NJ_ERR;
++        /* Every change saved the store already. */
+         if (state) {
+             rms_setint(vm, state, NJ_C_RMETA, "openCount", 0);
+             rms_setref(vm, state, NJ_C_RMETA, "enumerations",

@@ -4,7 +4,8 @@
  * when asked is answered at once, not after JAVA_MIDLET_STOP_MS. The VM is a stub that ends on
  * midp_exit_post(); the wrapped pthread_mutex_unlock holds the VM's thread right after it lets
  * go of a lock, so a waiter that is woken before the run is marked ended sees it still running.
- * JAVA_REQ_SHOWN reaches the VM host's floor (vm_shown), and every run starts shown.
+ * JAVA_REQ_SHOWN reaches the VM host's floor (vm_shown), and every run starts shown. The MIDlet
+ * hears of it and of JAVA_REQ_FRONT as one.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -37,10 +38,15 @@ int vm_run(struct bus *b, const char *path, const char *main) {
 	return 0;
 }
 
+static int fronts, front_last = -1;
+
 static int shown_calls;
 static bool shown_last = true;
+static bool front_before_hidden; /* hidden: the MIDlet's event was there already */
 
 void vm_shown(bool shown) {
+	if (!shown)
+		front_before_hidden = front_last == 0;
 	shown_calls++;
 	shown_last = shown;
 }
@@ -57,8 +63,6 @@ void midp_exit_post(void) {
 	exit_asked = true;
 	sem_post(&vm_end);
 }
-
-static int fronts, front_last = -1;
 
 void midp_event_post(const struct midp_event *ev) {
 	if (ev->type == MIDP_EV_FRONT) {
@@ -189,12 +193,26 @@ int main(void) {
 	CHECK_INT(bus_send(b, BUS_EP_JAVA, JAVA_REQ_SHOWN, &hide, sizeof(hide)), 0);
 	(void)bus_call(b, BUS_EP_JAVA, JAVA_REQ_STATUS, NULL, 0, &reply, 2000);
 	CHECK(shown_calls == 3 && !shown_last);
+	CHECK(fronts == 1 && front_last == 0 && front_before_hidden);
+	/* The app manager's own message, a tick later, tells the MIDlet nothing new. */
+	CHECK_INT(bus_send(b, BUS_EP_JAVA, JAVA_REQ_FRONT, &hide, sizeof(hide)), 0);
+	(void)bus_call(b, BUS_EP_JAVA, JAVA_REQ_STATUS, NULL, 0, &reply, 2000);
+	CHECK_INT(fronts, 1);
 	struct java_shown show = {.shown = 1};
 	CHECK_INT(bus_send(b, BUS_EP_JAVA, JAVA_REQ_SHOWN, &show, sizeof(show)), 0);
 	(void)bus_call(b, BUS_EP_JAVA, JAVA_REQ_STATUS, NULL, 0, &reply, 2000);
 	CHECK(shown_calls == 4 && shown_last);
+	CHECK_INT(fronts, 1);
+	CHECK_INT(bus_send(b, BUS_EP_JAVA, JAVA_REQ_FRONT, &show, sizeof(show)), 0);
+	(void)bus_call(b, BUS_EP_JAVA, JAVA_REQ_STATUS, NULL, 0, &reply, 2000);
+	CHECK(fronts == 2 && front_last == 1);
+	/* Away and back between two of its ticks: it sends nothing. */
+	CHECK_INT(bus_send(b, BUS_EP_JAVA, JAVA_REQ_SHOWN, &hide, sizeof(hide)), 0);
+	CHECK_INT(bus_send(b, BUS_EP_JAVA, JAVA_REQ_SHOWN, &show, sizeof(show)), 0);
+	(void)bus_call(b, BUS_EP_JAVA, JAVA_REQ_STATUS, NULL, 0, &reply, 2000);
+	CHECK(fronts == 4 && front_last == 1);
+	fronts = 0;
 	/* The MIDlet hears that it is covered, and when it is seen again. */
-	CHECK_INT(fronts, 0);
 	CHECK_INT(bus_send(b, BUS_EP_JAVA, JAVA_REQ_FRONT, &hide, sizeof(hide)), 0);
 	(void)bus_call(b, BUS_EP_JAVA, JAVA_REQ_STATUS, NULL, 0, &reply, 2000);
 	CHECK(fronts == 1 && front_last == 0);

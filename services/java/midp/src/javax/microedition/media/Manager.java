@@ -24,13 +24,8 @@ public final class Manager {
 	        "audio/amr", "audio/mpeg"};
 
 	private static final TimeBase CLOCK = new TimeBase() {
-		private long last;
-
-		public synchronized long getTime() {
-			long now = System.currentTimeMillis() * 1000;
-			if (now > last)
-				last = now;
-			return last;
+		public long getTime() {
+			return Native.monotonicMs() * 1000;
 		}
 	};
 

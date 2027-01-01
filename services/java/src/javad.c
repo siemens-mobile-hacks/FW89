@@ -26,7 +26,7 @@
 static struct bus *bus;
 static struct java_status status;
 static atomic_bool running;
-static bool front = true; /* JAVA_REQ_FRONT */
+static bool front = true, shown = true; /* JAVA_REQ_FRONT, JAVA_REQ_SHOWN */
 static bool midlet; /* the running suite is a MIDlet: it ends through its event loop */
 static char jar[JAVA_PATH_MAX + 1];
 static char main_class[16];
@@ -196,8 +196,17 @@ static bool text(const char *s, size_t n) {
 }
 
 static void front_post(void) {
-	const struct midp_event ev = {.type = MIDP_EV_FRONT, .a = front, .b = -1};
+	const struct midp_event ev = {.type = MIDP_EV_FRONT, .a = front && shown, .b = -1};
 	midp_event_post(&ev);
+}
+
+/* Sets one of the two; the MIDlet hears when the user sees it no longer, or again. */
+static void seen_set(bool *flag, bool on) {
+	bool before = front && shown;
+
+	*flag = on;
+	if (running && midlet && (front && shown) != before)
+		front_post();
 }
 
 static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
@@ -272,6 +281,7 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 			strcpy(main_class, req.main);
 			midlet = is_midlet;
 			/* Before the reply: a JAVA_REQ_SHOWN the starter sends after it is not undone. */
+			shown = true;
 			vm_shown(true);
 			vm_prepare();
 			if (!front)
@@ -336,27 +346,27 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 			pthread_mutex_unlock(&ended_lock);
 			return;
 		case JAVA_REQ_SHOWN: {
-			struct java_shown shown;
+			struct java_shown s;
 			if (m->h.kind == BUS_K_REQUEST || m->h.kind == BUS_K_CALL)
 				return;
-			if (size < sizeof(shown))
+			if (size < sizeof(s))
 				return;
-			memcpy(&shown, m->data, sizeof(shown));
-			vm_shown(shown.shown != 0);
-			printf("javad: %s\n", shown.shown ? "shown" : "hidden");
+			memcpy(&s, m->data, sizeof(s));
+			/* Before the VM, which may pause at once: it waits for the event's hideNotify(). */
+			seen_set(&shown, s.shown != 0);
+			vm_shown(s.shown != 0);
+			printf("javad: %s\n", s.shown ? "shown" : "hidden");
 			fflush(stdout);
 			return;
 		}
 		case JAVA_REQ_FRONT: {
-			struct java_shown shown;
+			struct java_shown s;
 			if (m->h.kind == BUS_K_REQUEST || m->h.kind == BUS_K_CALL)
 				return;
-			if (size < sizeof(shown))
+			if (size < sizeof(s))
 				return;
-			memcpy(&shown, m->data, sizeof(shown));
-			front = shown.shown != 0;
-			if (running && midlet)
-				front_post();
+			memcpy(&s, m->data, sizeof(s));
+			seen_set(&front, s.shown != 0);
 			return;
 		}
 		default:

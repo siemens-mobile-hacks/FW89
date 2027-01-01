@@ -36,12 +36,15 @@ $(OUT)/nano.elf: $(OBJ)
 
 # All VM translation units must see the same private heap layout, including
 # sources that include nj_internal.h relative to their own directory.
-$(PATCHED)/.ready: $(NANO)/CMakeLists.txt Makefile interp.patch gfx.patch heap.patch
+$(PATCHED)/.ready: $(NANO)/CMakeLists.txt Makefile interp.patch gfx.patch heap.patch rms.patch \
+		http.patch
 	@mkdir -p $(PATCHED)
 	cp -R $(NANO)/src/. $(PATCHED)/
 	patch --batch -s -d $(PATCHED) -p0 < interp.patch
 	patch --batch -s -d $(PATCHED)/gfx -p0 < gfx.patch
 	patch --batch -s -d $(PATCHED)/core -p0 < heap.patch
+	patch --batch -s -d $(PATCHED)/midp -p0 < rms.patch
+	patch --batch -s -d $(PATCHED)/midp -p0 < http.patch
 	touch $@
 
 $(OUT)/src/core/nj_lib_math.o: FLAGS += -I. -O2

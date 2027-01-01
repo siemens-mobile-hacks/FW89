@@ -16,7 +16,9 @@ the phone has registered on the emulator's cell (layer 1 holds 52 MHz until then
   - back (the switcher's key, then its centre key on Java): the canvas is told, javad logs "shown", java=52 again,
     frames are drawn again (two screenshots a second apart differ) and a key reaches the
     MIDlet ("TickMIDlet: key 53") and changes its screen;
-  - after "fw89 java stop" the request is gone.
+  - after "fw89 java stop" the request is gone;
+  - paused when minimized, at once and after the delay: the canvas is told before the VM parks,
+    the ticks stop, and they go on after the return.
 The instance is always stopped; the serial log is build/run/<name>/serial.log.
 
   test/emu/java_hidden_test.py --board el71|s75|s68|c81 [--name NAME] [--no-build]
@@ -204,6 +206,9 @@ def main():
                       not any('javad: parked' in line for line in lines),
                       'java-hidden: the MIDlet runs during the grace period')
             ok = wait(r'javad: parked', start, 12)
+            told = '\n'.join(since(start)).partition('javad: parked')[0]
+            check(ok and 'TickMIDlet: covered' in told,
+                  f'java-hidden: {mode}: the MIDlet hears of it before it is parked')
             start = mark()
             phone_sleep(name, 3)
             check(ok and not any(TICKS.search(line) for line in since(start)),
