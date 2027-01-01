@@ -79,7 +79,8 @@ class Bars:
     keys: int
 
 
-BARS = {(240, 320): Bars(22, 48, 294), (132, 176): Bars(14, 32, 160)}
+# The 130x130 screens show no status bar over an app.
+BARS = {(240, 320): Bars(22, 48, 294), (132, 176): Bars(14, 32, 160), (130, 130): Bars(0, 18, 114)}
 
 
 def below_status(actual, golden, mask=None):
