@@ -159,3 +159,30 @@ expect home
 key app_switcher
 key star
 await home+error             # nothing to save it on here
+key center
+
+# Music from the switcher: the music key goes back to the app that was in front.
+key center
+key 5
+key music
+expect music/probe
+key music
+expect settings/settings
+key app_switcher
+key center
+expect music/probe
+key music
+expect settings/settings
+
+# The question goes when the switcher closes without an answer: later it would name other apps.
+key app_switcher
+key hash:long
+expect switcher+dialog
+key music
+expect music/probe
+key app_switcher
+expect switcher
+key hash:long
+key end:long
+key soft_right
+expect music/probe

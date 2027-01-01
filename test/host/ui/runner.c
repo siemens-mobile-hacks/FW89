@@ -31,6 +31,7 @@
  *   expect PATH          the front path (ui-state) must be PATH
  *   await PATH           time passes until the front path is PATH (a timer), at most 10 s
  *   inbox ...            (host) what a Bluetooth device sends (inbox.c)
+ *   update-page STATE    (host) the updater's screen, whose texts must be whole (update_page.c)
  *   ui CMD ARGS...       a UI console command, on the UI thread ("ui pictures open FILE")
  *   until CMD ARGS...    time passes until the UI console command returns 0 ("until pictures
  *                        idle": an app's threads are done), at most 10 s
@@ -78,6 +79,8 @@
  *                        with | between them: any of them
  *   label WORD dots|fits|waits|moves  (host) the visible label that begins with WORD is cut off
  *                        with dots, is whole, scrolls but is at its beginning, or has moved on
+ *   rests MS             (host) neither the UI's tick nor an LVGL timer is due within the next MS
+ *   woken                (host) another thread called ui_port_wake() since the last "rests"
  *   host-only LINE       LINE here only (the emulator skips it); emu-only LINE is skipped here
  * --texts LANG runs the walk in that language to look at its texts only: what the screen cuts with
  * "…" is printed, and it fails if that is one of the interface's own strings, or with --uncut
@@ -90,6 +93,7 @@
 #include <mqueue.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -371,6 +375,7 @@ void runner_note(const char *text);
 __attribute__((weak)) bool phone_command(int argc, char *argv[]);
 __attribute__((weak)) void phone_code_answer(unsigned op, bool ok);
 __attribute__((weak)) bool inbox_command(int argc, char *argv[]); /* inbox.c */
+__attribute__((weak)) bool update_page_command(const char *state); /* update_page.c */
 
 void runner_note(const char *text) {
 	pthread_mutex_lock(&tel_lock);
@@ -757,7 +762,10 @@ void ui_assert_failed(void) {
 	abort();
 }
 
+static atomic_uint wakes;
+
 void ui_port_wake(void) {
+	wakes++;
 }
 
 uint32_t ui_port_us(void) {
@@ -1315,8 +1323,27 @@ int main(int argc, char *argv[]) {
 			continue;
 		}
 		if (!strcmp(av[0], "svc") && ac == 3 && !strcmp(av[1], "widget")) {
-			if (strcmp(av[2], "reminder") || fw89_idle_set(false, FW89_IDLE_REMINDER))
+			bool pinned = !strcmp(av[2], "pinned");
+			if ((!pinned && strcmp(av[2], "reminder")) ||
+			        fw89_idle_set(false, pinned ? FW89_IDLE_PINNED : FW89_IDLE_REMINDER))
 				fail(walk, lineno, "could not set the idle screen's widget");
+			continue;
+		}
+		/* "svc note phone|card FILE TEXT": a file of Notes there, "-" for none. The card's is seen
+		   with card=1. */
+		if (!strcmp(av[0], "svc") && ac == 5 && !strcmp(av[1], "note")) {
+			static char apps[320];
+			char file[400];
+			snprintf(apps, sizeof(apps), "%s/card-apps", out);
+			sdk_port_set_card_dir(out, apps);
+			mkdir(apps, 0777);
+			snprintf(file, sizeof(file), "%s/notes", !strcmp(av[2], "card") ? apps : out);
+			mkdir(file, 0777);
+			snprintf(file + strlen(file), sizeof(file) - strlen(file), "/%s", av[3]);
+			remove(file);
+			FILE *f = strcmp(av[4], "-") ? fopen(file, "wb") : NULL;
+			if (strcmp(av[4], "-") && (!f || fputs(av[4], f) < 0 || fclose(f)))
+				fail(walk, lineno, "could not write the note");
 			continue;
 		}
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "speed")) {
@@ -1536,6 +1563,10 @@ int main(int argc, char *argv[]) {
 			memcpy(m.data, &r, sizeof(r));
 			ui_sdk_bus_in(&m);
 			advance(100);
+		} else if (!strcmp(av[0], "update-page") && ac == 2 && update_page_command) {
+			if (!update_page_command(av[1]))
+				fail(walk, lineno, "the updater's page");
+			advance(50);
 		} else if (!strcmp(av[0], "inbox") && ac >= 2 && inbox_command) {
 			if (!inbox_command(ac, av))
 				fail(walk, lineno, "unknown inbox line");
@@ -1672,6 +1703,17 @@ int main(int argc, char *argv[]) {
 			/* Jump the monotonic clock between samples without playing hours of frames. */
 			now_ms += (uint32_t)strtoul(av[1], NULL, 10);
 			ui_core_tick();
+		} else if (!strcmp(av[0], "rests") && ac == 2) {
+			lv_timer_handler();
+			uint32_t next = LV_MIN(ui_core_tick(), lv_timer_get_time_until_next());
+			if (next < strtoul(av[1], NULL, 10)) {
+				snprintf(msg, sizeof(msg), "the next tick is due in %u ms", (unsigned)next);
+				fail(walk, lineno, msg);
+			}
+			wakes = 0;
+		} else if (!strcmp(av[0], "woken") && ac == 1) {
+			if (!wakes)
+				fail(walk, lineno, "nothing woke the UI");
 		} else if (!strcmp(av[0], "texts") && ac == 2) {
 			texts_off = !strcmp(av[1], "off");
 		} else if (!strcmp(av[0], "wait") && ac == 2) {

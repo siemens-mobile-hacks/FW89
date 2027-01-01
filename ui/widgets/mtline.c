@@ -154,6 +154,15 @@ void ui_mtfield_draw(struct ui_mtfield *f, const struct mt *m, const char *prefi
 		lv_timer_reset(f->blink);
 }
 
+void ui_mtfield_tick(struct ui_mtfield *f) {
+	if (!f->blink || lv_timer_get_paused(f->blink) == ui_power.dark)
+		return;
+	if (ui_power.dark)
+		lv_timer_pause(f->blink);
+	else
+		lv_timer_resume(f->blink);
+}
+
 /* --- The strip ----------------------------------------------------------------------------- */
 
 lv_obj_t *ui_mtstrip_create(lv_obj_t *parent) {

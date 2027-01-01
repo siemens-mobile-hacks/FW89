@@ -26,6 +26,7 @@
 #include "sgold_format.h"
 #include "ui/core.h"
 #include "ui/port.h"
+#include "ui/sounds.h"
 
 static bool pending, setup;
 /* Drive sizes: the files stay (fw89_storage_resize()). */
@@ -289,6 +290,8 @@ static bool answer_key(int fd, int wdt, bool services, struct input_event *ev) {
 	struct pollfd pfd = {.fd = fd, .events = POLLIN};
 	poll(&pfd, 1, 100);
 	ui_port_bus_in(services);
+	if (services)
+		ui_alarm_tick();
 	if (read(fd, ev, sizeof(*ev)) != sizeof(*ev))
 		return false;
 	struct fw89_key k = {.type = ev->type, .role = ev->role, .code = ev->key, .repeat_count = ev->value};
@@ -296,7 +299,8 @@ static bool answer_key(int fd, int wdt, bool services, struct input_event *ev) {
 	return ui_power_key(&k) && !dark && ev->type == INPUT_PRESS;
 }
 
-/* Something came that the question must not hide: a call, an error or a system dialog. */
+/* Something came that the question must not hide: a call, an error or a system dialog, such as an
+ * alarm's. */
 static bool interrupted(enum ui_sysmodal before) {
 	return ui_call_shown || ui_error_shown() || ui_sysmodal_get() != before;
 }

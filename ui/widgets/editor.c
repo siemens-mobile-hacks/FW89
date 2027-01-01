@@ -420,7 +420,10 @@ bool ui_editor_prose(fw89_screen *s) {
 
 void ui_editor_tick(fw89_screen *s) {
 	struct ui_editor *e = ed_of(s);
-	if (e && (sync_dictionary(e) || (!ui_test.hold && mt_tick(&e->m, ui_ms()))))
+	if (!e)
+		return;
+	ui_mtfield_tick(&e->f);
+	if (sync_dictionary(e) || (!ui_test.hold && mt_tick(&e->m, ui_ms())))
 		redraw(s);
 }
 

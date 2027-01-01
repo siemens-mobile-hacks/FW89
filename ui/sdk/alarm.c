@@ -376,11 +376,13 @@ static int publish(struct alarm_file *d, uint32_t changed) {
 		d->wait[i] = d->wait[d->waiting];
 		d->wait_ids[i] = d->wait_ids[d->waiting];
 	}
+	/* Writing can take seconds on a busy disk: what falls due meanwhile still rings. */
+	int64_t from = minute_now();
 	int err = save(d);
 	if (err)
 		return err;
 	f = *d;
-	checked = minute_now();
+	checked = from;
 	told_new = true;
 	match_pending();
 	if (f.waiting)

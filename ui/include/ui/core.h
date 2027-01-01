@@ -362,6 +362,8 @@ struct ui_mtfield {
 void ui_mtfield_init(struct ui_mtfield *f, lv_obj_t *box, unsigned lines);
 void ui_mtfield_draw(
         struct ui_mtfield *f, const struct mt *m, const char *prefix, enum ui_color prefix_color);
+/* On every tick of the UI: the cursor doesn't blink on a dark screen. */
+void ui_mtfield_tick(struct ui_mtfield *f);
 /* The strip under an input: the pending key's letters, or the key hints. */
 lv_obj_t *ui_mtstrip_create(lv_obj_t *parent);
 void ui_mtstrip_letters(lv_obj_t *strip, const struct mt *m);
@@ -622,6 +624,7 @@ void ui_screen_drop(fw89_screen *s);
 uint32_t ui_ussd_tick(void);
 #ifdef FW89_UI_BLUETOOTH
 fw89_screen *ui_bt_screen(void);
+void ui_bt_start(void);
 uint32_t ui_bt_tick(void);
 /* The files a device sends (ui/appmgr/bt_receive.c). */
 uint32_t ui_receive_tick(void);

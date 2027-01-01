@@ -5,6 +5,8 @@
  * say when one is unloaded.
  */
 #include <fw89/system/app.h>
+#include <fw89/system/fs.h>
+#include <fw89/system/settings.h>
 #include <fw89/system/store.h>
 #include <fw89/system/program.h>
 #include <errno.h>
@@ -14,6 +16,8 @@
 #include <fw89/fw89.h>
 
 #include "module.h"
+#include "sdk_port.h"
+#include "ui/core.h"
 
 int module_start_command(fw89_app *app, int argc, char *argv[]);
 
@@ -49,7 +53,7 @@ static int fail_create(fw89_app *app) {
 	return -ENOMEM;
 }
 
-static struct module modules[8];
+static struct module modules[24];
 static unsigned loaded;
 static fw89_app *app_a, *app_b, *app_own;
 
@@ -145,6 +149,29 @@ static bool step(const char *name) {
 			fprintf(stderr, "select-home: %d, loaded %u\n", err, loaded);
 		return !err && !strcmp(fw89_launcher_selected(), sample_launcher.id);
 	}
+	if (!strcmp(name, "reset-all")) {
+		char folder[256];
+		return !fw89_screenshot_set_folder("/data/Shots") && !fw89_system_setting_reset_all() &&
+		       (fw89_screenshot_get_chosen_folder(folder, sizeof(folder)), !folder[0]) &&
+		       !*fw89_launcher_selected() && !fw89_app_is_running(sample_launcher.id);
+	}
+	/* By itself. "full-home": it then finds no memory to start again, until "room-home", before
+	   which the walk needs the idle screen once more: two attempts. */
+	static unsigned before;
+	if (!strcmp(name, "close-home") || !strcmp(name, "full-home")) {
+		fw89_app *home = ui_app_running(sample_launcher.id);
+		if (!home)
+			return false;
+		before = loaded;
+		bad_create = name[0] == 'f';
+		fw89_app_close(home);
+		return !strcmp(fw89_launcher_selected(), sample_launcher.id);
+	}
+	if (!strcmp(name, "room-home")) {
+		bad_create = false;
+		return loaded == before + 2 && !strcmp(fw89_launcher_selected(), sample_launcher.id) &&
+		       !fw89_app_is_running(sample_launcher.id);
+	}
 	if (!strcmp(name, "restore-home"))
 		return !*fw89_launcher_selected() &&
 		       !fw89_app_is_running(sample_launcher.id);
@@ -200,6 +227,16 @@ static bool step(const char *name) {
 		void ui_appmgr_key(const struct fw89_key *key);
 		ui_appmgr_key(&k);
 		return modules[5].unloaded && phone_app("usb") == phone && !fw89_app_start("usb", NULL);
+	}
+	if (!strcmp(name, "two"))
+		return start("/data/a.elf") && start("/data/b.elf");
+	if (!strcmp(name, "close-a")) {
+		fw89_app_close(app_a);
+		return true;
+	}
+	if (!strcmp(name, "store-closes-b")) {
+		sdk_ui_close_module("mod-b");
+		return !fw89_app_is_running("mod-b");
 	}
 	return false;
 }

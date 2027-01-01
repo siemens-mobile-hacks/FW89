@@ -6,6 +6,7 @@
 
 #include <bluetooth/service.h>
 #include "ui/core.h"
+#include "ui/port.h"
 
 static struct {
 	unsigned id, mode, used;
@@ -131,6 +132,10 @@ fw89_screen *ui_bt_screen(void) {
 	return prompt.id ? &screen : completed[0] ? &success : NULL;
 }
 
+void ui_bt_start(void) {
+	bluetooth_set_listener(ui_port_wake);
+}
+
 uint32_t ui_bt_tick(void) {
 	uint32_t next = ui_receive_tick();
 	char peer[18];
@@ -164,5 +169,6 @@ uint32_t ui_bt_tick(void) {
 		else
 			ui_show_front();
 	}
-	return enabled ? 300 : next;
+	/* The service wakes the UI for what comes, not when the peer takes its request back. */
+	return prompt.id ? ui_tick_min(next, 300) : next;
 }

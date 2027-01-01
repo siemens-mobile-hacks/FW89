@@ -10,3 +10,22 @@ expect mod-b/main
 ui messages close
 ui messages keys
 ui messages own
+# An app closes while the switcher shows it: its card goes, the focus stays on its app, and a question
+# about the apps that were open goes too.
+ui messages two
+expect mod-b/main
+key app_switcher
+key right
+expect switcher
+key hash:long
+expect switcher+dialog
+ui messages close-a
+expect switcher
+key center
+expect usb/usb
+key app_switcher
+expect switcher
+ui messages store-closes-b
+expect switcher
+key center
+expect home

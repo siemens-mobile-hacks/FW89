@@ -791,6 +791,7 @@ static bool history_wait(void) {
 }
 
 static void trial_leave(void);
+static void trial_clock(void);
 
 static void history_checkpoint(bool shutdown) {
 	if (!history_enabled || !history.data.count)
@@ -949,6 +950,7 @@ static bool undrawn;
 
 static void set_dark(bool dark) {
 	ui_power.dark = dark;
+	trial_clock();
 	if (dark == undrawn)
 		return;
 	undrawn = dark;
@@ -1264,7 +1266,8 @@ static bool playback_in(const struct bus_msg *m) {
 			if ((LAG_MARKED(LAG_MEDIAD) || LAG_MARKED(LAG_CALL)) && play_now.track_id != was_track &&
 			        play_now.state == FW89_PLAYBACK_PLAYING)
 				LAG_MARK(LAG_PLAYING);
-			sdk_audio_volume_heard(play_now.volume);
+			if (sdk_audio_volume_heard(play_now.volume))
+				ui_setting_event(FW89_SYSTEM_SETTING_VOLUME);
 			ev.data.playback = play_now;
 			int sender = sender_shown;
 			if (update_playing() || was != play_now.state)
@@ -1275,7 +1278,8 @@ static bool playback_in(const struct bus_msg *m) {
 			break;
 		}
 		case AUDIOD_EVT_VOLUME:
-			sdk_audio_volume_heard(sdk_audio_volume_from(a->u.value));
+			if (sdk_audio_volume_heard(sdk_audio_volume_from(a->u.value)))
+				ui_setting_event(FW89_SYSTEM_SETTING_VOLUME);
 			/* As the phone's own volume keys, which a call, an alarm or a dialog takes. */
 			if (!ui_power.dark && !ui_status.locked && !ui_call_live() && ui_sysmodal_get() == UI_SYS_NONE)
 				ui_hud_show(sdk_audio_volume_from(a->u.value), FW89_VOLUME_MAX);
@@ -1903,8 +1907,39 @@ static int legacy_call(uint8_t value, int32_t *out) {
    of stopping again. */
 #define TRIAL_MS 30000
 static lv_timer_t *trial_timer;
+static uint32_t trial_left, trial_from; /* ms of 208 MHz still to run, and the tick they count from */
+
+static void trial_run(uint32_t left) {
+	trial_left = left;
+	trial_from = lv_tick_get();
+	lv_timer_set_period(trial_timer, left);
+	lv_timer_reset(trial_timer);
+	lv_timer_resume(trial_timer);
+}
+
+/* A dark screen puts the clock to 104 MHz (cpu_screen_dark()): that time doesn't count, and a stop
+   in it isn't the trial's. */
+static void trial_clock(void) {
+	if (!trial_timer)
+		return;
+	struct cpu_stats s;
+	cpu_stats(&s);
+	bool waits = lv_timer_get_paused(trial_timer);
+	if (s.max == CPU_LEVEL_208M && waits) {
+		sys_store(SYS_CPU_TRIAL, 1);
+		trial_run(trial_left);
+	} else if (s.max != CPU_LEVEL_208M && !waits) {
+		uint32_t ran = lv_tick_elaps(trial_from);
+		trial_left = ran < trial_left ? trial_left - ran : 1;
+		lv_timer_pause(trial_timer);
+		sys_store(SYS_CPU_TRIAL, 0);
+	}
+}
 
 static void trial_done(lv_timer_t *t) {
+	trial_clock();
+	if (lv_timer_get_paused(t))
+		return;
 	lv_timer_delete(t);
 	trial_timer = NULL;
 	if (sys_store(SYS_CPU_TRIAL, 0) == 0)
@@ -1946,15 +1981,18 @@ static int cpu_apply(enum cpu_level cap) {
 	/* Without a settings file the cap isn't kept either, so there is no next start to protect. */
 	sys_store(SYS_CPU_TRIAL, 1);
 	int ret = cpu_max_set(cap);
-	if (ret < 0)
+	if (ret < 0) {
 		sys_store(SYS_CPU_TRIAL, 0);
-	else
+	} else {
 		trial_timer = lv_timer_create(trial_done, TRIAL_MS, NULL);
+		trial_run(TRIAL_MS);
+	}
 	return ret;
 }
 #else
 #define cpu_apply cpu_max_set
 static void trial_leave(void) {}
+static void trial_clock(void) {}
 #endif
 
 /* The running clock's cap (D65) in MHz, as Settings offers it: CPU_LEVELS for another value. */
@@ -2308,6 +2346,12 @@ int fw89_system_setting_reset_all(void) {
 		first = call;
 	if (fw89_font_reset() < 0 && !first)
 		first = -EIO;
+	int shots = fw89_screenshot_set_folder(NULL);
+	if (shots < 0 && !first)
+		first = shots;
+	int launcher = *fw89_launcher_selected() ? fw89_launcher_select("") : 0;
+	if (launcher < 0 && !first)
+		first = launcher;
 	int ret = ui_sounds_reset();
 	return first ? first : ret;
 }

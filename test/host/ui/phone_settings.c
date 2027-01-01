@@ -57,6 +57,11 @@ int __wrap_ui_theme_store(const char *variant) {
 	return getenv("FW89_TEST_SETTINGS_FULL") ? -ENOSPC : 0;
 }
 
+int __real_fw89_wallpaper_set(const char *path);
+int __wrap_fw89_wallpaper_set(const char *path) {
+	return getenv("FW89_TEST_SETTINGS_FULL") ? -EROFS : __real_fw89_wallpaper_set(path);
+}
+
 int __real_fw89_system_setting_reset_all(void);
 
 int __wrap_fw89_system_setting_reset_all(void) {

@@ -1027,9 +1027,9 @@ static void build_modal(void) {
 				ui_label_wrap(w, 0);
 				ui_label(c, UI_T_CAPTION, UI_C_DIALOG_SECONDARY_FOREGROUND, ui_tr("reminder.again"));
 				lv_obj_t *t = ui_row(c, UI_SPACE_S);
-				ui_icon(t, FW89_ICON_CARET_LEFT, UI_IS_INLINE, UI_C_ACCENT);
+				ui_icon(t, FW89_ICON_CARET_LEFT, UI_IS_INLINE, UI_C_ACCENT_SECONDARY);
 				ui_label(t, UI_T_BODY, UI_C_DIALOG_FOREGROUND, card.again);
-				ui_icon(t, FW89_ICON_CARET_RIGHT, UI_IS_INLINE, UI_C_ACCENT);
+				ui_icon(t, FW89_ICON_CARET_RIGHT, UI_IS_INLINE, UI_C_ACCENT_SECONDARY);
 				text[0] = '\0';
 				l = ui_tr("alarm.snooze");
 				r = ui_tr("reminder.close");
