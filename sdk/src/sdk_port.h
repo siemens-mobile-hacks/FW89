@@ -73,6 +73,8 @@ int sdk_store_evacuate(uint32_t limit);
 
 /* Drop a pending store dialog before its screen or app code goes away. */
 void sdk_store_screen_closed(fw89_screen *s);
+/* The user hid the progress on S. */
+void sdk_store_progress_hidden(fw89_screen *s);
 
 /* At start, on the UI thread; bus may be NULL (host tests). */
 void sdk_port_init(struct bus *bus);

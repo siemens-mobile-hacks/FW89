@@ -80,6 +80,9 @@ static struct {
 	char *temporary;
 	char name[48], title[96]; /* what goes, or a temporary file: as the terminal and the user know it */
 	void (*done)(fw89_screen *s, int ret, const char *why);
+	int kind;
+	bool stage;  /* an update whose packages wait for the firmware, which the screen holds */
+	bool orphan; /* one that lost that screen */
 } g_run;
 
 static bool ends_with(const char *name, const char *ext) {
@@ -3242,12 +3245,11 @@ int fw89_release_cancel(void) {
 	if (atomic_load(&g_job_running))
 		return -EBUSY;
 	lock();
-	struct release_state *state = malloc(sizeof(*state));
-	unsigned storage = state && !sdk_state_load(state) ? state->storage : DIRECT;
-	free(state);
 	int ret = sdk_pending(NULL, false);
-	if (!ret)
-		sdk_clear_packages(storage);
+	if (!ret) {
+		sdk_clear_packages(PHONE_DISK);
+		sdk_clear_packages(CARD_DISK);
+	}
 	unlock();
 	return ret;
 }
@@ -3273,7 +3275,9 @@ static int update_job(char *why, size_t len) {
 		step_to(ST_CHECK);
 		ret = sdk_release_apply(&g_s, g_release);
 		ram_relink();
-		snprintf(why, len, "%s", fw89_tr(ret ? "market.interrupted" : "market.complete"));
+		snprintf(why, len, "%s", fw89_tr(!ret                     ? "market.complete"
+		                                      : g_release->r.firmware ? "market.not_installed"
+		                                                              : "market.interrupted"));
 	}
 	step_to(-1);
 	unlock();
@@ -3919,9 +3923,16 @@ void sdk_store_screen_closed(fw89_screen *s) {
 		offered_to = NULL;
 #endif
 	if (g_run.s == s) {
+		g_run.orphan = g_run.stage;
 		g_run.s = NULL;
 		g_run.done = NULL;
 	}
+}
+
+/* An update still tells its screen how it ended. */
+void sdk_store_progress_hidden(fw89_screen *s) {
+	if (g_run.kind != FW89_STORE_JOB_UPDATE)
+		sdk_store_screen_closed(s);
 }
 
 /* What the progress shows for the job's NAME. */
@@ -3963,6 +3974,13 @@ static void run_poll(void *ctx) {
 	}
 	char titled[sizeof(g_run.title) + sizeof(why)];
 	const char *said = why;
+#ifdef __NuttX__
+	if (g_run.orphan && !ret) {
+		fw89_release_cancel();
+		ret = -ECANCELED;
+		said = fw89_tr("market.not_installed");
+	}
+#endif
 	const char *at = g_run.title[0] ? strstr(why, g_run.name) : NULL;
 	if (at && (at == why || temporary)) {
 		snprintf(titled, sizeof(titled), "%.*s%s%s", (int)(at - why), why, g_run.title,
@@ -3988,18 +4006,36 @@ static void run_poll(void *ctx) {
 		fw89_toast_show(said, FW89_ICON_CHECK);
 }
 
+static bool removes(int kind) {
+	return kind == FW89_STORE_JOB_UNINSTALL || kind == FW89_STORE_JOB_UNINSTALL_USERS;
+}
+
+static void show_progress(fw89_screen *s) {
+	char name[48];
+	unsigned pct;
+	const char *step = "";
+	fw89_store_job_get(name, sizeof(name), &pct, &step);
+	fw89_progress_dialog_show(s, removes(g_run.kind) ? FW89_ICON_TRASH : FW89_ICON_SQUARES_FOUR,
+	        fw89_tr(g_run.kind == FW89_STORE_JOB_UPDATE    ? "market.updates"
+	                : g_run.kind == JOB_APP_UPDATE         ? "store.updating"
+	                : g_run.kind == FW89_STORE_JOB_INSTALL ? "store.installing"
+	                : g_run.kind == FW89_STORE_JOB_RELINK  ? "store.relink_title"
+	                : g_run.kind == FW89_STORE_JOB_RUN     ? "store.loading"
+	                                                       : "store.uninstalling"),
+	        sdk_store_progress_hidden);
+	fw89_progress_update(s, run_label(name), step, g_run.shown, NULL);
+}
+
 static int store_run(fw89_screen *s, int kind, const char *arg,
         void (*done)(fw89_screen *s, int ret, const char *why),
         const struct fw89_download_buffer *ram) {
-	char why[160], name[48];
-	unsigned pct;
+	char why[160];
 	fw89_app *app = s ? fw89_screen_app(s) : NULL;
 	const struct fw89_app_definition *def = app ? fw89_app_get_definition(app) : NULL;
 	const char *caller = def && def->id ? def->id : "";
-	bool remove = kind == FW89_STORE_JOB_UNINSTALL || kind == FW89_STORE_JOB_UNINSTALL_USERS;
 	if (g_run.poll <= 0) {
 		g_run.title[0] = 0;
-		if (remove && !fw89_store_title(arg, g_run.title, sizeof(g_run.title))) {
+		if (removes(kind) && !fw89_store_title(arg, g_run.title, sizeof(g_run.title))) {
 			char buf[sizeof(g_run.name)];
 			snprintf(g_run.name, sizeof(g_run.name), "%s", bare_name(arg, buf, sizeof(buf)));
 		}
@@ -4017,20 +4053,12 @@ static int store_run(fw89_screen *s, int kind, const char *arg,
 	}
 	g_run.s = s;
 	g_run.poll = poll;
+	g_run.kind = kind;
+	g_run.stage = g_run.orphan = false;
 	g_run.shown = 0;
 	g_run.rate = (struct fw89_rate){0};
 	g_run.done = done;
-	const char *step = "";
-	fw89_store_job_get(name, sizeof(name), &pct, &step);
-	fw89_progress_dialog_show(s, remove ? FW89_ICON_TRASH : FW89_ICON_SQUARES_FOUR,
-	        fw89_tr(kind == FW89_STORE_JOB_UPDATE    ? "market.updates"
-	                : kind == JOB_APP_UPDATE         ? "store.updating"
-	                : kind == FW89_STORE_JOB_INSTALL ? "store.installing"
-	                : kind == FW89_STORE_JOB_RELINK  ? "store.relink_title"
-	                : kind == FW89_STORE_JOB_RUN     ? "store.loading"
-	                                                 : "store.uninstalling"),
-	        sdk_store_screen_closed);
-	fw89_progress_update(s, run_label(name), step, 0, NULL);
+	show_progress(s);
 	return 0;
 }
 
@@ -4040,15 +4068,38 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 }
 
 #ifdef __NuttX__
-int fw89_release_run(fw89_screen *s, struct fw89_release *update,
+int fw89_release_run(fw89_screen *s, struct fw89_release *update, const char *title,
         void (*done)(fw89_screen *, int, const char *)) {
 	if (atomic_load(&g_job_running) || g_run.poll > 0)
 		return -EBUSY;
+	char commit[sizeof(update->r.commit)];
+	strcpy(commit, update->r.commit);
+	const bool stage = update->r.firmware;
 	g_release = update;
-	int ret = store_run(s, FW89_STORE_JOB_UPDATE, update->r.commit, done, NULL);
-	if (ret)
+	int ret = store_run(s, FW89_STORE_JOB_UPDATE, commit, done, NULL);
+	if (ret) {
 		g_release = NULL;
-	return ret;
+		return ret;
+	}
+	/* The job owns UPDATE now. */
+	g_run.stage = stage;
+	snprintf(g_run.name, sizeof(g_run.name), "%s", commit);
+	snprintf(g_run.title, sizeof(g_run.title), "%s", title);
+	fw89_progress_update(s, title, "", 0, NULL);
+	return 0;
+}
+
+const char *fw89_release_running(void) {
+	return g_run.poll > 0 && g_run.kind == FW89_STORE_JOB_UPDATE ? g_run.title : NULL;
+}
+
+int fw89_release_show(fw89_screen *s, void (*done)(fw89_screen *, int, const char *)) {
+	if (!fw89_release_running())
+		return -ENOENT;
+	g_run.s = s;
+	g_run.done = done;
+	show_progress(s);
+	return 0;
 }
 #endif
 

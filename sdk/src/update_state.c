@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <syslog.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <safefile/safefile.h>
@@ -46,6 +47,11 @@ static int read_record(int fd, struct record *file) {
 		return -EBADMSG;
 	return (int)n - 4;
 }
+/* A damaged record would stop every later update. */
+static int drop(const char *path) {
+	syslog(LOG_WARNING, "store: %s is damaged, deleted\n", path);
+	return unlink(path) ? -errno : 0;
+}
 static bool valid(const char *path, void *ctx) {
 	int fd = open(path, O_RDONLY);
 	if (fd < 0)
@@ -60,7 +66,7 @@ static int load(const char *path, struct record *file) {
 		return fd == -ENOENT ? 0 : fd;
 	int n = read_record(fd, file);
 	close(fd);
-	return n;
+	return n == -EBADMSG ? drop(path) : n;
 }
 static int save(const char *path, struct record *file, size_t n, bool probe) {
 	int ret = safefile_mkdirs(DIR_UPDATES);
@@ -88,15 +94,16 @@ static int preferences(struct record *file) {
 		*p = 0;
 		return 0;
 	}
-	if (p[n - 1])
-		return -EBADMSG;
-	for (int i = 0; i < n - 1;) {
+	bool good = !p[n - 1];
+	for (int i = 0; good && i < n - 1;) {
 		size_t len = strlen(p + i);
-		if (!len || len > APPSTORE_NAME_MAX || i + (int)len >= n - 1)
-			return -EBADMSG;
+		good = len && len <= APPSTORE_NAME_MAX && i + (int)len < n - 1;
 		i += (int)len + 1;
 	}
-	return n - 1;
+	if (good)
+		return n - 1;
+	*p = 0;
+	return drop(OMITTED);
 }
 int sdk_preference(const char *bundle, bool omit) {
 	struct record *file = malloc(sizeof(*file));
@@ -138,7 +145,7 @@ int sdk_state_load(struct release_state *state) {
 		        strspn(c->digest, "0123456789abcdef") != 64 || c->channel[7] ||
 		        (strcmp(c->channel, "stable") && strcmp(c->channel, "testing")) ||
 		        (c->mode != RELEASE_SYSTEM && c->mode != RELEASE_APPS))
-			n = -EBADMSG;
+			n = drop(PENDING);
 		else {
 			strcpy(state->pending, c->digest);
 			strcpy(state->channel, c->channel);

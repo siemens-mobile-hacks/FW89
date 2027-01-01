@@ -945,12 +945,21 @@ int fw89_release_check(struct fw89_release *u, unsigned mode, struct fw89_offer 
 	(void)offer;
 	return -ENOSYS;
 }
-int fw89_release_run(
-        fw89_screen *s, struct fw89_release *u, void (*done)(fw89_screen *, int, const char *)) {
+int fw89_release_run(fw89_screen *s, struct fw89_release *u, const char *title,
+        void (*done)(fw89_screen *, int, const char *)) {
 	(void)s;
 	(void)u;
+	(void)title;
 	(void)done;
 	return -ENOSYS;
+}
+const char *fw89_release_running(void) {
+	return NULL;
+}
+int fw89_release_show(fw89_screen *s, void (*done)(fw89_screen *, int, const char *)) {
+	(void)s;
+	(void)done;
+	return -ENOENT;
 }
 int fw89_release_cancel(void) {
 	return -ENOSYS;

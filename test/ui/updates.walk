@@ -89,6 +89,30 @@ key down
 key center
 shot found-newer
 key soft_right
+# The phone's build is in the other channel, or newer than all in this one.
+ui model offer both
+ui model phone 89abcde
+key down
+key center
+key up
+key center
+expect market/market-updates
+key up
+key center
+expect market/market-release
+shot found-other-channel
+key soft_right
+ui model offer older
+key center
+shot newer
+key center
+ui model phone 4e59af1
+key down
+key center
+key down
+key center
+expect market/market-updates
+key up
 ui model offer none
 key center
 expect market/market-updates+toast
@@ -139,14 +163,21 @@ shot cancel
 key soft_right
 key down
 shot unfinished-end
+# Its apps are being installed.
 key soft_right
+ui model running yes
+key center
+expect market/market-updates
+shot running
+key soft_right
+ui model running no
 ui model plan gone
 key center
 shot unfinished-no-plan
 key down
 key center
 key soft_left
-expect market/market-updates
+expect market/market-updates+toast
 shot cancelled
 key soft_right
 # A server without names.

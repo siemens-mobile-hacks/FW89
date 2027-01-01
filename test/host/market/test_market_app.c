@@ -452,13 +452,26 @@ int fw89_release_load_exports(struct fw89_release *r, char *json, size_t len) {
 void fw89_release_free(struct fw89_release *r) {
 	(void)r;
 }
-int fw89_release_run(fw89_screen *s, struct fw89_release *update,
+static char running[80];
+int fw89_release_run(fw89_screen *s, struct fw89_release *update, const char *title,
         void (*done)(fw89_screen *, int, const char *)) {
 	(void)s;
 	(void)update;
 	update_done = done;
+	snprintf(running, sizeof(running), "%s", title);
 	runs++;
 	return run_ret;
+}
+const char *fw89_release_running(void) {
+	return job && *running ? running : NULL;
+}
+int fw89_release_show(fw89_screen *s, void (*done)(fw89_screen *, int, const char *)) {
+	(void)s;
+	if (!fw89_release_running())
+		return -ENOENT;
+	update_done = done;
+	progress_open = true;
+	return 0;
 }
 bool fw89_release_enabled(void) {
 	return true;
@@ -950,6 +963,19 @@ static void test_unfinished(void) {
 	CHECK(!strcmp(last_error, "market.retry_space") && the_app.top->rows == 4);
 	update_done(m->channels, -ENODEV, "why");
 	CHECK(!strcmp(last_error, "market.retry_card"));
+	/* While its job runs there is only its progress, and what is left once it ends. */
+	select_row(1);
+	job = true;
+	fw89_screen_rebuild(the_app.top);
+	CHECK(the_app.top->rows == 3 && !strcmp(row_text(0), "0.3.0 · 5c1e9ab||"));
+	CHECK(!strncmp(row_text(1), "market.running|", 15));
+	progress_open = false;
+	select_row(1);
+	CHECK(progress_open);
+	job = false;
+	offered.apps = 1;
+	fire_timers();
+	CHECK(the_app.top->rows == 4 && !m->job_end && strstr(row_text(0), "market.left 1"));
 	cancels = relinks = 0;
 	select_row(2);
 	CHECK(asked.answered && !strcmp(asked.title, "market.cancel_ask"));
@@ -985,6 +1011,67 @@ static void test_unfinished(void) {
 	select_row(CHECK_ROW);
 	CHECK(!strcmp(last_error, "market.busy") && !m->request);
 	job = false;
+	close_updates();
+}
+
+/* The firmware is there, its packages are downloaded ahead. */
+static void staged(bool front) {
+	open_found();
+	select_row(3);
+	select_row(1);
+	m->front = front;
+	select_row(1);
+	runs = cancels = firmware_installs = 0;
+	m->path[0] = 0;
+	m->pending_install = true; /* firmware_received() */
+	run_release(the_app.top);
+	CHECK(runs == 1 && !strcmp(running, "5c1e9ab"));
+}
+
+static void test_staged(void) {
+	staged(true);
+	last_error[0] = 0;
+	update_done(m->found, -EIO, "market.not_installed");
+	CHECK(!strcmp(last_error, "market.not_installed") && cancels == 1 && !m->pending_install);
+	CHECK(on("market-updates"));
+	close_updates();
+	/* The phone is used for something else: it asks before the restart. */
+	staged(false);
+	asked.answered = NULL;
+	update_done(m->found, 0, "market.complete");
+	CHECK(asked.answered && !strcmp(asked.title, "market.update_ready") && m->pending_install);
+	asked.answered(the_app.top, false);
+	CHECK(cancels == 1 && !m->pending_install && on("market-release"));
+	close_updates();
+	/* Closing the screen gives the update up. */
+	staged(true);
+	fw89_screen_pop(the_app.top);
+	CHECK(cancels == 1 && !m->pending_install);
+	close_updates();
+}
+
+static void test_offers(void) {
+	named = true;
+	open_found();
+	offered.core_bytes = 0;
+	fw89_screen_pop(the_app.top);
+	select_row(CHECK_ROW);
+	ends(0, NULL);
+	CHECK(!strncmp(row_text(0), "market.app_count 3\nmarket.have 0.2.0", 36));
+	fw89_screen_pop(the_app.top);
+	check_ret[FW89_UPDATE_SYSTEM] = -ESTALE;
+	select_row(CHECK_ROW);
+	last_error[0] = 0;
+	ends(0, NULL);
+	CHECK(on("market-updates") && !strcmp(last_error, "market.newer"));
+	close_updates();
+	/* A build of the other channel may be the newer one. */
+	named = true;
+	open_found();
+	CHECK(!other_channel(m) && !strstr(row_text(0), "other_channel"));
+	for (unsigned i = 0; i < m->known.count; i++)
+		((struct catalog_build *)m->known.builds)[i].testing = true;
+	CHECK(other_channel(m) && strstr(row_text(0), "market.other_channel"));
 	close_updates();
 }
 
@@ -1048,6 +1135,36 @@ static void test_builds(void) {
 	CHECK(m->request && fetches == n + 3);
 	ends(0, NULL);
 	CHECK(m->channel == TESTING && m->count == 4);
+	/* Failing one-off builds don't take the others away. */
+	fw89_screen_pop(the_app.top);
+	select_row(BUILDS_ROW);
+	ends(0, NULL);
+	press(FW89_KEY_ROLE_RIGHT);
+	ends(0, NULL);
+	ends(-ETIMEDOUT, NULL);
+	CHECK(!strcmp(last_error, "market.timeout") && m->channel == TESTING && m->count == 2);
+	/* A channel without builds is an empty tab. */
+	fw89_screen_pop(the_app.top);
+	select_row(BUILDS_ROW);
+	last_error[0] = 0;
+	last->res.status = 404;
+	last->p.finished = true;
+	fire_timers();
+	CHECK(on("market-list") && m->channel == STABLE && !m->count && !*last_error);
+	press(FW89_KEY_ROLE_RIGHT);
+	ends(0, NULL);
+	ends(0, NULL);
+	CHECK(m->channel == TESTING && m->count == 4);
+	press(FW89_KEY_ROLE_LEFT);
+	CHECK(m->channel == STABLE && !m->count);
+	fw89_screen_pop(the_app.top);
+	select_row(BUILDS_ROW);
+	ends(0, NULL);
+	n = fetches - 3;
+	press(FW89_KEY_ROLE_RIGHT);
+	ends(0, NULL);
+	ends(0, NULL);
+	n = fetches - 3;
 	press(FW89_KEY_ROLE_LEFT);
 	CHECK(m->channel == STABLE && m->count == 2 && fetches == n + 3);
 	select_row(0);
@@ -1080,6 +1197,8 @@ int main(void) {
 	test_found();
 	test_no_space();
 	test_unfinished();
+	test_staged();
+	test_offers();
 	test_channel();
 	test_builds();
 	test_update_all();

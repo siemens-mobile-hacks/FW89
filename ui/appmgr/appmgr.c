@@ -3562,9 +3562,13 @@ static bool lacks_network(const char *id) {
 }
 
 #if !defined(FW89_SGOLD_SHELL) && !defined(FW89_RAMBOOT)
-#define RESUME_POLL 2000 /* ms */
+#define RESUME_POLL 2000u /* ms */
+#define RETRY_FIRST 60000u
+#define RETRY_MAX   3600000u
 static int retry_timer;
 static bool approved; /* an update waits for its apps */
+static bool error_open;
+static uint32_t retry_from, retry_wait; /* ms: the last attempt's end, and how long to wait from it */
 
 /* A connection's default route: mobile data has a /0, the Bluetooth and USB links a pair of /1. */
 static bool connected(void) {
@@ -3582,41 +3586,57 @@ static bool connected(void) {
 static void resume_update(void *ctx) {
 	(void)ctx;
 	retry_timer = 0;
-	unsigned delay = RESUME_POLL;
 	bool online = connected();
+	uint32_t now = fw89_uptime_ms();
+	/* A new connection is worth a try at once. */
+	if (!online)
+		retry_wait = 0;
+	/* After the error of the last attempt there is time to cancel the update. */
+	bool shown = ui_error_shown();
+	if (fw89_store_running() || (error_open && !shown))
+		retry_from = now;
 	/* The saved approval is read once, then not again before there is a connection. */
-	if (!fw89_store_running() && (online || !approved)) {
+	else if (now - retry_from >= retry_wait && (online || !approved)) {
 		char digest[65], channel[8];
 		unsigned mode;
 		approved = fw89_release_pending(digest, channel, &mode);
-		if (!approved)
+		if (!approved) {
+			fw89_release_cancel(); /* what a power cut left of one that wasn't approved yet */
 			return;
+		}
 		struct fw89_app *market = ui_app_running("market");
 		fw89_screen *front = ui_front();
 		bool ready = !market || !market->top ||
 		             (market->top->ov == UI_OV_NONE &&
 		                     (!strcmp(market->top->def->id, "market") ||
 		                             !strcmp(market->top->def->id, "market-updates")));
+		bool tried = false;
 		if (!online || ui_sysmodal_get() != UI_SYS_NONE)
 			;
-		else if (idle_bare() && ready) {
-			if (!fw89_app_start("market", "continue"))
-				delay = 60000;
-		} else if (market && front == market->top && front->ov == UI_OV_NONE && market->def->open &&
+		else if (idle_bare() && ready)
+			tried = !fw89_app_start("market", "continue");
+		else if (market && front == market->top && front->ov == UI_OV_NONE && market->def->open &&
 		           (!strcmp(front->def->id, "market") ||
 		                   !strcmp(front->def->id, "market-updates"))) {
 			market->def->open(market, "continue");
-			delay = 60000;
+			tried = true;
+		}
+		if (tried) {
+			retry_from = now;
+			retry_wait = retry_wait ? LV_MIN(2 * retry_wait, RETRY_MAX) : RETRY_FIRST;
 		}
 	}
-	retry_timer = fw89_timer_start_once(NULL, delay, resume_update, NULL);
+	error_open = shown;
+	retry_timer = fw89_timer_start_once(NULL, RESUME_POLL, resume_update, NULL);
 }
 #endif
 
 void fw89_release_schedule(void) {
 #if !defined(FW89_SGOLD_SHELL) && !defined(FW89_RAMBOOT)
+	retry_from = fw89_uptime_ms();
+	retry_wait = RETRY_FIRST;
 	if (retry_timer <= 0)
-		retry_timer = fw89_timer_start_once(NULL, 60000, resume_update, NULL);
+		retry_timer = fw89_timer_start_once(NULL, RESUME_POLL, resume_update, NULL);
 #endif
 }
 

@@ -24,8 +24,8 @@
 
 #define SHA "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
-static bool named = true, plan = true;
-static char what[16] = "both";
+static bool named = true, plan = true, running;
+static char what[16] = "both", phone[16] = "4e59af1";
 static int left = -1;
 
 /* --- The server ------------------------------------------------------------------------------- */
@@ -38,7 +38,7 @@ static const char *const channel_list =
         "{\"schema\":1,\"channels\":{\"%s\":[\"stable\",\"testing\",\"one-offs\"]}%s}";
 static const char *const release_names =
         ",\"releases\":{\"stable\":{\"5c1e9ab\":\"0.2.1\",\"4e59af1\":\"0.2.0\"},"
-        "\"testing\":{\"0123456\":\"2027-01-01-03\",\"4e59af1\":\"2026-12-31-01\"}}";
+        "\"testing\":{\"89abcde\":\"2026-12-30-01\",\"0123456\":\"2027-01-01-03\",\"4e59af1\":\"2026-12-31-01\"}}";
 
 static void build(char *out, size_t len, const char *platform, const char *commit,
         const char *release, const char *file, const char *more) {
@@ -130,7 +130,15 @@ int fetch_finish(fetch *f, struct fetch_result *res) {
 
 const char *__wrap_fw89_build_commit(void);
 const char *__wrap_fw89_build_commit(void) {
-	return "4e59af1";
+	return phone;
+}
+bool __wrap_fw89_store_running(void);
+bool __wrap_fw89_store_running(void) {
+	return running;
+}
+const char *__wrap_fw89_release_running(void);
+const char *__wrap_fw89_release_running(void) {
+	return running ? "2027-01-01-03 · 0123456" : NULL;
 }
 bool __wrap_fw89_release_enabled(void);
 bool __wrap_fw89_release_enabled(void) {
@@ -198,6 +206,8 @@ int __wrap_fw89_release_check(struct fw89_release *u, unsigned mode, struct fw89
 		return -EPROTO;
 	if (mode == FW89_UPDATE_APPS && !strcmp(what, "newer"))
 		return -ENOSYS;
+	if (!strcmp(what, "older"))
+		return -ESTALE;
 	bool core = mode != FW89_UPDATE_APPS && strcmp(what, "apps") && strcmp(what, "none");
 	bool some = mode != FW89_UPDATE_CORE && strcmp(what, "core") && strcmp(what, "none");
 	*o = (struct fw89_offer){.core_bytes = core ? 3460300 : 0,
@@ -231,6 +241,10 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		snprintf(what, sizeof(what), "%s", argv[1]);
 	else if (!strcmp(argv[0], "pending"))
 		left = strcmp(argv[1], "none") ? atoi(argv[1]) : -1;
+	else if (!strcmp(argv[0], "phone"))
+		snprintf(phone, sizeof(phone), "%s", argv[1]);
+	else if (!strcmp(argv[0], "running"))
+		running = !strcmp(argv[1], "yes");
 	else if (!strcmp(argv[0], "plan"))
 		plan = !strcmp(argv[1], "there");
 	else

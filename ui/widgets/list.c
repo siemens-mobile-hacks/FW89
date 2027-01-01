@@ -214,6 +214,13 @@ static void counter(fw89_screen *s, const struct list_w *w) {
 	}
 	lv_label_set_text(s->counter, buf);
 	lv_obj_set_hidden(s->counter, false);
+	if (s->tabs) { /* long ones leave no room for it */
+		lv_point_t need;
+		lv_text_get_size(&need, buf, ui_font(UI_T_CAPTION), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		lv_obj_update_layout(s->counter);
+		if (lv_obj_get_content_width(s->counter) < need.x)
+			lv_obj_set_hidden(s->counter, true);
+	}
 }
 
 static void draw(fw89_screen *s, struct list_w *w) {

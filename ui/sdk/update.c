@@ -512,6 +512,11 @@ static int install(const char *path, struct ui_upload *upload, const char **why)
 	*why = ui_tr("update.no_memory");
 	if (!where)
 		return ret;
+	if (ui_call_live()) {
+		free(where);
+		*why = ui_tr("update.call");
+		return -EBUSY;
+	}
 	void *ram = NULL;
 	if (upload) {
 		u = malloc(sizeof(*u));

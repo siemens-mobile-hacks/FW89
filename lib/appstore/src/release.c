@@ -205,7 +205,7 @@ int release_plan(struct release *r, struct appstore *s, const char *commit, unsi
 	if (*state->pending && !r->resume && mode != RELEASE_CORE)
 		return -EBUSY;
 	if (r->firmware && elfload_version_cmp(r->sdk, s->e.core_version) < 0)
-		return -EPROTO;
+		return -ESTALE;
 	r->bytes = r->firmware ? r->core_bytes : 0;
 	r->removals = r->changes = r->workspace = 0;
 	r->removed[0] = 0;

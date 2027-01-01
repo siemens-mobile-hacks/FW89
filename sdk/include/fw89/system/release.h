@@ -28,11 +28,18 @@ const char *fw89_release_exports(const struct fw89_release *update);
 int fw89_release_load_exports(struct fw89_release *update, char *body, size_t len);
 int fw89_release_cached(char **body, size_t *len);
 int fw89_release_prepare(struct fw89_release *update, bool disk, bool card, bool *use_card);
-/* Transfers ownership to the store job on success. */
-int fw89_release_run(fw89_screen *s, struct fw89_release *update,
+/* Transfers ownership to the store job on success. Hiding its progress doesn't end DONE, closing S
+ * does: packages that wait for the firmware are given up then. TITLE is the build's name. */
+int fw89_release_run(fw89_screen *s, struct fw89_release *update, const char *title,
         void (*done)(fw89_screen *, int, const char *));
+/* The build an update job works on, or NULL. UI thread. */
+const char *fw89_release_running(void);
+/* Its progress again, on S, which gets DONE. -ENOENT when none runs. */
+int fw89_release_show(fw89_screen *s, void (*done)(fw89_screen *, int, const char *));
 bool fw89_release_pending(char digest[65], char channel[8], unsigned *mode);
+/* Deletes the approval and every package that was downloaded ahead. */
 int fw89_release_cancel(void);
 
-/* UI thread. Arm a retry after starting a manual update. */
+/* UI thread. The user has started an update: retry by itself a minute after an attempt that failed,
+ * and wait twice as long after each further one. */
 void fw89_release_schedule(void);

@@ -92,7 +92,7 @@ endforeach()
 set_source_files_properties("${FW89_ROOT}/sdk/templates/launcher/src/main.c" PROPERTIES
 	COMPILE_DEFINITIONS "FW89_BUILTIN_APP=\"sample_launcher\"")
 # Stubs for an image whose archives package carries the archive readers (D131).
-list(FILTER sdk_srcs EXCLUDE REGEX "/archive_none\\.c$")
+list(FILTER sdk_srcs EXCLUDE REGEX "/(archive|fetch)_none\\.c$")
 
 # The time zones of apps/organizer/world_time.c, as its own CMakeLists.txt makes them.
 add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/zones/zones.inc"
@@ -711,7 +711,7 @@ foreach(board el71 s75)
 		-Wl,--wrap=fw89_build_commit,--wrap=fw89_release_enabled,--wrap=fw89_release_pending
 		-Wl,--wrap=fw89_release_cached,--wrap=fw89_release_cancel,--wrap=fw89_release_open
 		-Wl,--wrap=fw89_release_free,--wrap=fw89_release_commit,--wrap=fw89_release_check
-		-Wl,--wrap=fw89_store_run)
+		-Wl,--wrap=fw89_store_run,--wrap=fw89_store_running,--wrap=fw89_release_running)
 	target_link_libraries(${mname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	set(market_screens ${board})
