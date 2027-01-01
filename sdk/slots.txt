@@ -3,7 +3,7 @@
 # The fixed places of the functions packages link to (tools/sdk/slots.py, doc/apps-store.md
 # "Fixed slots"): name, area, offset in the area, size, instruction set. Written by "slots.py
 # assign" only. A line changes only when its function outgrew it, and stays when it is gone.
-# checksum 1ae03729
+# checksum 94b9ed8b
 __aeabi_d2f flash 0x0 256 arm
 __aeabi_d2iz flash 0x100 160 arm
 __aeabi_d2lz flash 0x1a0 128 arm
@@ -982,7 +982,6 @@ fw89_file_open_read flash 0x228e0 64 thumb
 fw89_file_picker_push flash 0x22920 128 thumb
 fw89_file_read_all flash 0x229a0 352 thumb
 fw89_file_replace flash 0x22b00 96 thumb
-fw89_file_update_begin flash 0x22b60 96 thumb
 fw89_file_update_cancel flash 0x22bc0 64 thumb
 fw89_file_update_commit flash 0x22c00 160 thumb
 fw89_file_update_write flash 0x22ca0 96 thumb
@@ -1159,3 +1158,5 @@ fw89_app_listen flash 0x28980 64 thumb
 fw89_app_post flash 0x289c0 128 thumb
 fw89_java_background_set flash 0x28a40 96 thumb
 fw89_timer_start_foreground flash 0x28aa0 64 thumb
+fw89_app_resolve_path flash 0x28ae0 96 thumb
+fw89_file_update_begin flash 0x28b40 288 thumb
