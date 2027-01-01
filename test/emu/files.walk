@@ -19,6 +19,7 @@ key soft_left
 shot empty-options
 key soft_right
 key soft_right
+key down                        # fw89var
 key down
 key center                      # Music
 shot music

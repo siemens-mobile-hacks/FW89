@@ -82,9 +82,12 @@ struct bus *sdk_port_bus(void);
    FW89_FOLDER_APPS). The strings must stay valid. */
 void sdk_port_set_dirs(const char *settings_dir, const char *apps_dir);
 /* The apps' folder on the card, which sdk_port_set_dirs turns off. */
-void sdk_port_set_card_dir(const char *apps_dir);
+void sdk_port_set_card_dir(const char *root, const char *apps_dir);
 /* NULL without a mounted card. */
 const char *sdk_port_card_apps_dir(void);
+/* Asked before a folder is made there: the state above lags behind a card that is pulled, and a
+   folder on an unmounted /card would be in the way of the next mount (D101). */
+bool sdk_port_card_is_mounted(void);
 const char *sdk_port_settings_dir(void);
 const char *sdk_port_apps_dir(void);
 

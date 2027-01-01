@@ -227,7 +227,7 @@ static const char *home_of(const char *id, struct work *w) {
 	snprintf(w->old, sizeof(w->old), "%s/%s", phone, id);
 	if (holds_files(w->old, NULL) || holds_files(phone, id))
 		return phone;
-	return make_folder(w->now) ? phone : card;
+	return sdk_port_card_is_mounted() && !make_folder(w->now) ? card : phone;
 }
 
 enum place { PHONE, PHONE_TO_READ, HOME };
@@ -313,7 +313,8 @@ int fw89_file_update_begin(const char *path, fw89_file_update **out) {
 		err = safefile_begin(&u->f, u->ready);
 	const char *card = sdk_port_card_apps_dir();
 	if (err == -ENOENT && (path_is_within(u->path, sdk_port_apps_dir()) ||
-	                              (card && path_is_within(u->path, card)))) {
+	                              (card && path_is_within(u->path, card) &&
+	                                      sdk_port_card_is_mounted()))) {
 		/* fw89_app_get_path could not make the folder: this says why, or makes it now. */
 		size_t n = path_dirname_len(u->path);
 		char c = u->path[n];

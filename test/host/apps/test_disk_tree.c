@@ -15,6 +15,10 @@
 const char *sdk_port_apps_dir(void) {
 	return "/nowhere";
 }
+bool sdk_port_card_is_mounted(void);
+bool sdk_port_card_is_mounted(void) {
+	return false;
+}
 const char *sdk_port_card_apps_dir(void);
 const char *sdk_port_card_apps_dir(void) {
 	return NULL;

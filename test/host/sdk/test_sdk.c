@@ -270,7 +270,7 @@ static void test_app_folders(void) {
 	   are in the phone. An empty folder on either settles nothing. */
 	static char card[530];
 	snprintf(card, sizeof(card), "%s/card-apps", apps_dir);
-	sdk_port_set_card_dir(card);
+	sdk_port_set_card_dir(apps_dir, card);
 	card_state = FW89_CARD_MOUNTED;
 	CHECK_INT(fw89_app_path_of("fresh", "sub/a", path, sizeof(path)), 0);
 	snprintf(want, sizeof(want), "%s/fresh/sub/a", card);
@@ -301,7 +301,17 @@ static void test_app_folders(void) {
 		CHECK_INT(chmod(card, 0700), 0);
 	}
 	card_state = FW89_CARD_NONE;
-	sdk_port_set_card_dir(NULL);
+	/* The state still says there is a card, but nothing is mounted. */
+	snprintf(old, sizeof(old), "%s/no-card", apps_dir);
+	snprintf(want, sizeof(want), "%s/no-card/apps", apps_dir);
+	sdk_port_set_card_dir(old, want);
+	card_state = FW89_CARD_MOUNTED;
+	CHECK_INT(fw89_app_path_of("pulled", "a", path, sizeof(path)), 0);
+	CHECK(access(old, F_OK));
+	snprintf(want, sizeof(want), "%s/pulled/a", apps_dir);
+	CHECK(!strcmp(path, want));
+	card_state = FW89_CARD_NONE;
+	sdk_port_set_card_dir(NULL, NULL);
 
 	/* What is only read makes no folder, and still finds the old file. */
 	CHECK_INT(sdk_app_path_to_read("reads", "a", path, sizeof(path)), 0);
