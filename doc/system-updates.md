@@ -36,13 +36,29 @@ the apps that would be removed and the reason for a smaller offer.
 
 If the chosen way lacks space or memory, the message names the other one.
 
+The list of builds has no dates, so the Store can't tell which of two channels is ahead. If the phone's
+build is from the other channel, the offer is called **Newest build** and says that the phone's build may
+be newer. A channel whose firmware has an older SDK than the phone's gives "Your build is newer than the
+ones in this channel". Its builds can still be chosen under **All builds**. No update starts during a
+call.
+
+## While it runs
+
+**Hide** closes the progress and lets the update go on. Until it ends, **Updates** has the row **Update in
+progress**, which shows the progress again. With **Download first**, the phone restarts by itself only if
+the Store is in front when the download is complete. Otherwise it says **Ready to update** and waits for
+the user in the Store.
+
+A **Download first** that fails or is left before the restart has changed nothing. Its saved packages are
+deleted, and the next update starts from the beginning.
+
 ## An unfinished update
 
 After an interruption **Updates** is called **Unfinished update**. It shows the approved build and the
 number of apps still to update.
 
 * **Continue update** installs the remaining apps. The phone also
-  [does this by itself](#space-and-recovery) once it is online.
+  [does this by itself](#space-and-recovery) once it is online, and this row does it at once.
 * **Cancel update** asks first, then leaves the remaining apps as they are and relinks them for
   the installed firmware. Completed changes stay installed.
 * **All builds** stays available.
@@ -184,7 +200,10 @@ block. An interruption can then leave an app temporarily unavailable. After a
 reboot with an approved update the phone starts downloading its apps as soon as there is an Internet
 connection: mobile data, Bluetooth or USB. It looks every two seconds for a default route, the
 end of a Store job and an idle home or Store screen, and doesn't open the Store before.
-It retries unfinished app updates at one-minute intervals.
+After a failure it waits a minute, then twice as long each time, up to an hour. The wait starts when the
+error is closed, so there is time to cancel the update. Losing the connection and **Continue update** both
+set it back. A damaged record of the approval or of the plan is logged and deleted, and the apps are
+relinked for the installed firmware.
 The planner compares receipts again and restarts an incomplete package.
 Success clears pending consent and cached update files. After the apps finish,
 the Store waits for OK and closes. Preferences survive. The
