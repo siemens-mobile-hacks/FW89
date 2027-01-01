@@ -32,24 +32,26 @@ SCREENS = {
     'home': '1751ce1e3121be999d756279454e642f7408d7ac1aa9a7c30c0851dd4cb109a5',
     'menu': '927940d470476048b827ac3b0d5e6ba35f960f1b2696caf4aff6d4b2d1f24cc8',
     'music': '402ef06d347977ee7210230416a3a97535f9613d33fa632fd33ccd0bbeebcea6',
-    'files': '112149f8434239075339457d5e62472dffbd834a453021902501bea80a2a8124',
+    'files': '970c68d8ce34862219ff7ed565b9c9cc634df893cc0cfc030c886fa72ec995e5',
     'apps': '8fc5d03db0a7280673eeb46258e0e5f9787e3552f03a29c7b280889db6c6233d',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
     'settings': 'e6392406900d270c65f617d55f37adb5b6a23f542cf770bfc5ab6f8383de0b7b',
-    'stock': '5645e0a84488ee4a32acd1f9c14996a71d2b65f9779187f6e8682c3e7fedc61d',
+    'stock': '11f634590928b249c2e3edf1c5277887bdde9bb3cd8a9ea5c7e7fbe532c27799',
     'picture': '327d7d47fdb7d70d0f792b0c92d7765a5a79e3b317c5f79b76d7937dea0bd16f',
     'fullscreen': '3778d133921e98927fbcc6b721d13f209e90614e68b293a2319cc26838d8cd54',
-    'options': '147e3e2dde727cc0e0deeeab1beddc373cbc76e410dcf24bfdf2f29cb06beb1d',
+    'options': 'ed615ddff1cb31fe95f886879d245478f5c6f93a41bcacc83115a41584ce443d',
     'archive': 'a659f0916b4e1e38c7010edd1161107368696a7fd4f9ac9f4c2944b6e4d0cbfa',
+    'opened': '4802dd5a20d113f02b8df4ebac08b6aabfb9faa7ad338c86f93f36fe1bf6a51a',
+    'unzipped': 'd038d91ab60af014e7ba260b179dca0f24dd80b24852e2394d98bd29e0708b17',
     'midlet': '600b3e7152e42feef7faa3fad8ac1485899ec81b7be557f81a2ef011973e911a',
     'dial': '14e8b67ae4dcd80277cc5d9fff7b3eb4a27c8c5eb85f547d948bcc47e8ca8ef4',
     'end-menu': '46749feb7deded944347cbb3157e428276f23877a34e997c4e1089b38761a5b5',
     'players': '7ef2969f27986b17fb884e876e4eb96c38ec1e76b032cfcf39a69eb517c3e4ab',
 }
 RAM_SCREENS = {
-    'stock': '9ed7f80a62ffc1cf5ccb0ec3db2f68185cded1d6a02228f1af05d48b4b302620',  # fw89var's item count
-    'options': '2867a43c54e78b231966149366bb634e47940537bfbec9a30179ec89759923d2',
-    'files': '7611cc60f5c41ab69f36a1e7914eb0c25bfda56832d6fb83d9763e656ea6ec2d',  # no Apps drive
+    'stock': '75e2e549367b3b8a69c95ef9e3c91b258e595f0e2a1ccbd6baa88f95313615f5',  # fw89var's item count
+    'options': 'e8a971e9d9ec92f247c41cf71b94fcce30bf06d102e5d205aea561a9649f10df',
+    'files': 'a3396d8e9f6b01f2c1920296c409629e5642516e076a8d5c0bab7a1145354cf5',  # no Apps drive
     'music': '402ef06d347977ee7210230416a3a97535f9613d33fa632fd33ccd0bbeebcea6',
     'fast': '36892dbbb587bc8d9757bb0d24322a3a80c3746422d45ff0b33ddaed788bc4a9',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
@@ -173,7 +175,7 @@ def exercise(name, flash, ram=None):
                 require(im.size == (132, 176), 'wrong panel dimensions')
                 region = im.convert('RGB').crop(regions.get(label, (0, 16, 132, 176)))
             digest = hashlib.sha256(region.tobytes()).hexdigest()
-            if digest == screens[label]:
+            if digest == screens.get(label):
                 return
             if RECORD and deadline.expired():
                 # --record: the screen is kept as <label>-<n>.png with its digest, to review.
@@ -204,19 +206,22 @@ def exercise(name, flash, ram=None):
         press('f2')
         press('f1')
         screen('options')
-        press('down', 7)  # Create ZIP
+        press('f2')
+        press('1', ms=900)  # Extra
+        press('down', 2)  # Create ZIP
         press('kp_enter')
+        press('kp_enter', 2)  # the compression and the name that are offered
         screen('archive')
         press('f2')
         press('down')
         press('kp_enter')
-        screen('archive')
-        press('f1')  # Extract into a new .out folder
-        press('f1')
-        emu.phone_sleep(name, 1)
+        screen('opened')
+        press('f1', 2)  # Unzip all
+        press('f1')  # into the picture's folder
+        screen('unzipped')
         press('f2', 2)
         press('up')
-        press('kp_enter', 2)
+        press('kp_enter')
         screen('picture')
 
     run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
