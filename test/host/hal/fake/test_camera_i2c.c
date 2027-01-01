@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
-/* Check the camera packet boundaries and the return to the shared primary bus. */
+/* Check the camera packet boundaries and the return to the shared primary bus, after a crash too. */
 #include <assert.h>
 #include <errno.h>
+#include <setjmp.h>
 #include <hal/i2c.h>
 #include <hal/os.h>
 #include <pmb887x.h>
@@ -12,6 +13,16 @@ static unsigned sent;
 static bool locked;
 static uint32_t config;
 static uint64_t now;
+static jmp_buf crash;
+static unsigned crash_in; /* the phone crashes at this reading of the time */
+static bool panic;
+
+static void primary(void) {
+	assert(I2C_RUNCTRL == 1 && I2C_CLC == 0xa00);
+	assert(I2C_ADDRCFG == (I2C_ADDRCFG_MnS | I2C_ADDRCFG_SONA | I2C_ADDRCFG_SOPE));
+	assert(I2C_FDIVCFG == (10u << I2C_FDIVCFG_DEC_SHIFT | 1u << I2C_FDIVCFG_INC_SHIFT));
+	assert(gpio[28] == 0x1011 && gpio[29] == 0x1011);
+}
 
 void hal_mutex_init(hal_mutex_t *m) {
 	(void)m;
@@ -28,6 +39,8 @@ void hal_mutex_unlock(hal_mutex_t *m) {
 	locked = false;
 }
 uint64_t hal_time_us(void) {
+	if (crash_in && !--crash_in)
+		longjmp(crash, 1);
 	now += 100;
 	return now;
 }
@@ -37,6 +50,11 @@ volatile uint32_t *fake_mmio32(uint32_t addr) {
 		return &gpio[(addr - GPIO_BASE - 32) / 4];
 	assert(addr >= I2C_BASE && addr < I2C_BASE + sizeof(i2c));
 	unsigned off = addr - I2C_BASE;
+	if (off == 0x8000 && panic) {
+		assert(sent < 2);
+		primary();
+		return &packets[sent++];
+	}
 	if (off == 0x8000) {
 		assert(locked && sent < 2);
 		assert(i2c[0x20 / 4] == config && i2c[0] == 0x400 && i2c[0x18 / 4] == 0x4003d);
@@ -48,11 +66,35 @@ volatile uint32_t *fake_mmio32(uint32_t addr) {
 }
 
 static void restored(void) {
-	assert(!locked && I2C_RUNCTRL == 1 && I2C_CLC == 0xa00);
-	assert(I2C_ADDRCFG == (I2C_ADDRCFG_MnS | I2C_ADDRCFG_SONA | I2C_ADDRCFG_SOPE));
-	assert(I2C_FDIVCFG == (10u << I2C_FDIVCFG_DEC_SHIFT | 1u << I2C_FDIVCFG_INC_SHIFT));
-	assert(gpio[28] == 0x1011 && gpio[29] == 0x1011 && gpio[52] == 0x8000 && gpio[54] == 0x8000);
+	assert(!locked);
+	primary();
+	assert(gpio[52] == 0x8000 && gpio[54] == 0x8000);
 	assert(I2C_ICR == 0x3f && I2C_PIRQSC == 0x7f && I2C_ERRIRQSC == 15);
+}
+
+static void panic_write(void) {
+	panic = true;
+	sent = 0;
+	assert(!hal_i2c_write_reg_panic(0x31, 0x47, 0));
+	assert(sent == 1 && packets[0] == 0x4762);
+	panic = false;
+}
+
+/* False: the transfer was over before the crash. */
+static bool cut_off(unsigned at) {
+	static uint8_t data[2];
+
+	crash_in = at;
+	if (setjmp(crash) == 0) {
+		assert(!camera_transfer(0x5d, 0xff, true, data, 2));
+		assert(crash_in);
+		crash_in = 0;
+		return false;
+	}
+	locked = false;
+	panic_write();
+	restored();
+	return true;
 }
 
 int main(void) {
@@ -76,6 +118,16 @@ int main(void) {
 	assert(sent == 2 && packets[0] == 0xffba && packets[1] == 0xbb);
 	assert(data[0] == 0x14 && data[1] == 0x3a && I2C_MRPSCTRL == 2 && I2C_ENDDCTRL == 2);
 	restored();
+
+	unsigned at = 1;
+	while (cut_off(at))
+		at++;
+	assert(at > 4);
+	/* Without a camera transfer its pins stay as they are. */
+	gpio[52] = gpio[54] = 0x1234;
+	panic_write();
+	assert(gpio[52] == 0x1234 && gpio[54] == 0x1234);
+	gpio[52] = gpio[54] = 0x8000;
 
 	config = 0x280000;
 	assert(!camera_transfer(0x5d, 7, false, data, 2));

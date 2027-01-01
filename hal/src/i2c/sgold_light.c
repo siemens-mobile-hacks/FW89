@@ -104,10 +104,11 @@ static bool s66_transfer(uint8_t reg, uint8_t *value, bool read) {
 fail:
 	status = I2C_SYSCON;
 	finish(false);
-	if (said != reg && !quiet)
+	if (said != reg && !quiet) {
 		hal_log(HAL_LOG_WARN, "S66 PMIC reg=%02x %s failed, SYSCON=%08x", reg, phase,
 		        (unsigned)status);
-	said = reg;
+		said = reg;
+	}
 	return false;
 }
 
@@ -354,9 +355,11 @@ void hal_vibra_panic_off(void) {
 	GPIO_PIN(29) = 0x1011;
 	I2C_CLC = 0x100;
 	I2C_BUSCON = 0xa0007e11;
+	quiet = true;
 	/* The first try may end a transfer that the crash cut off. */
 	if (!s66_transfer(0x47, &zero, false))
 		(void)s66_transfer(0x47, &zero, false);
+	quiet = false; /* a hang report can return */
 }
 
 bool hal_vibra_init(void) {

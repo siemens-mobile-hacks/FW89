@@ -31,6 +31,7 @@
 
 static hal_mutex_t lock;
 static bool initialized;
+static volatile bool camera_selected; /* the camera has the controller, perhaps in part */
 
 static void status_clear(void) {
 	I2C_ICR = STATUS_CLEAR;
@@ -108,14 +109,14 @@ static int finish(int ret) {
 	return ret;
 }
 
-int hal_i2c_init(void) {
-	if (initialized)
-		return 0;
-	hal_mutex_init(&lock);
+static void primary_pins(void) {
 	GPIO_PIN(GPIO_I2C_SCL) =
 	        GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PPEN_OPENDRAIN | GPIO_PS_ALT | GPIO_DIR_IN;
 	GPIO_PIN(GPIO_I2C_SDA) =
 	        GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PPEN_OPENDRAIN | GPIO_PS_ALT | GPIO_DIR_IN;
+}
+
+static void primary_controller(void) {
 	I2C_CLC = 10u << MOD_CLC_RMC_SHIFT;
 	I2C_RUNCTRL = 0;
 	I2C_ADDRCFG = I2C_ADDRCFG_MnS | I2C_ADDRCFG_SONA | I2C_ADDRCFG_SOPE;
@@ -123,6 +124,14 @@ int hal_i2c_init(void) {
 	              I2C_FIFOCFG_RXFC | I2C_FIFOCFG_TXFC;
 	I2C_FDIVCFG = (0x0Au << I2C_FDIVCFG_DEC_SHIFT) | (1u << I2C_FDIVCFG_INC_SHIFT);
 	I2C_RUNCTRL = I2C_RUNCTRL_RUN;
+}
+
+int hal_i2c_init(void) {
+	if (initialized)
+		return 0;
+	hal_mutex_init(&lock);
+	primary_pins();
+	primary_controller();
 	I2C_IMSC = 0;
 	status_clear();
 	initialized = true;
@@ -257,6 +266,11 @@ int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value) {
 	return ret;
 }
 
+static void select_pin(unsigned pin, uint32_t config) {
+	GPIO_PIN(pin) |= 0x8000;
+	GPIO_PIN(pin) = config;
+}
+
 int hal_i2c_write_reg_panic(uint8_t addr, uint8_t reg, uint8_t value) {
 #ifdef FW89_RAMBOOT
 	/* Nothing but a register's zero, and only where the gate lets RAM boots write. */
@@ -268,12 +282,15 @@ int hal_i2c_write_reg_panic(uint8_t addr, uint8_t reg, uint8_t value) {
 		return -EINVAL;
 	if ((I2C_BUSSTAT & I2C_BUSSTAT_BS) != I2C_BUSSTAT_BS_FREE)
 		abort_transfer();
+	if (camera_selected) {
+		I2C_RUNCTRL = 0;
+		primary_pins();
+		select_pin(52, 0x8000);
+		select_pin(54, 0x8000);
+		primary_controller();
+		camera_selected = false;
+	}
 	return write_locked(addr, &reg, 1, &value, 1);
-}
-
-static void select_pin(unsigned pin, uint32_t config) {
-	GPIO_PIN(pin) |= 0x8000;
-	GPIO_PIN(pin) = config;
 }
 
 /* A057AC1C and i2c_init A04F956C. Keep the PMIC pair parked only for one register transfer.
@@ -286,6 +303,7 @@ int camera_transfer(uint8_t addr, uint8_t reg, bool read, uint8_t *data, size_t 
 	uint32_t cam_scl = GPIO_PIN(54), cam_sda = GPIO_PIN(52);
 	uint32_t clc = I2C_CLC, config = I2C_ADDRCFG, div = I2C_FDIVCFG, fifo = I2C_FIFOCFG;
 	bool hold = read && addr == 0x5d;
+	camera_selected = true;
 	I2C_RUNCTRL = 0;
 	select_pin(52, 0x1222);
 	select_pin(54, 0x1244);
@@ -323,6 +341,7 @@ int camera_transfer(uint8_t addr, uint8_t reg, bool read, uint8_t *data, size_t 
 	I2C_FIFOCFG = fifo;
 	I2C_FDIVCFG = div;
 	I2C_RUNCTRL = I2C_RUNCTRL_RUN;
+	camera_selected = false;
 	status_clear();
 	hal_mutex_unlock(&lock);
 	return ret;
