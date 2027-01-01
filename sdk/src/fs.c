@@ -218,7 +218,7 @@ static bool holds_files(const char *dir, const char *id) {
 }
 
 /* The card for an app that has files there or none at all, else the phone's memory. */
-static const char *home_of(const char *id, struct work *w) {
+static const char *home_of(const char *id, struct work *w, bool make) {
 	const char *phone = sdk_port_apps_dir(), *card = sdk_port_card_apps_dir();
 	if (!card || snprintf(w->now, sizeof(w->now), "%s/%s", card, id) >= (int)sizeof(w->now))
 		return phone;
@@ -227,10 +227,10 @@ static const char *home_of(const char *id, struct work *w) {
 	snprintf(w->old, sizeof(w->old), "%s/%s", phone, id);
 	if (holds_files(w->old, NULL) || holds_files(phone, id))
 		return phone;
-	return sdk_port_card_is_mounted() && !make_folder(w->now) ? card : phone;
+	return sdk_port_card_is_mounted() && (!make || !make_folder(w->now)) ? card : phone;
 }
 
-enum place { PHONE, PHONE_TO_READ, HOME };
+enum place { PHONE, PHONE_TO_READ, HOME, HOME_TO_READ };
 
 static int path_with(struct work *w, const char *id, const char *name, char *buf, size_t len,
         enum place place) {
@@ -238,8 +238,9 @@ static int path_with(struct work *w, const char *id, const char *name, char *buf
 	                                                                          : check_name(name, w);
 	if (err)
 		return err;
-	const char *root = place == HOME ? home_of(id, w) : sdk_port_apps_dir();
-	bool make = place != PHONE_TO_READ, on_phone = root == sdk_port_apps_dir();
+	const char *root = place == HOME || place == HOME_TO_READ ? home_of(id, w, place == HOME)
+	                                                          : sdk_port_apps_dir();
+	bool make = place == PHONE || place == HOME, on_phone = root == sdk_port_apps_dir();
 	size_t slash = strlen(root) + 1 + strlen(id);
 	int n = snprintf(buf, len, "%s/%s%s%s", root, id, *name ? "/" : "", name);
 	if (n < 0 || (size_t)n >= len || n >= SAFEFILE_PATH_MAX) {
@@ -291,6 +292,10 @@ static int app_path(const char *id, const char *name, char *buf, size_t len,
 
 int fw89_app_path_of(const char *app_id, const char *name, char *buf, size_t len) {
 	return app_path(app_id, name, buf, len, HOME);
+}
+
+int fw89_app_path_to_read_of(const char *app_id, const char *name, char *buf, size_t len) {
+	return app_path(app_id, name, buf, len, HOME_TO_READ);
 }
 
 int sdk_app_path_to_read(const char *app_id, const char *name, char *buf, size_t len) {

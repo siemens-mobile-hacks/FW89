@@ -241,7 +241,9 @@ static bool draft_whole(const char *path, void *ctx) {
 static void draft_load(struct messages *m) {
 	char path[192];
 	struct draft d = {0};
-	int fd = draft_path(path, sizeof(path)) ? fw89_file_open_legacy(path, draft_whole, NULL) : -1;
+	if (fw89_app_path_to_read_of(FW89_BUILTIN_APP, "draft", path, sizeof(path)))
+		return;
+	int fd = fw89_file_open_legacy(path, draft_whole, NULL);
 	if (fd < 0)
 		return;
 	ssize_t n = read(fd, d.data, sizeof(d.data) - 1);

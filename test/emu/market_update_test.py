@@ -184,7 +184,7 @@ def progress(phone, step, update):
             if step == 'downloading':
                 emu.phone_sleep(phone.name, 0.25)
             continue
-        if first is None:
+        if first is None or filled < first:  # the last frame may be the step before, at 100 %
             first = filled
         if filled > first and filled >= len(row) * (2 if step == 'downloading' else 1) // 3:
             break

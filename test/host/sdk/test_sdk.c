@@ -272,8 +272,10 @@ static void test_app_folders(void) {
 	snprintf(card, sizeof(card), "%s/card-apps", apps_dir);
 	sdk_port_set_card_dir(apps_dir, card);
 	card_state = FW89_CARD_MOUNTED;
-	CHECK_INT(fw89_app_path_of("fresh", "sub/a", path, sizeof(path)), 0);
+	CHECK_INT(fw89_app_path_to_read_of("fresh", "sub/a", path, sizeof(path)), 0);
 	snprintf(want, sizeof(want), "%s/fresh/sub/a", card);
+	CHECK(!strcmp(path, want) && access(card, F_OK));
+	CHECK_INT(fw89_app_path_of("fresh", "sub/a", path, sizeof(path)), 0);
 	CHECK(!strcmp(path, want));
 	CHECK_INT(fw89_file_replace(path, "card", 4), 0);
 	CHECK_INT(fw89_app_path_of("many", "1", path, sizeof(path)), 0);
@@ -293,6 +295,10 @@ static void test_app_folders(void) {
 	card_state = FW89_CARD_MOUNTED;
 	CHECK_INT(fw89_app_path_of("fresh", "sub/a", path, sizeof(path)), 0);
 	holds(path, "card");
+	CHECK_INT(fw89_app_path_to_read_of("fresh", "sub/a", path, sizeof(path)), 0);
+	holds(path, "card");
+	CHECK_INT(fw89_app_path_to_read_of("many", "1", path, sizeof(path)), 0);
+	holds(path, "1");
 	if (geteuid()) {
 		CHECK_INT(chmod(card, 0500), 0);
 		CHECK_INT(fw89_app_path_of("locked", "a", path, sizeof(path)), 0);
