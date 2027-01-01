@@ -111,9 +111,6 @@ static void accepted(void) {
 	assert(!deliver(0, 4, 9, push, 9, true, &m, &parts) && !strcmp(m.text, ".x"));
 	/* The user data header alone. */
 	assert(!deliver(0, 4, 7, push, 7, true, &m, &parts) && !m.text[0]);
-	/* Only a text that is cut off is refused. */
-	assert(deliver(0, 8, 5, emoji, 4, false, &m, &parts) == -EINVAL);
-	assert(deliver(0, 4, 6, push, 5, true, &m, &parts) == -EINVAL);
 
 	/* The sender's * # a b c, and no sender at all. */
 	const uint8_t sca[] = {0x91, 0x21};
@@ -175,6 +172,63 @@ static void irregular(void) {
 	assert(sms_dat_deliver(raw, sca, sizeof(sca), report, 20, &m, &parts) == -EINVAL);
 }
 
+/* A DELIVER that ends before its text does: what is there is the text, now and out of SMS.dat. */
+static void cut_off(void) {
+	static const struct {
+		uint8_t dcs, udl, n;
+		bool udhi;
+		uint8_t data[12];
+		const char *text;
+		unsigned total;
+	} cases[] = {
+	        {8, 5, 4, false, {0xd8, 0x3d, 0xde, 0x00}, "😀", 0},
+	        {8, 8, 3, false, {4, 0x16, 4}, "Ж", 0},
+	        {8, 8, 1, false, {4}, "", 0},
+	        {8, 140, 0, false, {0}, "", 0},
+	        {4, 9, 2, false, {'a', 'b'}, "ab", 0},
+	        {0, 160, 1, false, {'A'}, "A", 0},
+	        /* "hellohello": eight characters and then nine fit into what is there. */
+	        {0, 10, 7, false, {0xe8, 0x32, 0x9b, 0xfd, 0x46, 0x97, 0xd9}, "hellohel", 0},
+	        {0, 10, 8, false, {0xe8, 0x32, 0x9b, 0xfd, 0x46, 0x97, 0xd9, 0x6c}, "hellohell", 0},
+	        /* A part's text. */
+	        {8, 140, 10, true, {5, 0, 3, 7, 2, 1, 4, 0x16, 4, 0x17}, "ЖЗ", 2},
+	        {8, 140, 9, true, {5, 0, 3, 7, 2, 1, 4, 0x16, 4}, "Ж", 2},
+	        {4, 140, 6, true, {5, 0, 3, 7, 2, 1}, "", 2},
+	        {0, 160, 8, true, {5, 0, 3, 7, 2, 1, 0x84, 0}, "B@", 2},
+	        /* The header itself: with the padding, part 255 of 255. */
+	        {8, 140, 5, true, {5, 0, 3, 7, 2}, "", 0},
+	        {8, 140, 4, true, {5, 0, 3, 7}, "", 0},
+	        {0, 160, 4, true, {5, 0, 3, 7}, "", 0},
+	        {4, 140, 5, true, {6, 8, 4, 1, 7}, "", 0},
+	        {4, 140, 1, true, {5}, "", 0},
+	        {4, 140, 0, true, {0}, "", 0},
+	};
+	const uint8_t sca[] = {0x91, 0x21};
+
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+		uint8_t raw[SMS_DAT_RECORD];
+		const uint8_t head[] = {cases[i].udhi ? 0x40 : 0, 4, 0x81, 1, 0, 0, cases[i].dcs,
+		        0x62, 0x21, 0x61, 0, 0, 0, 0, cases[i].udl};
+		size_t n = sizeof(head) + cases[i].n;
+		uint8_t *pdu = malloc(n); /* nothing may look past it */
+		struct telephony_sms m;
+		struct sms_parts parts;
+
+		memcpy(pdu, head, sizeof(head));
+		memcpy(pdu + sizeof(head), cases[i].data, cases[i].n);
+		assert(!sms_dat_deliver(raw, sca, sizeof(sca), pdu, n, &m, &parts));
+		assert(!memcmp(raw + 6, pdu, 14) && !memcmp(raw + 21, pdu + 15, cases[i].n));
+		for (unsigned again = 0; again < 2; again++) {
+			assert(!strcmp(m.text, cases[i].text) && parts.total == cases[i].total);
+			assert(!strcmp(m.number, "1000") && m.unread);
+			assert(!sms_dat_decode(raw, &m, &parts));
+		}
+		/* A mandatory element that isn't there is still a refusal. */
+		assert(sms_dat_deliver(raw, sca, sizeof(sca), pdu, 14, &m, &parts) == -EINVAL);
+		free(pdu);
+	}
+}
+
 static void segment(uint8_t *slot, unsigned part) {
 	struct telephony_sms msg = {.number = "42", .text = "Я", .time = 1700000000, .unread = true};
 	assert(!sms_dat_encode(slot, &msg));
@@ -188,6 +242,7 @@ int main(void) {
 	codec();
 	accepted();
 	irregular();
+	cut_off();
 	char path[] = "dat-XXXXXX";
 	assert(mkdtemp(path) && !chdir(path));
 	assert(!mkdir(SMS_SYSTEM, 0700) && !mkdir(SMS_FOLDER, 0700));
