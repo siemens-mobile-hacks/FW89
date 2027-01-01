@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* The app store's search for room in the apps area (find_run() in lib/appstore) against its plain
  * definition on random page maps, and its time where many apps were replaced: a plan that takes
- * longer than the watchdog waits switches the phone off at every start. */
+ * longer than the watchdog waits switches the phone off at every start. And when an update may
+ * remove the installed copy for its room (make_way()). */
 #undef NDEBUG
 #include <assert.h>
 #include <stdio.h>
@@ -81,7 +82,77 @@ static void random_area(struct appstore *s, struct space *sp) {
 	}
 }
 
+enum {
+	BLOCK_PAGES = 32,
+	AREA_PAGES = 4 * BLOCK_PAGES
+};
+static uint8_t area[AREA_PAGES * APPSTORE_PAGE];
+
+static const uint8_t *map_area(void *ctx, uint32_t addr) {
+	(void)ctx;
+	return area + (addr - START);
+}
+
+static int program_area(void *ctx, uint32_t addr, const void *src, size_t len) {
+	(void)ctx;
+	memcpy(area + (addr - START), src, len);
+	return 0;
+}
+
+static bool pinned(void *ctx, const struct appstore_module *m) {
+	(void)ctx;
+	return !strcmp(m->name, "pinned");
+}
+
+static void place(struct appstore *s, const char *name, unsigned first, unsigned pages) {
+	s->rec[s->n] = (struct appstore_module){.addr = START + first * APPSTORE_PAGE,
+	        .size = pages * APPSTORE_PAGE, .kind = APPSTORE_RESOURCES, .name = name, .bundle = name};
+	s->live[s->n++] = 1;
+}
+
+/* Whether the installed "app" goes for a new one of PAGES, and the new one then has room. */
+static bool replaced(struct appstore *s, unsigned app, unsigned pages) {
+	static const char coming[1][APPSTORE_NAME_MAX + 1] = {"app"};
+	s->next_seq = 1;
+	appstore_replacing(s, coming, 1);
+	assert(!make_way(s, pages * APPSTORE_PAGE, NO_END, NULL));
+	appstore_replacing(s, NULL, 0);
+	return !s->live[app];
+}
+
+static void making_way(void) {
+	static struct appstore s;
+	for (int i = 0; i < 3; i++) {
+		memset(&s, 0, sizeof(s));
+		memset(area, 0, sizeof(area));
+		s.f = (struct appstore_flash){.nspans = 1, .map = map_area, .program = program_area,
+		        .span = {{.start = START, .size = sizeof(area), .block = BLOCK_PAGES * APPSTORE_PAGE}}};
+		s.e.in_use = pinned;
+		if (i == 0) {
+			/* Its pages share their erase blocks with what can't move: it stays. */
+			place(&s, "pinned", 0, 40);
+			place(&s, "app", 40, 32);
+			place(&s, "pinned", 72, 56);
+			assert(!replaced(&s, 1, 32));
+		} else if (i == 1) {
+			place(&s, "pinned", 0, 32);
+			place(&s, "app", 32, 32);
+			place(&s, "pinned", 64, 64);
+			assert(replaced(&s, 1, 32));
+		} else {
+			/* Enough once the small one has moved to the four free pages at the end. */
+			place(&s, "pinned", 0, 32);
+			place(&s, "small", 32, 4);
+			place(&s, "app", 36, 32);
+			place(&s, "pinned", 96, 28);
+			memset(area + 124 * APPSTORE_PAGE, 0xFF, 4 * APPSTORE_PAGE);
+			assert(replaced(&s, 2, 40));
+		}
+	}
+}
+
 int main(void) {
+	making_way();
 	static struct appstore s;
 	struct space sp = {.status = status, .page_addr = page_addr};
 	unsigned found = 0, cost, expected;

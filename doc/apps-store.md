@@ -123,7 +123,9 @@ the header's region**: the chip refuses the second program and every uninstall f
   [updated in place](#updating-in-place); and when packages are
   installed again and a new one finds no free run of pages, the old copies of all packages still to
   come are removed at once (`appstore_replacing()`), except modules just found unchanged. A power cut
-  then leaves them to install again.
+  then leaves them to install again. They stay if the new one would have no room without them either,
+  for example because its erase blocks hold parts of apps that can't move: the install fails then, and the
+  old version still runs.
 - **Removing:** the dead word is written. A record in a flasher-only piece can't be written, so a
   tombstone record (kind 5) in a writable piece hides it.
 - **Nothing is on a disk.** The store's whole state is these records. Pages that hold anything else
