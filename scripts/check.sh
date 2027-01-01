@@ -1135,6 +1135,8 @@ emu_tests() {
 	# there is a connection, not before, and fetches what is missing
 	emu_test apps-after-update 'el71 s75' '^(PASS|FAIL|SKIP)' test/emu/apps_after_update_test.py --no-build
 	emu_test market-update 'el71 s75 s66 sl65' '^(PASS|FAIL|SKIP)' test/emu/market_update_test.py --no-build
+	# The Updates screens, the channel kept and one app updated from the testing channel
+	emu_test updates 'el71 s75 s66 sl65' '^(PASS|FAIL|SKIP)' test/emu/updates_test.py --no-build
 	# The kit's one file of every default package, installed by a phone without any, telephony on, and
 	# again over them: all are installed and none lacks memory
 	emu_test apps-file 'el71 s75' '^(ok|FAIL|PASS)' test/emu/apps_file_test.py --no-build
@@ -1331,7 +1333,7 @@ declare -A NEEDED_BY=(
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle playback-filters-sbc playback-filters-aac'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs aac-dsp-handover mp3-dsp-handover'
 )
-NEEDED_BY[sgold-full]+=" $SGOLD_FRAME_TESTS market-update"
+NEEDED_BY[sgold-full]+=" $SGOLD_FRAME_TESTS market-update updates"
 NEEDED_BY[firmware]+=" $SGOLD_FRAME_TESTS"
 
 # needed WHAT: whether a test that runs needs WHAT: those of CHECK_TESTS, else phone-smoke in the

@@ -171,16 +171,41 @@ int fw89_catalog_read(struct catalog *out, char *data, size_t len, const char *p
 }
 
 struct channel_reader {
+	struct catalog_channels *out;
 	const char *model;
-	int mask;
+	unsigned cap;
 	bool schema, found;
+};
+
+enum {
+	CHANNELS = CATEGORIES + 1,
+	CHANNEL,
+	RELEASES,
+	STABLE_NAMES,
+	TESTING_NAMES
 };
 
 static int channel_enter(void *ctx, int where, const struct json_string *key) {
 	struct channel_reader *r = ctx;
-	if (where == ROOT && json_is(key, "channels"))
-		return MODELS;
-	return where == MODELS && !strcasecmp(key->s, r->model) ? LIST : 0;
+	if (where == ROOT)
+		return json_is(key, "channels") ? CHANNELS : json_is(key, "releases") ? RELEASES : 0;
+	if (where == RELEASES)
+		return json_is(key, "stable") ? STABLE_NAMES : json_is(key, "testing") ? TESTING_NAMES : 0;
+	return where == CHANNELS && !strcasecmp(key->s, r->model) ? CHANNEL : 0;
+}
+
+/* A name is only for show: without memory for it the build goes by its commit. */
+static void build_name(
+        struct channel_reader *r, const char *commit, const char *name, bool testing) {
+	struct catalog_channels *out = r->out;
+	if (out->count == r->cap) {
+		void *p = realloc(out->builds, (r->cap + 16) * sizeof(*out->builds));
+		if (!p)
+			return;
+		out->builds = p;
+		r->cap += 16;
+	}
+	out->builds[out->count++] = (struct catalog_build){commit, name, testing};
 }
 
 static void channel_member(
@@ -188,29 +213,36 @@ static void channel_member(
 	struct channel_reader *r = ctx;
 	if (where == ROOT && json_is(key, "schema"))
 		r->schema = v->type == J_INTEGER && v->integer == 1;
-	if (where == MODELS && !strcasecmp(key->s, r->model))
+	if (where == CHANNELS && !strcasecmp(key->s, r->model))
 		r->found = v->type == J_ARRAY;
+	if ((where == STABLE_NAMES || where == TESTING_NAMES) && v->type == J_STRING && v->str.len &&
+	        strlen(v->str.s) == v->str.len)
+		build_name(r, key->s, v->str.s, where == TESTING_NAMES);
 }
 
 static void channel_element(void *ctx, int where, const struct json_value *v) {
 	struct channel_reader *r = ctx;
-	if (where != LIST || v->type != J_STRING)
+	if (where != CHANNEL || v->type != J_STRING)
 		return;
 	static const char *const names[] = {
 	        "stable", "testing", "one-offs", "stable-plan", "testing-plan"};
 	for (unsigned i = 0; i < sizeof(names) / sizeof(*names); i++)
 		if (json_is(&v->str, names[i]))
-			r->mask |= 1 << i;
+			r->out->mask |= 1 << i;
 }
 
-int fw89_catalog_channels(char *data, size_t len, const char *model) {
-	struct channel_reader r = {.model = model};
+int fw89_catalog_channels(struct catalog_channels *out, char *data, size_t len, const char *model) {
+	*out = (struct catalog_channels){0};
+	struct channel_reader r = {.out = out, .model = model};
 	struct json j = {.ctx = &r,
 	        .enter = channel_enter,
 	        .member = channel_member,
 	        .element = channel_element};
 	struct json_value root;
-	if (json_read(&j, data, len, ROOT, &root) || j.bad_names || !r.schema || !r.found)
+	if (json_read(&j, data, len, ROOT, &root) || j.bad_names || !r.schema || !r.found) {
+		free(out->builds);
+		*out = (struct catalog_channels){0};
 		return -EBADMSG;
-	return r.mask;
+	}
+	return 0;
 }

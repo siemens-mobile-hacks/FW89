@@ -95,10 +95,13 @@ void fw89_screen_pop(fw89_screen *s) {
 	s->app->top = s->below;
 	if (s->def->destroy)
 		s->def->destroy(s);
+	if (s->app->top)
+		fw89_screen_rebuild(s->app->top);
 	free(s);
 }
 
-fw89_screen *fw89_screen_replace_root(fw89_app *a, const struct fw89_screen_definition *def, void *ctx) {
+fw89_screen *fw89_screen_replace_root(
+        fw89_app *a, const struct fw89_screen_definition *def, void *ctx) {
 	while (a->top)
 		fw89_screen_pop(a->top);
 	return fw89_screen_push(a, def, ctx);
@@ -111,7 +114,8 @@ int fw89_screen_pop_to(fw89_screen *below) {
 	return 0;
 }
 
-fw89_screen *fw89_screen_replace_above(fw89_screen *below, const struct fw89_screen_definition *def, void *ctx) {
+fw89_screen *fw89_screen_replace_above(
+        fw89_screen *below, const struct fw89_screen_definition *def, void *ctx) {
 	fw89_app *a = below->app;
 	while (a->top != below)
 		fw89_screen_pop(a->top);
@@ -121,21 +125,24 @@ fw89_screen *fw89_screen_replace_above(fw89_screen *below, const struct fw89_scr
 	return below;
 }
 
-void fw89_screen_set_list(fw89_screen *s, unsigned count, enum fw89_row_kind kind, fw89_row_callback row, unsigned focus) {
+void fw89_screen_set_list(fw89_screen *s, unsigned count, enum fw89_row_kind kind,
+        fw89_row_callback row, unsigned focus) {
 	(void)kind;
 	(void)focus;
 	s->rows = count;
 	s->row = row;
 }
 
-void fw89_screen_set_empty_message(fw89_screen *s, uint16_t icon, const char *line, const char *hint) {
+void fw89_screen_set_empty_message(
+        fw89_screen *s, uint16_t icon, const char *line, const char *hint) {
 	(void)icon;
 	snprintf(empty_line, sizeof(empty_line), "%s", line ? line : "");
 	(void)hint;
 	s->empty = true;
 }
 
-void fw89_screen_set_softkeys(fw89_screen *s, const char *left, uint16_t centre, const char *right) {
+void fw89_screen_set_softkeys(
+        fw89_screen *s, const char *left, uint16_t centre, const char *right) {
 	(void)s;
 	(void)left;
 	(void)centre;
@@ -183,8 +190,7 @@ const char *fw89_tr(const char *key) {
 	return key;
 }
 
-static int start_timer(
-        fw89_app *a, unsigned ms, bool repeat, void (*fn)(void *ctx), void *ctx) {
+static int start_timer(fw89_app *a, unsigned ms, bool repeat, void (*fn)(void *ctx), void *ctx) {
 	(void)a;
 	(void)ms;
 	for (unsigned i = 0; i < sizeof(timers) / sizeof(timers[0]); i++)

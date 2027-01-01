@@ -12,7 +12,8 @@ enum fw89_update_mode {
 bool fw89_release_enabled(void);
 struct fw89_release;
 struct fw89_offer {
-	unsigned bytes, core_bytes, changes;
+	unsigned bytes, core_bytes, changes; /* changed parts of packages */
+	unsigned apps;                       /* packages to install */
 	char sha[65], commit[16], removed[256];
 	bool resume;
 };
@@ -21,6 +22,7 @@ int fw89_release_open(struct fw89_release **out, char *body, size_t len, const s
         const char *platform, const char *channel, const char *commit);
 void fw89_release_free(struct fw89_release *update);
 int fw89_release_check(struct fw89_release *update, unsigned mode, struct fw89_offer *offer);
+const char *fw89_release_commit(const struct fw89_release *update);
 /* The immutable exports file is required only when changing the firmware. */
 const char *fw89_release_exports(const struct fw89_release *update);
 int fw89_release_load_exports(struct fw89_release *update, char *body, size_t len);

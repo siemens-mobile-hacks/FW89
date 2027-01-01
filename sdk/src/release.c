@@ -81,6 +81,10 @@ int fw89_release_open(struct fw89_release **out, char *body, size_t len, const s
 	return ret;
 }
 
+const char *fw89_release_commit(const struct fw89_release *u) {
+	return u->r.commit;
+}
+
 const char *fw89_release_exports(const struct fw89_release *u) {
 	return u->r.export_hash;
 }
@@ -128,6 +132,14 @@ int fw89_release_check(struct fw89_release *u, unsigned mode, struct fw89_offer 
 	memcpy(offer->sha, r->core, 65);
 	memcpy(offer->removed, r->removed, sizeof(offer->removed));
 	snprintf(offer->commit, sizeof(offer->commit), "%s", r->commit);
+	for (unsigned i = 0; i < r->count;) {
+		const char *bundle = r->items[i].part.bundle;
+		bool needed = false;
+		do {
+			needed |= r->items[i++].install;
+		} while (i < r->count && !strcmp(bundle, r->items[i].part.bundle));
+		offer->apps += needed;
+	}
 	return 0;
 }
 
@@ -884,6 +896,10 @@ int sdk_release_apply(struct appstore *s, struct fw89_release *u) {
 #else
 /* Host UI previews have no flash. */
 #include <fw89/system/release.h>
+const char *fw89_release_commit(const struct fw89_release *u) {
+	(void)u;
+	return "";
+}
 const char *fw89_release_exports(const struct fw89_release *u) {
 	(void)u;
 	return NULL;
