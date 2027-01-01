@@ -217,7 +217,7 @@ static void exits_build(fw89_screen *s) {
 	}
 	fw89_screen_set_title(s, fw89_tr("developer.exits"));
 	if (n > 0)
-		fw89_screen_set_list(s, nexit_rows, wide() ? FW89_ROW_DENSE : -1, exits_row, 0);
+		fw89_screen_set_list(s, nexit_rows, wide() ? FW89_ROW_DENSE : FW89_ROW_MIXED, exits_row, 0);
 	else
 		fw89_textview(s, fw89_tr(n == 0         ? "developer.exits_empty"
 		                         : n == -ENOSYS ? "developer.exits_ram"
