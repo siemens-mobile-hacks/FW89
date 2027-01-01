@@ -149,9 +149,10 @@ static void check_items(const uint16_t *px, size_t n, unsigned expected) {
 int main(void) {
 	uint16_t *sdram = mmap((void *)0xA8000000u, 0x801000, PROT_READ | PROT_WRITE,
 	        MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-	static const uint16_t flash[300] = {1, 2, 3};
-	if (sdram == MAP_FAILED) {
-		perror("mmap A8000000");
+	uint16_t *flash = mmap((void *)0xA0000000u, 0x1000, PROT_READ | PROT_WRITE,
+	        MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	if (sdram == MAP_FAILED || flash == MAP_FAILED) {
+		perror("mmap A8000000 and A0000000");
 		return 1;
 	}
 

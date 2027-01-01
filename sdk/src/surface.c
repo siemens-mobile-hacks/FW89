@@ -69,23 +69,37 @@ void fw89_surface_draw_pixels(
 		        src + (size_t)(sy + j) * (size_t)stride + sx, (size_t)w * sizeof(uint16_t));
 }
 
+static uint32_t distance(int a, int b) {
+	return a < b ? (uint32_t)b - (uint32_t)a : (uint32_t)a - (uint32_t)b;
+}
+
+/* One pixel for each step of the longer direction; the other one is rounded to the nearest. Only
+ * the steps on the surface are walked, and no end is too far away. */
 void fw89_surface_draw_line(struct fw89_surface *s, int x0, int y0, int x1, int y1, uint16_t color) {
-	int dx = abs(x1 - x0), dy = -abs(y1 - y0);
-	int stepx = x0 < x1 ? 1 : -1, stepy = y0 < y1 ? 1 : -1;
-	int err = dx + dy;
-	for (;;) {
-		if (x0 >= 0 && y0 >= 0 && x0 < s->width && y0 < s->height)
-			s->pixels[(size_t)y0 * (size_t)s->stride + x0] = color;
-		if (x0 == x1 && y0 == y1)
-			return;
-		int e2 = 2 * err;
-		if (e2 >= dy) {
-			err += dy;
-			x0 += stepx;
-		}
-		if (e2 <= dx) {
-			err += dx;
-			y0 += stepy;
+	const uint32_t dx = distance(x0, x1), dy = distance(y0, y1);
+	const bool steep = dy > dx;
+	const int size = steep ? s->height : s->width, width = steep ? s->width : s->height;
+	const int64_t from = steep ? y0 : x0, side = steep ? x0 : y0;
+	const bool back = steep ? y1 < y0 : x1 < x0, side_back = steep ? x1 < x0 : y1 < y0;
+	const uint32_t steps = steep ? dy : dx, rise = steep ? dx : dy, per = steps ? steps : 1;
+	int64_t k = back ? from - (size - 1) : -from, last = back ? from : size - 1 - from;
+
+	if (k < 0)
+		k = 0;
+	if (last > steps)
+		last = steps;
+	if (k > last)
+		return;
+	uint64_t whole = (uint64_t)k * rise / per, rest = (uint64_t)k * rise % per;
+	for (; k <= last; k++) {
+		const int64_t off = (int64_t)(whole + (2 * rest >= per));
+		const int64_t a = back ? from - k : from + k, b = side_back ? side - off : side + off;
+		if (b >= 0 && b < width)
+			s->pixels[(size_t)(steep ? a : b) * (size_t)s->stride + (size_t)(steep ? b : a)] = color;
+		rest += rise;
+		if (rest >= per) {
+			rest -= per;
+			whole++;
 		}
 	}
 }

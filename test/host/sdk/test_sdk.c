@@ -480,6 +480,61 @@ static void test_files(void) {
 	CHECK(!fw89_path_is_within("/cards", "/card"));
 }
 
+/* The line as Bresenham's loop walks it, every step of it. */
+static void walk_line(uint16_t *px, int w, int h, int x0, int y0, int x1, int y1) {
+	int dx = abs(x1 - x0), dy = -abs(y1 - y0), err = dx + dy;
+	for (;;) {
+		if (x0 >= 0 && y0 >= 0 && x0 < w && y0 < h)
+			px[y0 * w + x0] = 1;
+		if (x0 == x1 && y0 == y1)
+			return;
+		int e2 = 2 * err;
+		if (e2 >= dy)
+			err += dy, x0 += x0 < x1 ? 1 : -1;
+		if (e2 <= dx)
+			err += dx, y0 += y0 < y1 ? 1 : -1;
+	}
+}
+
+static void test_lines(void) {
+	enum { W = 7, H = 5 };
+	struct fw89_surface *s = fw89_surface_create(W, H);
+	CHECK(s != NULL);
+	unsigned wrong = 0;
+	for (int x0 = -6; x0 < 13; x0 += 2)
+		for (int y0 = -7; y0 < 12; y0 += 3)
+			for (int x1 = -9; x1 < 16; x1++)
+				for (int y1 = -9; y1 < 14; y1++) {
+					uint16_t want[W * H] = {0};
+					walk_line(want, W, H, x0, y0, x1, y1);
+					fw89_surface_fill_rectangle(s, 0, 0, W, H, 0);
+					fw89_surface_draw_line(s, x0, y0, x1, y1, 1);
+					for (int y = 0; y < H; y++)
+						wrong += memcmp(s->pixels + y * s->stride, want + y * W, W * 2) != 0;
+				}
+	CHECK_INT(wrong, 0);
+
+	/* Ends as far away as they get, over the whole surface at once. */
+	fw89_surface_fill_rectangle(s, 0, 0, W, H, 0);
+	fw89_surface_draw_line(s, INT_MIN, 2, INT_MAX, 2, 3);
+	fw89_surface_draw_line(s, 4, INT_MAX, 4, INT_MIN, 4);
+	for (int x = 0; x < W; x++)
+		CHECK_INT(s->pixels[2 * s->stride + x], x == 4 ? 4 : 3);
+	for (int y = 0; y < H; y++)
+		CHECK_INT(s->pixels[y * s->stride + 4], 4);
+	fw89_surface_fill_rectangle(s, 0, 0, W, H, 0);
+	fw89_surface_draw_line(s, INT_MIN, INT_MIN, INT_MAX, INT_MAX, 5);
+	for (int y = 0; y < H; y++)
+		for (int x = 0; x < W; x++)
+			CHECK_INT(s->pixels[y * s->stride + x], x == y ? 5 : 0);
+	fw89_surface_draw_line(s, INT_MAX, INT_MIN, INT_MAX, INT_MAX, 6);
+	fw89_surface_draw_line(s, INT_MIN, INT_MAX, INT_MIN, INT_MAX, 6);
+	for (int y = 0; y < H; y++)
+		for (int x = 0; x < W; x++)
+			CHECK(s->pixels[y * s->stride + x] != 6);
+	fw89_surface_destroy(s);
+}
+
 static void test_surface(void) {
 	CHECK(fw89_surface_create(0, 4) == NULL);
 	struct fw89_surface *s = fw89_surface_create(8, 4);
@@ -942,6 +997,7 @@ int main(int argc, char *argv[]) {
 	test_files();
 	test_app_folders();
 	test_surface();
+	test_lines();
 	test_audio();
 	test_sms_without_service();
 	test_media(argv[1]);
