@@ -477,11 +477,16 @@ endif()
 if(TARGET fw89_audiod_codecs)
 	set(dir "${FW89_OUT}/packages")
 	set(codec_elfs)
+	file(READ "${FW89_ROOT}/packages/codecs/fw89.json" codecs_manifest)
+	string(JSON codecs_version GET "${codecs_manifest}" version)
 	# NAME, its package.c and .hot (or none), its TITLE, and its archives.
 	function(fw89_codec_library name src hot title_text)
-		set(filter_flag)
+		set(codec_defines)
+		if(name STREQUAL "codecs")
+			list(APPEND codec_defines "-DFW89_CODECS_VERSION=\"${codecs_version}\"")
+		endif()
 		if(FW89_CODEC_LIBRARIES)
-			set(filter_flag -DFW89_AUDIO_FILTER_EXPORT)
+			list(APPEND codec_defines -DFW89_AUDIO_FILTER_EXPORT)
 		endif()
 		set(elf "${dir}/obj/codecs/${name}.so")
 		set(archives)
@@ -498,7 +503,7 @@ if(TARGET fw89_audiod_codecs)
 		add_custom_command(OUTPUT "${elf}"
 			COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/codecs"
 			COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
-				${filter_flag} -c "${src}" -o "${dir}/obj/codecs/${name}.o"
+				${codec_defines} -c "${src}" -o "${dir}/obj/codecs/${name}.o"
 			COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title}
 				${hot_args} ${places} -o "${elf}" "${dir}/obj/codecs/${name}.o" ${archives}
 			DEPENDS ${ARGN} "${src}" ${hot} ${places_dep} "${sdk_out}/include.stamp"
@@ -526,8 +531,7 @@ if(TARGET fw89_audiod_codecs)
 	endif()
 	list(POP_FRONT codec_elfs elf)
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_codecs ${codec_elfs})
-	# The version of services/audiod/decoder/src/package.c too: the phone keeps that one.
-	fw89_package_finish(codecs "${elf}" 1.4 final)
+	fw89_package_finish(codecs "${elf}" "${codecs_version}" final)
 	add_custom_target(fw89_package_codecs DEPENDS "${final}")
 	add_dependencies(fw89_package_codecs fw89_sdk_dir)
 	add_dependencies(fw89_packages fw89_package_codecs)
