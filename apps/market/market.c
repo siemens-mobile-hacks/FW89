@@ -73,7 +73,6 @@ struct market {
 	bool cached_installed, cached_games, return_to_catalog;
 	const char *description; /* borrowed only while starting the upload */
 	struct catalog_item *item;
-	struct catalog_item local_item;
 	struct fw89_store_package *packages, *local;
 	int npackages;
 	int job_wait; /* the list is built again after a store job */
@@ -1316,23 +1315,6 @@ static void collect_rows(struct market *m, int n) {
 		if (!pass)
 			m->upgrades = m->total;
 	}
-	if (!m->installed || m->games || *m->query || m->next_page)
-		return;
-	/* Sideloaded or withdrawn packages, whose category isn't known, can still be removed. */
-	for (int j = 0; j < n; j++) {
-		struct fw89_store_package *local = &m->packages[j];
-		if (local->memory)
-			continue;
-		bool found = false;
-		for (struct market_page *p = m->pages; p && !found; p = p->next)
-			for (unsigned i = 0; i < p->catalog.count; i++)
-				if (!strcmp(local->name, p->catalog.items[i].file.name)) {
-					found = true;
-					break;
-				}
-		if (!found)
-			add_row(m, NULL, local);
-	}
 }
 
 static void list_row(fw89_screen *s, unsigned n, struct fw89_row *r) {
@@ -1357,8 +1339,8 @@ static void list_row(fw89_screen *s, unsigned n, struct fw89_row *r) {
 		r->label = i->filename ? i->filename : i->release;
 		r->icon = FW89_ICON_DEVICE_MOBILE;
 	} else {
-		r->label = i ? i->file.title : p->title;
-		r->icon = i ? i->icon : p->icon;
+		r->label = i->file.title;
+		r->icon = i->icon;
 	}
 	if (fw89_theme_size(FW89_SIZE_SCREEN_W) >= 200) {
 		r->tail = FW89_ROW_TAIL_VALUE;
@@ -1474,16 +1456,6 @@ static void list_select(fw89_screen *s, unsigned row) {
 	}
 	m->local = m->rows[row].local;
 	m->item = m->rows[row].remote;
-	if (!m->item) {
-		struct fw89_store_package *p = m->local;
-		m->local_item = (struct catalog_item){.file = {.name = p->name,
-		                                              .title = p->title,
-		                                              .version = p->version,
-		                                              .size = p->size},
-		        .description = "",
-		        .release = ""};
-		m->item = &m->local_item;
-	}
 	m->gallery.count = m->item->nshots;
 	m->details = fw89_screen_push(m->app, &detail, NULL);
 	if (!m->details)

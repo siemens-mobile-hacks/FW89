@@ -704,13 +704,13 @@ static void test_categories(void) {
 	npackages = 2;
 	first_row(m->list);
 	CHECK(m->count == 1 && !strcmp(m->rows[0].remote->file.name, "local1"));
-	/* One the store doesn't list is an application. */
+	/* One the store doesn't list isn't shown. */
 	m->pages->catalog.items[1].file.name = "gone";
 	first_row(m->list);
 	CHECK(!m->count);
 	m->games = false;
 	first_row(m->list);
-	CHECK(m->count == 2 && !m->rows[1].remote);
+	CHECK(m->count == 1 && !strcmp(m->rows[0].remote->file.name, "local0"));
 	m->games = true;
 	items[1].file.name = m->pages->catalog.items[1].file.name = "remote";
 	npackages = 1;
