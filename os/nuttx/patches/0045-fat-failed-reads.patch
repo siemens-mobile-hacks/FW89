@@ -1,0 +1,735 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat, fs/vfs: a sector that can't be read or written is an error, wherever it happens. After a
+failed read a sector buffer no longer passes for the sector it held or for the new one; an entry of
+the FAT is never changed in such a buffer; a FAT or directory sector that can't be read isn't the
+end of a file, of a directory or of a search; data that couldn't be written isn't read around or
+written over, and close() reports it; a directory grows by a cluster that is cleared first; an
+unmount writes what is still in the buffer. A close() that fails releases its inode all the same.
+
+Why: after one failed read of a FAT sector the driver took the old buffer for that sector: the next
+write changed the wrong entries and wrote them back to both FATs, and healthy files were lost.
+
+diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -596,10 +596,8 @@
+             }
+ 
+           ret = fat_dirtruncate(fs, direntry);
+-          if (ret < 0)
+-            {
+-              goto errout_with_lock;
+-            }
++
++          /* FW89: also after an error, when the chain may be partly free */
+ 
+           if (truncshared != NULL)
+             {
+@@ -607,6 +605,11 @@
+               truncshared->s_size         = 0;
+               fat_shared_reset_cursors(fs, truncshared);
+             }
++
++          if (ret < 0)
++            {
++              goto errout_with_lock;
++            }
+         }
+ 
+       /* fall through to finish the file open operations */
+@@ -814,6 +817,7 @@
+   FAR struct fat_file_s *prevff;
+   FAR struct fat_shared_s *shared;
+   FAR struct fat_mountpt_s *fs;
++  int released;
+   int ret = OK;
+ 
+   /* Sanity checks */
+@@ -868,7 +872,14 @@
+            * chain.
+            */
+ 
+-          ret = fat_shared_release(fs, shared);
++          released = fat_shared_release(fs, shared);
++
++          /* FW89: the error of a file that was only read doesn't matter */
++
++          if ((ff->ff_bflags & FFBUFF_MODIFIED) == 0)
++            {
++              ret = released;
++            }
+ 
+           raiselock_unlock(&fs->fs_lock);
+         }
+@@ -1093,7 +1104,11 @@
+           zero_end = clu_size;
+         }
+ 
+-      fat_ffcacheinvalidate(fs, ff);
++      ret = fat_ffcacheinvalidate(fs, ff);
++      if (ret < 0)
++        {
++          return ret;
++        }
+ 
+       ret = fat_zero_cluster(fs, cluster, zero_start, zero_end);
+       if (ret)
+@@ -1310,7 +1325,11 @@
+            * the safest thing to do is just invalidate it
+            */
+ 
+-          fat_ffcacheinvalidate(fs, ff);
++          ret = fat_ffcacheinvalidate(fs, ff);
++          if (ret < 0)
++            {
++              goto errout_with_lock;
++            }
+ 
+           /* Read all of the sectors directly into user memory */
+ 
+@@ -1515,7 +1534,11 @@
+            * and invalidate the current cache content.
+            */
+ 
+-          fat_ffcacheinvalidate(fs, ff);
++          ret = fat_ffcacheinvalidate(fs, ff);
++          if (ret < 0)
++            {
++              goto errout_with_lock;
++            }
+ 
+           /* Write all of the sectors directly from user memory */
+ 
+@@ -2131,6 +2154,11 @@
+                   /* Move to next cluster */
+ 
+                   searchcluster = fat_getcluster(fs, searchcluster);
++                  if (searchcluster < 0)
++                    {
++                      return (int)searchcluster;
++                    }
++
+                   if (searchcluster < 2 ||
+                       searchcluster >= fs->fs_nclusters + 2)
+                     {
+@@ -2435,10 +2463,6 @@
+       DIR_PUTWRTTIME(direntry, wrttime & 0xffff);
+       DIR_PUTWRTDATE(direntry, wrttime >> 16);
+ 
+-      /* Clear the modified bit in the flags */
+-
+-      ff->ff_bflags &= ~FFBUFF_MODIFIED;
+-
+       /* Compare old and new directory entry */
+ 
+       if (memcmp(direntry, dircopy, DIR_SIZE) != 0)
+@@ -2451,6 +2475,12 @@
+        */
+ 
+       ret          = fat_updatefsinfo(fs);
++      if (ret >= 0)
++        {
++          /* Clear the modified bit in the flags */
++
++          ff->ff_bflags &= ~FFBUFF_MODIFIED;
++        }
+     }
+ 
+ errout_with_lock:
+@@ -2907,16 +2937,15 @@
+           if (length == 0)
+             {
+               ret = fat_removechain(fs, shared->s_startcluster);
+-              if (ret < 0)
+-                {
+-                  goto errout_with_lock;
+-                }
+ 
+               shared->s_startcluster = 0;
+               shared->s_size         = 0;
+               fat_shared_reset_cursors(fs, shared);
+ 
+-              ret = fat_updatefsinfo(fs);
++              if (ret >= 0)
++                {
++                  ret = fat_updatefsinfo(fs);
++                }
+             }
+           else
+             {
+@@ -2975,21 +3004,23 @@
+               ret = fat_dirshrink(fs, direntry, length);
+             }
+ 
+-          if (ret >= 0)
++          /* Update the shared file state and reset attached cursors, since
++           * the chain was cut down from under them, FW89: also after an
++           * error: the directory entry has the new size, and the chain may
++           * be partly free.  fs_buffer may hold another sector than the
++           * directory's now.
++           */
++
++          if (length == 0)
+             {
+-              /* The truncation has completed without error.  Update the
+-               * shared file state and reset attached cursors, since the
+-               * chain was cut down from under them.  fs_buffer may hold
+-               * another sector than the directory's now.
+-               */
++              shared->s_startcluster = 0;
++            }
+ 
+-              if (length == 0)
+-                {
+-                  shared->s_startcluster = 0;
+-                }
++          shared->s_size = length;
++          fat_shared_reset_cursors(fs, shared);
+ 
+-              shared->s_size = length;
+-              fat_shared_reset_cursors(fs, shared);
++          if (ret >= 0)
++            {
+               ret = fat_updatefsinfo(fs);
+             }
+         }
+@@ -3086,6 +3117,14 @@
+ 
+   while (fdir->dir.fd_currsector && !found)
+     {
++      /* FW89: the error that ended the listing behind the last entry */
++
++      if (fdir->dir.fd_currsector < 0)
++        {
++          ret = (int)fdir->dir.fd_currsector;
++          goto errout_with_lock;
++        }
++
+       ret = fat_fscacheread(fs, fdir->dir.fd_currsector);
+       if (ret < 0)
+         {
+@@ -3208,19 +3247,28 @@
+ 
+               found = true;
+             }
++          else if (ret != -EINVAL && ret != -ENOSPC)
++            {
++              /* FW89: not a broken long name but one that can't be read */
++
++              fdir->dir = first;
++              goto errout_with_lock;
++            }
+         }
+ 
+       known = ch == DIR0_EMPTY || attribute != LDDIR_LFNATTR;
+ 
+       /* Set up the next directory index */
+ 
+-      if (fat_nextdirentry(fs, &fdir->dir) != OK)
++      ret = fat_nextdirentry(fs, &fdir->dir);
++      if (ret != OK)
+         {
+           /* FW89: the last entry of a directory without a free one behind
+-           * it: this one counts, and the next read finds the end.
++           * it: this one counts, and the next read finds the end, or the
++           * error.
+            */
+ 
+-          fdir->dir.fd_currsector = 0;
++          fdir->dir.fd_currsector = ret == -ENOSPC ? 0 : ret;
+         }
+     }
+ 
+@@ -3437,6 +3485,13 @@
+         }
+     }
+ 
++  /* FW89: what an operation couldn't write gets a last try */
++
++  if ((flags & MNT_FORCE) == 0 && fat_checkmount(fs) == OK)
++    {
++      fat_updatefsinfo(fs);
++    }
++
+   /* Unmount ... close the block driver */
+ 
+   if (fs->fs_blkdriver)
+@@ -3748,6 +3803,8 @@
+       ret = fat_hwwrite(fs, direntry, ++dirsector, 1);
+       if (ret < 0)
+         {
++          fs->fs_currentsector = -1;
++          fat_removechain(fs, dircluster);
+           goto errout_with_lock;
+         }
+     }
+diff --git a/fs/fat/fs_fat32dirent.c b/fs/fat/fs_fat32dirent.c
+--- a/fs/fat/fs_fat32dirent.c
++++ b/fs/fat/fs_fat32dirent.c
+@@ -1337,9 +1337,10 @@
+ 
+       /* No... get the next directory index and try again */
+ 
+-      if (fat_nextdirentry(fs, &dirinfo->dir) != OK)
++      ret = fat_nextdirentry(fs, &dirinfo->dir);
++      if (ret != OK)
+         {
+-          return -ENOENT;
++          return ret == -ENOSPC ? -ENOENT : ret;
+         }
+     }
+ }
+@@ -1579,7 +1580,7 @@
+       ret = fat_fscacheread(fs, dirinfo->dir.fd_currsector);
+       if (ret < 0)
+         {
+-          return ret;
++          break;
+         }
+ 
+       /* Get a pointer to the directory entry */
+@@ -1664,7 +1665,8 @@
+                * alias and all of the meat about the file or directory.
+                */
+ 
+-              if (fat_nextdirentry(fs, &dirinfo->dir) != OK)
++              ret = fat_nextdirentry(fs, &dirinfo->dir);
++              if (ret != OK)
+                 {
+                   break;
+                 }
+@@ -1674,7 +1676,7 @@
+               ret = fat_fscacheread(fs, dirinfo->dir.fd_currsector);
+               if (ret < 0)
+                 {
+-                  return ret;
++                  break;
+                 }
+ 
+               /* Get a pointer to the directory entry */
+@@ -1736,15 +1738,18 @@
+       /* Continue at the next directory entry */
+ 
+ next_entry:
+-      if (fat_nextdirentry(fs, &dirinfo->dir) != OK)
++      ret = fat_nextdirentry(fs, &dirinfo->dir);
++      if (ret != OK)
+         {
+           break;
+         }
+     }
+ 
++  /* FW89: a name that isn't found may be in what can't be read */
++
+   if (!found)
+     {
+-      return -ENOENT;
++      return ret == OK || ret == -ENOSPC ? -ENOENT : ret;
+     }
+ 
+   *exact          = false;
+@@ -1781,15 +1786,16 @@
+   uint8_t sfname[DIR_MAXFNAME];
+   bool exact;
+   bool found;
++  int longret;
+   int ret;
+ 
+-  ret = fat_findlfnentry(fs, dirinfo, &exact);
+-  if (ret == OK && exact)
++  longret = fat_findlfnentry(fs, dirinfo, &exact);
++  if (longret == OK && exact)
+     {
+       return OK;
+     }
+ 
+-  found   = ret == OK;
++  found   = longret == OK;
+   longdir = dirinfo->dir;
+   longseq = dirinfo->fd_seq;
+ 
+@@ -1836,7 +1842,7 @@
+       ret = fat_fscacheread(fs, longseq.ds_sector);
+     }
+ 
+-  return ret;
++  return !found && ret == -ENOENT ? longret : ret;
+ }
+ #endif
+ 
+@@ -2387,9 +2393,10 @@
+ 
+       /* Read next directory entry */
+ 
+-      if (fat_nextdirentry(fs, &fdir->dir) != OK)
++      ret = fat_nextdirentry(fs, &fdir->dir);
++      if (ret < 0)
+         {
+-          return -ENOENT;
++          return ret;
+         }
+ 
+       /* Make sure that the directory sector into the sector cache */
+@@ -2732,9 +2739,10 @@
+ 
+       /* Read next directory entry */
+ 
+-      if (fat_nextdirentry(fs, &dirinfo->dir) != OK)
++      ret = fat_nextdirentry(fs, &dirinfo->dir);
++      if (ret < 0)
+         {
+-          return -ENOENT;
++          return ret;
+         }
+ 
+       /* Make sure that the sector containing the directory entry is in the
+@@ -3155,7 +3163,7 @@
+       /* Try to extend the cluster chain for this directory */
+ 
+       prevcluster = cluster;
+-      cluster     = fat_extendchain(fs, dirinfo->dir.fd_currcluster);
++      cluster     = fat_createchain(fs);
+ 
+       if (cluster <= 0)
+         {
+@@ -3183,12 +3191,24 @@
+           ret = fat_hwwrite(fs, fs->fs_buffer, sector, 1);
+           if (ret < 0)
+             {
++              fs->fs_currentsector = -1;
++              fat_removechain(fs, cluster);
+               return ret;
+             }
+ 
+           sector++;
+         }
+ 
++      /* FW89: only now it joins the directory, which never has entries of
++       * what the cluster held before.
++       */
++
++      ret = fat_putcluster(fs, dirinfo->dir.fd_currcluster, cluster);
++      if (ret < 0)
++        {
++          return ret;
++        }
++
+       /* Start the search again */
+ 
+       cluster = prevcluster;
+@@ -3510,7 +3530,7 @@
+     {
+       /* Most likely, some element of the path does not exist. */
+ 
+-      return -ENOENT;
++      return ret == -ENOTDIR || ret == -EINVAL ? -ENOENT : ret;
+     }
+ 
+   /* Check if this is a FAT12/16 root directory */
+diff --git a/fs/fat/fs_fat32util.c b/fs/fat/fs_fat32util.c
+--- a/fs/fat/fs_fat32util.c
++++ b/fs/fat/fs_fat32util.c
+@@ -554,6 +554,7 @@
+        * partition number.
+        */
+ 
++      int err = -EINVAL;
+       int i;
+ 
+       for (i = 0; i < 4; i++)
+@@ -589,13 +590,12 @@
+ 
+               ferr("ERROR: Failed to read sector %ld: %d\n",
+                    (long)fs->fs_fatbase, ret);
+-              continue;
++              err = ret;
+             }
+ 
+           /* Check if this is a boot record */
+ 
+-          ret = fat_checkbootrecord(fs);
+-          if (ret == OK)
++          else if (fat_checkbootrecord(fs) == OK)
+             {
+               /* Break out of the loop if a valid boot record is found */
+ 
+@@ -617,7 +617,7 @@
+       if (i > 3)
+         {
+           ferr("ERROR: No valid boot record\n");
+-          ret = -EINVAL;
++          ret = err;
+           goto errout_with_buffer;
+         }
+     }
+@@ -839,6 +839,8 @@
+ 
+ off_t fat_getcluster(struct fat_mountpt_s *fs, uint32_t clusterno)
+ {
++  int ret;
++
+   /* Verify that the cluster number is within range */
+ 
+   if (clusterno >= 2 && clusterno < fs->fs_nclusters + 2)
+@@ -865,11 +867,12 @@
+ 
+               /* Read the sector at this offset */
+ 
+-              if (fat_fscacheread(fs, fatsector) < 0)
++              ret = fat_fscacheread(fs, fatsector);
++              if (ret < 0)
+                 {
+                   /* Read error */
+ 
+-                  break;
++                  return ret;
+                 }
+ 
+               /* Get the first, LS byte of the cluster from the FAT */
+@@ -887,11 +890,12 @@
+                   fatsector++;
+                   fatindex = 0;
+ 
+-                  if (fat_fscacheread(fs, fatsector) < 0)
++                  ret = fat_fscacheread(fs, fatsector);
++                  if (ret < 0)
+                     {
+                       /* Read error */
+ 
+-                      break;
++                      return ret;
+                     }
+                 }
+ 
+@@ -931,11 +935,12 @@
+                                        SEC_NSECTORS(fs, fatoffset);
+               unsigned int fatindex  = fatoffset & SEC_NDXMASK(fs);
+ 
+-              if (fat_fscacheread(fs, fatsector) < 0)
++              ret = fat_fscacheread(fs, fatsector);
++              if (ret < 0)
+                 {
+                   /* Read error */
+ 
+-                  break;
++                  return ret;
+                 }
+ 
+               return FAT_GETFAT16(fs->fs_buffer, fatindex);
+@@ -950,11 +955,12 @@
+                                        SEC_NSECTORS(fs, fatoffset);
+               unsigned int fatindex  = fatoffset & SEC_NDXMASK(fs);
+ 
+-              if (fat_fscacheread(fs, fatsector) < 0)
++              ret = fat_fscacheread(fs, fatsector);
++              if (ret < 0)
+                 {
+                   /* Read error */
+ 
+-                  break;
++                  return ret;
+                 }
+ 
+               return FAT_GETFAT32(fs->fs_buffer, fatindex) & 0x0fffffff;
+@@ -965,7 +971,7 @@
+         }
+     }
+ 
+-  /* There is no cluster information, or an error occurred */
++  /* There is no cluster information */
+ 
+   return (off_t)-EINVAL;
+ }
+@@ -981,6 +987,8 @@
+ int fat_putcluster(struct fat_mountpt_s *fs, uint32_t clusterno,
+                    off_t nextcluster)
+ {
++  int ret;
++
+   /* Verify that the cluster number is within range.  Zero erases the
+    * cluster.
+    */
+@@ -1007,13 +1015,27 @@
+               fatoffset = (clusterno * 3) / 2;
+               fatsector = fs->fs_fatbase + SEC_NSECTORS(fs, fatoffset);
+ 
++              /* FW89: half of an entry that lies in two sectors isn't changed
++               * when the other half can't be read.
++               */
++
++              if ((fatoffset & SEC_NDXMASK(fs)) == fs->fs_hwsectorsize - 1)
++                {
++                  ret = fat_fscacheread(fs, fatsector + 1);
++                  if (ret < 0)
++                    {
++                      return ret;
++                    }
++                }
++
+               /* Make sure that the sector at this offset is in the cache */
+ 
+-              if (fat_fscacheread(fs, fatsector) < 0)
++              ret = fat_fscacheread(fs, fatsector);
++              if (ret < 0)
+                 {
+                   /* Read error */
+ 
+-                  break;
++                  return ret;
+                 }
+ 
+               /* Get the LS byte first handling the 12-bit alignment within
+@@ -1054,11 +1076,12 @@
+                    */
+ 
+                   fs->fs_dirty = true;
+-                  if (fat_fscacheread(fs, fatsector) < 0)
++                  ret = fat_fscacheread(fs, fatsector);
++                  if (ret < 0)
+                     {
+                       /* Read error */
+ 
+-                      break;
++                      return ret;
+                     }
+                 }
+ 
+@@ -1091,11 +1114,12 @@
+                                        SEC_NSECTORS(fs, fatoffset);
+               unsigned int fatindex  = fatoffset & SEC_NDXMASK(fs);
+ 
+-              if (fat_fscacheread(fs, fatsector) < 0)
++              ret = fat_fscacheread(fs, fatsector);
++              if (ret < 0)
+                 {
+                   /* Read error */
+ 
+-                  break;
++                  return ret;
+                 }
+ 
+               FAT_PUTFAT16(fs->fs_buffer, fatindex, nextcluster & 0xffff);
+@@ -1110,11 +1134,12 @@
+               unsigned int fatindex  = fatoffset & SEC_NDXMASK(fs);
+               uint32_t     val;
+ 
+-              if (fat_fscacheread(fs, fatsector) < 0)
++              ret = fat_fscacheread(fs, fatsector);
++              if (ret < 0)
+                 {
+                   /* Read error */
+ 
+-                  break;
++                  return ret;
+                 }
+ 
+               /* Keep the top 4 bits */
+@@ -1382,7 +1407,7 @@
+     {
+       /* Yes, then we will have to read the next sector */
+ 
+-      dir->fd_currsector++;
++      off_t nextsector = dir->fd_currsector + 1;
+ 
+       /* For FAT12/16, the root directory is a group of sectors relative
+        * to the first sector of the fat volume.
+@@ -1446,10 +1471,12 @@
+               /* Initialize for new cluster */
+ 
+               dir->fd_currcluster = cluster;
+-              dir->fd_currsector  = fat_cluster2sector(fs, cluster);
++              nextsector          = fat_cluster2sector(fs, cluster);
+               ndx                 = 0;
+             }
+         }
++
++      dir->fd_currsector = nextsector;
+     }
+ 
+   /* Save the new index into dir->fd_currsector */
+@@ -1936,6 +1963,9 @@
+       ret = fat_hwread(fs, fs->fs_buffer, sector, 1);
+       if (ret < 0)
+         {
++          /* FW89: the buffer holds neither sector now */
++
++          fs->fs_currentsector = -1;
+           return ret;
+         }
+ 
+@@ -2019,6 +2049,10 @@
+       ret = fat_hwread(fs, ff->ff_buffer, sector, 1);
+       if (ret < 0)
+         {
++          /* FW89: the buffer holds neither sector now */
++
++          ff->ff_bflags     &= ~FFBUFF_VALID;
++          ff->ff_cachesector = 0;
+           return ret;
+         }
+ 
+@@ -2133,16 +2167,23 @@
+   if (fs->fs_type == FSTYPE_FAT12)
+     {
+       off_t sector;
++      off_t next;
+ 
+       /* Examine every cluster in the fat */
+ 
+       for (sector = 2; sector < fs->fs_nclusters + 2; sector++)
+         {
++          next = fat_getcluster(fs, sector);
++          if (next < 0)
++            {
++              return next;
++            }
++
+           /* If the cluster is unassigned, then increment the count of free
+            * clusters
+            */
+ 
+-          if ((uint16_t)fat_getcluster(fs, sector) == 0)
++          if (next == 0)
+             {
+               nfreeclusters++;
+             }
+diff --git a/fs/vfs/fs_close.c b/fs/vfs/fs_close.c
+--- a/fs/vfs/fs_close.c
++++ b/fs/vfs/fs_close.c
+@@ -131,27 +131,21 @@
+                           g_fs_profile.closes);
+         }
+ 
+-      /* And release the inode */
+-
+-      if (ret >= 0)
+-        {
+ #ifdef CONFIG_FS_NOTIFY
+-          if (path != NULL)
++      if (path != NULL)
++        {
++          if (ret >= 0)
+             {
+               notify_close(path, filep->f_oflags);
+-              lib_put_pathbuffer(path);
+             }
+-#endif
+ 
+-          inode_release(inode);
+-        }
+-#ifdef CONFIG_FS_NOTIFY
+-      else if (path != NULL)
+-        {
+           lib_put_pathbuffer(path);
+         }
+ #endif
+ 
++      /* FW89: release the inode, also after an error: the file is gone */
++
++      inode_release(inode);
+       filep->f_inode = NULL;
+     }
+ 

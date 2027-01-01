@@ -3,7 +3,8 @@
  * Java on the host for test/ui/j2me-output.walk: the real javad with a model of the VM. The first
  * run prints a line and goes on until it is stopped, the second ends without printing, the third
  * prints while it runs and ends by itself, the fourth prints on when it is stopped, the fifth
- * nothing, the sixth more than the screen holds. A MIDlet fills the screen with one colour and
+ * nothing, the sixth more than the screen holds, the seventh and the eighth print and end by
+ * themselves once a dialog is on the screen. A MIDlet fills the screen with one colour and
  * ends. The UI's bus endpoint is opened here, and its events reach the apps at every tick, as
  * ui/port does on the phone.
  */
@@ -27,6 +28,7 @@ uint32_t vm_last_ms;
 static sem_t stop;
 static int runs;
 static atomic_uint ticks; /* the UI's */
+static atomic_bool asked; /* a dialog is on the screen */
 
 /* Until the UI has taken in what the run did, however busy the PC is. */
 static void seen_by_ui(void) {
@@ -81,6 +83,12 @@ int vm_run(struct bus *b, const char *path, const char *main) {
 		}
 		print(b, "the last line, по-русски\n");
 		return 0;
+	case 7:
+	case 8:
+		print(b, "until it is asked about\n");
+		for (int i = 0; i < 20000 && !atomic_load(&asked); i++)
+			usleep(1000);
+		return 0;
 	default:
 		print(b, "the only line\n");
 		seen_by_ui();
@@ -129,6 +137,7 @@ uint32_t __wrap_ui_core_tick(void) {
 	struct bus_msg m;
 	while (bus_recv(sdk_port_bus(), &m, 0) >= 0)
 		ui_sdk_bus_in(&m);
+	atomic_store(&asked, ui_front() && ui_front()->ov == UI_OV_DIALOG);
 	atomic_fetch_add(&ticks, 1);
 	return __real_ui_core_tick();
 }

@@ -7,6 +7,8 @@
  */
 #include "crystal.h"
 
+#include <errno.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,26 +21,32 @@ enum { TOLD_STEPS = 256 }; /* about 1.3 ppm */
 
 static struct l1_afc_cal cal;
 static enum l1_afc_status status = L1_AFC_NOT_READ;
+static bool loaded;
 
 static void load(void) {
 	static uint8_t model_bytes[L1_AFC_MODEL_SIZE], state_bytes[L1_AFC_STATE_SIZE];
 	static struct l1hw_cal_block curve_block;
 	struct l1_afc_src model = {.data = model_bytes}, state = {.data = state_bytes}, curve = {0};
-	model.found = !l1hw_cal_eefull(L1_AFC_MODEL_ID, model_bytes, sizeof(model_bytes), &model.size,
+	int model_ret = l1hw_cal_eefull(L1_AFC_MODEL_ID, model_bytes, sizeof(model_bytes), &model.size,
 	        &model.version);
-	state.found = !l1hw_cal_eefull(L1_AFC_STATE_ID, state_bytes, sizeof(state_bytes), &state.size,
+	int state_ret = l1hw_cal_eefull(L1_AFC_STATE_ID, state_bytes, sizeof(state_bytes), &state.size,
 	        &state.version);
-	if (!l1hw_cal_eelite(L1_AFC_CURVE_ID, &curve_block))
+	int curve_ret = l1hw_cal_eelite(L1_AFC_CURVE_ID, &curve_block);
+	model.found = !model_ret;
+	state.found = !state_ret;
+	if (!curve_ret)
 		curve = (struct l1_afc_src){curve_block.data, curve_block.size, curve_block.version, true};
+	if (status == L1_AFC_NOT_READ)
+		l1hw_afc_init();
 	status = l1_afc_parse(&model, &state, &curve, &cal);
-	l1hw_afc_init();
+	loaded = model_ret != -EAGAIN && state_ret != -EAGAIN && curve_ret != -EAGAIN;
 }
 
 void crystal_tune(int dk) {
 	static int told = -TOLD_STEPS;
 	if (telephony_radio_on())
 		return;
-	if (status == L1_AFC_NOT_READ)
+	if (!loaded)
 		load();
 	int value = L1_AFC_DEFAULT;
 	if (status == L1_AFC_OK && dk)

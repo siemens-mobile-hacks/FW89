@@ -34,4 +34,16 @@ enum catalog_channel {
 	CATALOG_STABLE_PLAN = 8,
 	CATALOG_TESTING_PLAN = 16,
 };
-int fw89_catalog_channels(char *data, size_t len, const char *model);
+struct catalog_build {
+	const char *commit, *name;
+	bool testing;
+};
+
+/* What the server has for a phone. Older servers give no names. */
+struct catalog_channels {
+	int mask; /* enum catalog_channel */
+	struct catalog_build *builds;
+	unsigned count;
+};
+/* The caller frees builds and then the response, as above. */
+int fw89_catalog_channels(struct catalog_channels *out, char *data, size_t len, const char *model);

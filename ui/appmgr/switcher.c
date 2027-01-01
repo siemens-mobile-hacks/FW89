@@ -28,7 +28,7 @@ bool sw_closable(const struct sw_view *v, unsigned i) {
 	if (i >= v->n || v->run[i] == v->idle || v->run[i]->pinned)
 		return false;
 	const fw89_screen *s = v->run[i]->top;
-	return !s || s->ov != UI_OV_PROGRESS || s->progress.cancelled != sdk_store_screen_closed;
+	return !s || s->ov != UI_OV_PROGRESS || s->progress.cancelled != sdk_store_progress_hidden;
 }
 
 static const char *name_of(const struct fw89_app *a) {

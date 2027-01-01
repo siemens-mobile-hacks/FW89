@@ -70,6 +70,7 @@ int main(void) {
 	s = CPHS("\x10", "\x80", 1, " ", 1);
 	assert(s.kinds == 1 && !s.count[VOICE] && s.drop);
 	assert(!CPHS("\x11", "\x00", 1, "A", 1).drop && CPHS("\x11", "\x00", 1, "A", 1).kinds == 1);
+	assert(CPHS("\x11", "\x00", 1, NULL, 0).drop); /* the text is cut off */
 	assert(!CPHS("\x91", "\x00", 0, NULL, 0).kinds && CPHS("\x91", "\x00", 0, NULL, 0).drop);
 	assert(!CPHS("\x11", "\x01", 0, NULL, 0).kinds && !CPHS("\x12", "\x00", 0, NULL, 0).kinds);
 

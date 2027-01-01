@@ -681,6 +681,7 @@ static void ssh_activate(fw89_screen *s, unsigned row) {
 	if (rc < 0) {
 		const char *msg = rc == -ENOPKG ? "settings.ssh_get" :
 		                  rc == -ENOENT && row == 2 ? "settings.ssh_empty" :
+		                  !row && bt->status.ssh ? "settings.ssh_busy" :
 		                  bt->keys_only ? "settings.ssh_no_keys" : "settings.bt_ssh_error";
 		fw89_error_show(fw89_tr(msg));
 	}
@@ -1078,6 +1079,8 @@ static void bt_poll(void *ctx) {
 	}
 	if (next.link != FW89_BT_CONNECTED && bt->child)
 		fw89_screen_pop(bt->child);
+	else if (bt->child && next.ssh != bt->status.ssh) /* its last command has ended */
+		fw89_screen_rebuild(bt->child);
 	if (bt->querying && !active(&next)) {
 		bt->querying = false;
 		if (next.link == FW89_BT_LINK_ERROR)

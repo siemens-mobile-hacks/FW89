@@ -236,7 +236,7 @@ card. It writes `board.h`, `board.c` and `defconfig.fragment`, no `flashmap.json
 |---|---|---|
 | `R65` | `boardgen.py` | each board's hardware ID (0: unknown) and mobile type |
 | `R65_BSP` | `boardgen.py` | BSP aliases for phones without their own board |
-| `R65_MAPS`, `SGOLD_MAPS`, `SGOLD_APPS`, `SGOLD_DISK`, `SGOLD_CHUNKS` | `boardgen.py` | the stock flash layouts and what FW89 puts in them |
+| `R65_MAPS`, `SGOLD_MAPS`, `SGOLD_APPS`, `SGOLD_DISK`, `SGOLD_CHUNKS`, `SGOLD_IDS` | `boardgen.py` | the stock flash layouts and what FW89 puts in them |
 | `SGOLD_BOOTCORE_VERSIONS`, `SGOLD_GENERIC_TEMPLATE` | `boardgen.py` | the accepted bootcores; the board an unknown phone starts from |
 | `R65_DISPLAY` | `r65_display.py` | display bridge, panel and size |
 | `R65_CARD_SLOT`, `R65_BATTERY`, `R65_LIGHT`, `R65_CHARGE` and others | `r65_stock.py` | what each stock does: card, battery calibration, lights, switch-off, charging |

@@ -152,8 +152,8 @@ listening on the PC's loopback address, add `--allow-host` and browse to
 `adb shell fw89 net status` should show `adb0` at `10.89.0.15/24`, two routes via
 `10.89.0.2` and DNS at `10.89.0.3`. Only one ADB or Bluetooth **PC as gateway**
 session can own the routes. Stop sharing with Ctrl+C or disconnect the cable.
-The phone releases the interface and restores the previous DNS and routing, so
-cellular data can resume if enabled.
+The phone releases the interface and restores the routing and the operator's DNS
+server, also when that changed during the session, so cellular data can resume if enabled.
 
 The tool uses `adb shell -T fw89 adb internet`. Both ends exchange `FW89-INTERNET/1`
 followed by LF, starting with the PC. Each frame has a two-byte big-endian length and
@@ -257,6 +257,10 @@ directory during replacement. If installation fails, FW89 tries to restore the o
 If that also fails, look for `.adb-*.old` in the destination directory. The two renames
 are separate operations, so a power loss between them can also leave a backup.
 
+An upload goes to `.adb-NUMBER` in the destination directory until it is complete. A restart in
+the middle leaves that file, and the next upload to the directory removes it. Files of uploads that
+still run and `.old` backups stay.
+
 FW89 advertises `sendrecv_v2` and `sendrecv_v2_lz4` over serial, USB and Bluetooth PAN.
 The ADB client can select LZ4 for file contents. To request it explicitly, run
 
@@ -290,7 +294,9 @@ Select a device with `adb -s SERIAL` when several are present.
 
 Each connection supports five active streams and three reverse listeners. Each stream waits
 for its own write acknowledgement. Commands run in separate NuttX tasks. A disconnect closes
-their pipes. An already running operation may finish after its client goes away. Interactive
+their pipes. An already running operation may finish after its client goes away. Input that a command
+no longer reads is acknowledged and dropped, and its last output and exit status still arrive. A
+forwarded connection that the phone's server doesn't take within 10 seconds is refused. Interactive
 mode is a line editor, with the [debug console's](debug-console.md) command set. The log
 reader has its own cursor, reports overwritten bytes, and never forces a flash write.
 File metadata, Android apps, package management, Binder and JDWP are outside the protocol subset.
@@ -300,6 +306,7 @@ File metadata, Android apps, package management, Binder and JDWP are outside the
 The Linux host tests use an isolated adb server and a temporary HOME. Configure with adb on
 PATH and pySerial available to the Python interpreter. With libslirp installed, they also
 exercise the Internet relay against a local UDP server with loopback access off and on.
+`adb-raw` and `adb-usb-restart` speak the protocol themselves and need no adb tool.
 
 ```sh
 cmake -S test/host/adb -B build/adb-host

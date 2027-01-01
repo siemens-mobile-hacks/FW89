@@ -125,9 +125,12 @@ public class TextField extends Item {
 	}
 
 	int height(Form form, int w) {
-		int h = labelHeight(form, w);
-		h += Screen.drawWrapped(Item.dummyGraphics(), shownText(), 0, 0, w - 4, Integer.MAX_VALUE);
-		return h + 2;
+		return labelHeight(form, w) + boxHeight() + 1;
+	}
+
+	/* One line of text in its frame: the end of a longer one. */
+	private static int boxHeight() {
+		return Font.getDefaultFont().getHeight() + 2;
 	}
 
 	private String shownText() {
@@ -147,10 +150,12 @@ public class TextField extends Item {
 			y = Screen.drawWrapped(g, label, x, y, w, Integer.MAX_VALUE);
 		if (focused) {
 			g.setColor(0xd0e0ff);
-			g.fillRect(x, y, w, Font.getDefaultFont().getHeight() * 1);
+			g.fillRect(x, y, w, boxHeight());
 		}
+		g.setColor(0x808080);
+		g.drawRect(x, y, w - 1, boxHeight() - 1);
 		g.setColor(0);
-		g.drawString(clip(shownText(), g.getFont(), w - 8), x + 4, y, Graphics.TOP | Graphics.LEFT);
+		g.drawString(clip(shownText(), g.getFont(), w - 8), x + 4, y + 1, Graphics.TOP | Graphics.LEFT);
 	}
 
 	private static String clip(String s, Font f, int w) {

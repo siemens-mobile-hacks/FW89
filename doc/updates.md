@@ -92,7 +92,9 @@ checks the contents, writes flash and restarts.
    for the prompt. The CRCs are the updater's.
 2. `fw89_update_install()` draws the updater's screens in the phone's language and theme, because the
    updater has no fonts (it puts its numbers together from pictures of the digits), and makes the
-   request (`platform/updater.h`).
+   request (`platform/updater.h`). The pictures come from `ui/sdk/update_page.c`: on a small screen
+   the name gives way to the messages, and the last one (done, refused, failed) takes the place of
+   all but the title if it needs it.
 3. powerd refuses below 30 % battery, with a charger too: step 4 stops charging, and the updater
    doesn't charge. Else it does the restart's steps: Bluetooth and the radio off, audio stopped,
    settings and logs written, `sync()`.

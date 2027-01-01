@@ -763,38 +763,47 @@ static uint32_t record_end(const struct appstore *s, const struct appstore_modul
 	return reach_end(s, m->hot_va, m->hot_size);
 }
 
-/* The cheapest run of NEED bytes before TO (fewest blocks to erase): its address, or 0. */
+/* Whether another used page of AT's block is in [from, to). */
+static bool used_beside(const uint8_t *st, unsigned at, unsigned from, unsigned to, unsigned block) {
+	unsigned first = at - at % block, last = first + block;
+	for (unsigned i = from > first ? from : first; i < to && i < last; i++)
+		if (i != at && st[i] == PAGE_USED)
+			return true;
+	return false;
+}
+
+/* The cheapest run of NEED bytes before TO (fewest blocks to erase): its address, or 0. One pass over
+ * the pages, as a plan asks for every package on the UI thread. */
 static uint32_t find_run(struct appstore *s, const struct space *sp, uint32_t need, uint32_t to,
         unsigned *erases) {
 	uint32_t best = 0;
-	unsigned best_cost = ~0u;
-	for (unsigned k = 0; k < s->f.nspans; k++) {
+	unsigned best_cost = ~0u, n = need / APPSTORE_PAGE;
+	for (unsigned k = 0; k < s->f.nspans && best_cost; k++) {
 		const struct appstore_span *span = &s->f.span[k];
 		uint32_t end = span->start + span->size < to ? span->start + span->size : to;
-		if (span->readonly)
+		if (span->readonly || end <= span->start)
 			continue;
-		for (uint32_t a = span->start; a + need <= end && best_cost; a += APPSTORE_PAGE) {
-			unsigned cost = 0;
-			uint32_t last_block = ERASED;
-			bool ok = true;
-			for (uint32_t p = a; p < a + need; p += APPSTORE_PAGE) {
-				uint8_t st = sp->status[page_index(sp, p)];
-				if (st == PAGE_FREE)
-					continue;
-				uint32_t b = p - (p - span->start) % span->block;
-				if (st != PAGE_USED || !block_erasable(s, sp, b, span->block)) {
-					ok = false;
-					/* Skip past this page: no run through it can work. */
-					a = p;
-					break;
-				}
-				if (b != last_block) {
-					cost++;
-					last_block = b;
-				}
+		const uint8_t *st = sp->status + page_index(sp, span->start);
+		unsigned pages = (end - span->start) / APPSTORE_PAGE, block = span->block / APPSTORE_PAGE;
+		unsigned a = 0, cost = 0; /* the window is [a, p) */
+		bool erasable = false;
+		for (unsigned p = 0; p < pages && best_cost; p++) {
+			if (p % block == 0)
+				erasable = block_erasable(s, sp, span->start + p * APPSTORE_PAGE, span->block);
+			if (st[p] != PAGE_FREE && (st[p] != PAGE_USED || !erasable)) {
+				a = p + 1;
+				cost = 0;
+				continue;
 			}
-			if (ok && cost < best_cost) {
-				best = a;
+			if (st[p] == PAGE_USED && !used_beside(st, p, a, p, block))
+				cost++;
+			if (p + 1 - a > n) {
+				if (st[a] == PAGE_USED && !used_beside(st, a, a + 1, p + 1, block))
+					cost--;
+				a++;
+			}
+			if (p + 1 - a == n && cost < best_cost) {
+				best = span->start + a * APPSTORE_PAGE;
 				best_cost = cost;
 			}
 		}
@@ -1988,8 +1997,10 @@ static int stream_record(struct appstore *s, const struct appstore_part *part, a
 	int old = -1;
 	for (unsigned i = 0; i < s->n; i++)
 		if (s->live[i] && same_identity(&m, &s->rec[i])) {
-			if (part->managed && (!s->rec[i].managed || strcmp(s->rec[i].bundle, bundle) ||
-			                             elfload_version_cmp(s->rec[i].version, version) > 0))
+			if (part->managed &&
+			        (s->rec[i].managed ? strcmp(s->rec[i].bundle, bundle) ||
+			                                     elfload_version_cmp(s->rec[i].version, version) > 0
+			                           : !appstore_replaceable(s, &s->rec[i], s->e.core_version)))
 				return -EEXIST;
 			old = (int)i;
 		}
@@ -2051,6 +2062,7 @@ static int stream_record(struct appstore *s, const struct appstore_part *part, a
 				const struct hdr *was = hdr_of(s, &s->rec[old]);
 				if (!ret && was->used == h.used && !memcmp(was->receipt, h.receipt, 16) &&
 				        !memcmp(buf + META_OFF, at(s, addr + META_OFF), h.used - META_OFF)) {
+					s->kept[old] = 1;
 					free(buf);
 					free(symbols);
 					return 0;
@@ -2192,6 +2204,11 @@ void appstore_replacing(
 	memset(s->kept, 0, sizeof(s->kept));
 }
 
+static void simulate_drop(struct appstore *s, struct space *sp, unsigned i) {
+	s->live[i] = s->tomb[i] = 0;
+	memset(sp->status + page_index(sp, s->rec[i].addr), PAGE_USED, s->rec[i].size / APPSTORE_PAGE);
+}
+
 /* An old copy that its package's install may lose already; B links to none of its symbols. */
 static bool replaceable(const struct appstore *s, unsigned i, const struct build *b) {
 	const struct appstore_module *m = &s->rec[i];
@@ -2208,7 +2225,8 @@ static bool replaceable(const struct appstore *s, unsigned i, const struct build
 }
 
 /* Before allocate(): the packages being replaced go when SIZE bytes have no run of pages and would
- * have the room without them. */
+ * have one without them, maybe after others moved. If that wouldn't help they stay: a user who only
+ * wanted an update must not lose the app. */
 static int make_way(struct appstore *s, uint32_t size, uint32_t to, const struct build *b) {
 	if (!s->nreplacing || in_memory(s))
 		return 0;
@@ -2216,17 +2234,20 @@ static int make_way(struct appstore *s, uint32_t size, uint32_t to, const struct
 	int ret = space_init(s, &sp, 0, 0);
 	if (ret)
 		return ret;
-	bool fits = find_run(s, &sp, size, to, NULL) != 0;
+	bool gone[APPSTORE_MAX] = {false}, helps = false;
+	if (!find_run(s, &sp, size, to, NULL)) {
+		uint32_t end;
+		for (unsigned i = 0; i < s->n; i++)
+			if ((gone[i] = replaceable(s, i, b)))
+				simulate_drop(s, &sp, i);
+		helps = find_run(s, &sp, size, to, NULL) || movable_window(s, &sp, size, to, -1, ~0u, &end);
+		for (unsigned i = 0; i < s->n; i++)
+			if (gone[i])
+				s->live[i] = 1;
+	}
 	space_free(&sp);
-	uint32_t room, total;
-	appstore_space(s, &room, &total);
-	for (unsigned i = 0; i < s->n; i++)
-		if (replaceable(s, i, b))
-			room += s->rec[i].size;
-	if (fits || room < size)
-		return 0;
-	for (unsigned i = 0; i < s->n && !ret; i++)
-		if (replaceable(s, i, b))
+	for (unsigned i = 0; i < s->n && helps && !ret; i++)
+		if (gone[i])
 			ret = retire(s, i);
 	compute_states(s);
 	return ret;
@@ -2672,7 +2693,8 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
 	uint32_t old_data = !reader && old >= 0 ? hdr_of(s, &s->rec[old])->code_off : 0;
 	plan(&l, strings_len, 0, 0, 0, 0, count * (uint32_t)sizeof(struct sres), 0, 0, 0, bytes, old_data);
 	if (reader && (in_memory(s) || l.code != part_info->meta || l.size != part_info->size ||
-	                      (old >= 0 && part_info->managed && !s->rec[old].managed)))
+	                      (old >= 0 && part_info->managed &&
+	                              !appstore_replaceable(s, &s->rec[old], s->e.core_version))))
 		return -EPROTO;
 	bool in_place = false;
 	struct part *part = old >= 0 && l.code == old_data ? malloc((count + 1) * sizeof(*part)) : NULL;
@@ -3246,6 +3268,22 @@ bool appstore_has_package(const struct appstore *s, const char *bundle) {
 	return false;
 }
 
+bool appstore_replaceable(
+        const struct appstore *s, const struct appstore_module *m, const char *sdk) {
+	bool module = false;
+	if (m->managed)
+		return true;
+	for (unsigned i = 0; i < s->n; i++) {
+		const struct appstore_module *o = &s->rec[i];
+		if (!s->live[i] || o->kind == APPSTORE_RESOURCES || strcmp(o->bundle, m->bundle))
+			continue;
+		module = true;
+		if (!o->managed && (sdk_accepts(s->e.core_version, o) || sdk_accepts(sdk, o)))
+			return false;
+	}
+	return module;
+}
+
 const struct appstore_module *appstore_find(const struct appstore *s, const char *name) {
 	return live_named((struct appstore *)s, name, false);
 }
@@ -3427,7 +3465,8 @@ void appstore_reset(struct appstore *s, const struct appstore_module *m) {
 }
 
 int release_remove(struct appstore *s, unsigned i) {
-	if (i >= s->n || !s->live[i] || !s->rec[i].managed || readonly_copy(s, i))
+	if (i >= s->n || !s->live[i] || readonly_copy(s, i) ||
+	        !appstore_replaceable(s, &s->rec[i], s->e.core_version))
 		return -EPERM;
 	int ret = retire(s, i);
 	compute_states(s);
@@ -3444,11 +3483,6 @@ static void simulate_take(struct appstore *s, struct space *sp, uint32_t a, uint
 		memset(sp->status + page_index(sp, b), PAGE_FREE, span->block / APPSTORE_PAGE);
 	}
 	memset(sp->status + page_index(sp, a), PAGE_LIVE, size / APPSTORE_PAGE);
-}
-
-static void simulate_drop(struct appstore *s, struct space *sp, unsigned i) {
-	s->live[i] = s->tomb[i] = 0;
-	memset(sp->status + page_index(sp, s->rec[i].addr), PAGE_USED, s->rec[i].size / APPSTORE_PAGE);
 }
 
 /* A large replacement can share its first or last erase block with a
@@ -3516,7 +3550,7 @@ static int simulate_replace(struct appstore *s, struct space *sp, struct release
 	struct appstore_module *m = &s->rec[old];
 	struct appstore_part *p = &item->part;
 	const struct appstore_span *span = &s->f.span[span_of(s, m->addr)];
-	if (m->addr + p->size > span->start + span->size)
+	if (!m->managed || m->addr + p->size > span->start + span->size)
 		return 0;
 	uint32_t block = span->block, first = m->addr / block * block;
 	uint32_t end = replacement_end(m->addr, p->size, block);
@@ -3563,6 +3597,7 @@ static int simulate_replace(struct appstore *s, struct space *sp, struct release
 	return 0;
 }
 
+/* An app that doesn't run today can't keep others from their update. */
 static int simulate(struct appstore *s, struct space *sp, struct release *r,
         const struct appstore_env *target, const struct appstore *original) {
 	int ret;
@@ -3576,6 +3611,7 @@ static int simulate(struct appstore *s, struct space *sp, struct release *r,
 		struct appstore_module *m = &s->rec[i];
 		if (!s->live[i] || m->kind >= APPSTORE_RESOURCES)
 			continue;
+		const bool dead = m->state == APPSTORE_REBUILD;
 		if (r->firmware) {
 			struct build b = relink_build(s, m);
 			char provider[NAME_FIELD], min[16];
@@ -3583,8 +3619,11 @@ static int simulate(struct appstore *s, struct space *sp, struct release *r,
 			for (unsigned j = 0; requirement(m->manifest, m->manifest_len, j, provider, min); j++)
 				if (!strcmp(provider, "core") && elfload_version_cmp(r->sdk, min) < 0)
 					bad = true;
-			if (bad && !r->remove[i])
+			if (bad && !r->remove[i] && !dead) {
+				const char *title = appstore_title(m->manifest, m->manifest_len);
+				snprintf(r->blocked, sizeof(r->blocked), "%s", title ? title : m->name);
 				return -EPROTO;
+			}
 			relink[i] = !r->remove[i] && !bad && core_moved(s, m);
 		}
 		if (r->remove[i])
@@ -3601,6 +3640,10 @@ static int simulate(struct appstore *s, struct space *sp, struct release *r,
 				if (r->items[k].install && r->items[k].old == (int)j &&
 				        r->items[k].part.kind == APPSTORE_LIBRARY)
 					replaced = true;
+			if (dead) { /* it may get back what it misses, but never another SDK */
+				after[i] |= !relink[i] && links_to(m, name) && sdk_accepts(s->e.core_version, m);
+				continue;
+			}
 			if (!replaced)
 				return -EBUSY;
 			if (links_to(m, name)) {
@@ -3625,6 +3668,7 @@ static int simulate(struct appstore *s, struct space *sp, struct release *r,
 					for (unsigned i = 0; i < n; i++)
 						if (s->live[i] && !moves[i] && !r->remove[i] &&
 						        s->rec[i].kind < APPSTORE_RESOURCES &&
+						        sdk_accepts(s->e.core_version, &s->rec[i]) &&
 						        links_to(&s->rec[i], s->rec[j].name))
 							moves[i] = changed = true;
 			if (!changed)

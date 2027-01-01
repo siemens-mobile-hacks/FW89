@@ -41,7 +41,11 @@ struct fw89_picture_info {
 enum fw89_picture_mode {
 	FW89_PICTURE_MODE_FIT,     /* scaled to fit the box */
 	FW89_PICTURE_MODE_PREVIEW, /* only the small picture inside a JPEG, at once */
-	FW89_PICTURE_MODE_FAST     /* a JPEG without the second scaling: up to twice the box */
+	FW89_PICTURE_MODE_FAST,    /* a JPEG without the second scaling: up to twice the box */
+	/* Since 1.2. The small picture inside a JPEG if there is one, else the first frame, scaled to
+	   fit. The box is for the picture turned upright (info.quarter_turns), and an animation counts
+	   as a still, so that nothing after the frame is read. */
+	FW89_PICTURE_MODE_THUMBNAIL
 };
 #define FW89_STRUCT_V_PICTURE_OPTIONS 1
 struct fw89_picture_options {
@@ -74,7 +78,7 @@ void fw89_picture_close(struct fw89_picture *picture);
 const char *fw89_picture_format_name(enum fw89_picture_format format);
 
 /* Worker only. Probes file contents and returns the format, dimensions and features. No pixel
- * decode is required. */
+ * decode is required, but counting an animation's frames reads the whole file. */
 int fw89_picture_get_info(const char *path, struct fw89_picture_info *out);
 
 /* Worker only. Decodes into the current buffer and wraps to frame zero. A still image is unchanged.

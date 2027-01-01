@@ -123,7 +123,9 @@ the header's region**: the chip refuses the second program and every uninstall f
   [updated in place](#updating-in-place); and when packages are
   installed again and a new one finds no free run of pages, the old copies of all packages still to
   come are removed at once (`appstore_replacing()`), except modules just found unchanged. A power cut
-  then leaves them to install again.
+  then leaves them to install again. They stay if the new one would have no room without them either,
+  for example because its erase blocks hold parts of apps that can't move: the install fails then, and the
+  old version still runs.
 - **Removing:** the dead word is written. A record in a flasher-only piece can't be written, so a
   tombstone record (kind 5) in a writable piece hides it.
 - **Nothing is on a disk.** The store's whole state is these records. Pages that hold anything else
@@ -221,7 +223,7 @@ A move or relink changes each kept word in a copy of the record and writes the c
 |---|---|
 | ready | linked against what is installed |
 | waiting for X | a library is missing or too old; linked when it arrives |
-| needs rebuild | an import is gone or a structure changed; the other modules keep working |
+| needs rebuild | an import is gone or a structure changed, or it is for another SDK ("Not for this firmware"); the other modules keep working |
 | stale | relinked at the next chance |
 
 Install order is free, circular dependencies are refused, and the last install of a name wins.
@@ -450,8 +452,9 @@ Files shows `/app/packages` as the drive Apps, a row for each package, and `/app
 
 **Reading a file gives a package that installs again,** on this phone or another. It is made from
 the records as it is read (`lib/appstore/src/emit.c`): any range on its own, the store held for at
-most 16 KiB at a time, nothing built in RAM. A move or relink meanwhile gives the same bytes; an
-update gives `-EIO`. The result differs from the original module in form only: one section per
+most 16 KiB at a time, nothing built in RAM. Its modules are copied as they are linked at their
+place, so after a move, a relink or an update meanwhile every further read gives `-EIO` and the copy
+has to start again. The result differs from the original module in form only: one section per
 region, branches inside a region already linked, pointers into the module relative to their region's
 section, no debug sections, and a `.pkg89` stored without compression. Each member's CRC-32
 follows its bytes (a data descriptor; the manifest's is in its header) and is summed while they are

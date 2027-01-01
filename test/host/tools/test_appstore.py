@@ -34,8 +34,8 @@ CORE = ['core_add', 'core_mul', 'core_take_app', 'core_value', 'memcpy', 'printf
 HAVE_TOOLS = shutil.which('arm-none-eabi-gcc') and shutil.which('qemu-arm')
 # storerun.elf under qemu-arm. Its store arena (the area's flash, the windows) is at a fixed place
 # below the code.
-ARM_FLAGS = ['-mcpu=arm926ej-s', '-marm', '-O1', '-g', '-std=c17', '-Wall', '-Wextra', '-Werror',
-             '--specs=rdimon.specs', '-Wl,-Ttext-segment=0x200000',
+ARM_FLAGS = ['-mcpu=arm926ej-s', '-marm', '-O1', '-g', '-std=c17', '-D_POSIX_C_SOURCE=200809L',
+             '-Wall', '-Wextra', '-Werror', '--specs=rdimon.specs', '-Wl,-Ttext-segment=0x200000',
              '-Wl,--section-start=.store_arena=0x100000']
 
 
@@ -166,6 +166,7 @@ class AppStore(unittest.TestCase):
             '"-Wall", "-Werror"]}' % headers)
         (cls.sdk / 'exports.txt').write_text('core 0.44\n' + '\n'.join(sorted(CORE)) + '\n')
         srcs = [HARNESS / 'storerun.c', ROOT / 'lib/appstore/src/emit.c',
+                ROOT / 'lib/appstore/src/release.c',
                 ROOT / 'lib/appstore/src/relocs.c'] + [
             lib / 'src' / f'{lib.name}.c' for lib in LIBS]
         incs = [f'-I{lib / "include"}' for lib in LIBS]
@@ -182,17 +183,30 @@ class AppStore(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def build(self, out, *sources, defines=(), opts=(), thumb=False):
+    def build(self, out, *sources, defines=(), opts=(), thumb=False, sdk=None):
+        """SDK: a version other than the fixture core's."""
         if out in self.mods:
             return self.mods[out]
+        folder = self.sdk
+        if sdk:
+            folder = self.tmp / f'sdk-{sdk}'
+            if not folder.exists():
+                shutil.copytree(self.sdk, folder)
+                major, minor = sdk.split('.')
+                (folder / 'include/fw89/version.h').write_text(
+                    f'#define FW89_SDK_VERSION_MAJOR {major}\n#define FW89_SDK_VERSION_MINOR {minor}\n')
+                for name in 'sdk.json', 'exports.txt':
+                    path = folder / name
+                    path.write_text(path.read_text().replace(str(self.sdk), str(folder))
+                                    .replace('core 0.44', f'core {sdk}'))
         objs = []
         for src in sources:
             path = MODULES / src if (MODULES / src).exists() else ELF_MODULES / src
             obj = self.tmp / f'{out}-{Path(src).stem}.o'
-            run(sys.executable, FW89PKG, 'cc', '--sdk', self.sdk, *defines, '-c', path, '-o', obj)
+            run(sys.executable, FW89PKG, 'cc', '--sdk', folder, *defines, '-c', path, '-o', obj)
             objs.append(obj)
         elf = self.tmp / f'{out}.elf'
-        run(sys.executable, FW89PKG, 'elf', '--sdk', self.sdk, '-o', elf, *opts,
+        run(sys.executable, FW89PKG, 'elf', '--sdk', folder, '-o', elf, *opts,
             *(['--thumb'] if thumb else []), *objs)
         self.mods[out] = elf
         return elf
@@ -776,6 +790,22 @@ class AppStore(unittest.TestCase):
                       big, 'both', ',', 'list', ',', 'run', 'full0', ',', 'run', 'full1')
         self.assertEqual([n for n, _, _ in modules(out)], [f'full{i}' for i in range(5)])
         self.assertIn('full0 f 3 0', out)
+        # The same from a package's linked modules.
+        img = self.image('replacing-kept-bin')
+        linked = []
+        for elf, name in ((pads[0], 'full0'), (pads[1], 'full1'), (big, 'full1')):
+            pkg = self.tmp / f'{elf.stem}-kept.pkg89'
+            run(sys.executable, FW89PKG, 'pkg', '-o', pkg, '--name', 'both', '--version', '1.0', elf)
+            linked.append(self.tmp / f'{elf.stem}-kept.bin')
+            with zipfile.ZipFile(pkg) as z:
+                linked[-1].write_bytes(z.read(f'modules/{name}.bin'))
+        full0, full1, grown = linked
+        self.ok(img, 'install', full0, 'both', ',', 'install', full1, 'both', ',',
+                *[w for p in pads[2:] for w in ('install', p, ',')], 'list')
+        out = self.ok(img, 'replacing', 'both', ',', 'install', full0, 'both', ',', 'install',
+                      grown, 'both', ',', 'list', ',', 'run', 'full0', ',', 'run', 'full1')
+        self.assertEqual([n for n, _, _ in modules(out)], [f'full{i}' for i in range(5)])
+        self.assertIn('full0 f 3 0', out)
 
     def ok_or_not(self, image, *args):
         return self.store(image, *args).stdout
@@ -886,6 +916,156 @@ class AppStore(unittest.TestCase):
         self.assertIn('uninstall-users 0: mid uninstalled', out)
         self.assertEqual(modules(out), [('base', '1.0', 'ready'), ('pad1', '1.0', 'ready'),
                                         ('pad3', '1.0', 'ready')])
+
+    def test_bundles_gone(self):
+        """The packages that an uninstall has removed, for the updates to leave out."""
+        img = self.image('gone')
+        base = self.build('u-base', 'chain.c', defines=['-DLIB="base"', '-DVER="1.0"',
+                                                        '-DFN=base_fn'])
+        mid = self.build('u-mid', 'chain.c', defines=['-DLIB="mid"', '-DVER="1.0"', '-DFN=mid_fn',
+                                                      '-DNEEDS="base"', '-DNEEDS_FN=base_fn'],
+                         opts=['--lib', base])
+        pads = [self.build(f'u-pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"', '-DPAD=100'],
+                           opts=opts)
+                for i, opts in ((1, ['--uses', 'base']), (2, ['--uses', 'mid']), (3, []))]
+        motd = self.tmp / 'gone-motd.txt'
+        motd.write_text('x')
+        # "app" is mid, pad2 and a file; pad1 was installed by hand.
+        self.ok(img, 'install', pads[0], ',', 'managed', ',', 'install', base, ',', 'install', mid,
+                'app', ',', 'install', pads[1], 'app', ',', 'res', 'app', f'motd={motd}', ',',
+                'install', pads[2], host=True)
+
+        def gone(*args):
+            copy = self.image('gone-copy')
+            shutil.copy(img, copy)
+            out = self.ok(copy, 'bundles', ',', *args, ',', 'gone', ',', 'list', host=True)
+            self.assertIn('bundles: pad1 base app pad3\n', out)
+            return re.search(r'^gone:(.*)$', out, re.M)[1].split(), out
+        found, out = gone('uninstall-users', 'base.pkg89')
+        self.assertIn('uninstall-users 0', out)
+        self.assertEqual(found, ['pad1', 'base', 'app'])
+        self.assertEqual(modules(out), [('pad3', '1.0', 'ready')])
+        self.assertEqual(gone('uninstall-package', 'base')[0], [])  # refused: others use it
+        self.assertEqual(gone('uninstall', 'pad3')[0], ['pad3'])
+        # Stopped half way: only what is gone whole. An update completes the rest.
+        seen = []
+        for n in range(20):
+            found, out = gone('fail', n, ',', 'uninstall-users', 'base.pkg89')
+            left = {line.split(' bundle ')[1].split()[0] for line in out.splitlines()
+                    if line.startswith('module ')}
+            self.assertEqual(set(found), {'pad1', 'base', 'app', 'pad3'} - left)
+            seen.append(tuple(found))
+            if 'uninstall-users 0' in out:
+                break
+        self.assertEqual(sorted(set(seen), key=len),
+                         [(), ('pad1',), ('pad1', 'app'), ('pad1', 'base', 'app')])
+
+    # Updates, where the phone has apps installed by hand.
+    def pad(self, name, sdk=None, size=100, opts=()):
+        return self.build(f'{name}-{sdk}-{size}', 'pad.c', sdk=sdk, opts=opts,
+                          defines=[f'-DNAME="{name}"', f'-DPAD={size}'])
+
+    def released(self, name, sdk, size=100):
+        """NAME as a release's package has it."""
+        out = self.tmp / f'released-{name}-{sdk}-{size}.bin'
+        if not out.exists():
+            package = self.tmp / f'released-{name}.pkg89'
+            self.fw89pkg('pkg', '-o', package, '--name', name, '--version', '2',
+                         self.pad(name, sdk, size))
+            with zipfile.ZipFile(package) as z:
+                out.write_bytes(z.read(f'modules/{name}.bin'))
+        return out
+
+    def plan(self, image, *args, sdk='1.0', **kw):
+        out = self.ok(image, 'plan', *args, sdk=sdk, host=True, **kw)
+        return re.search(r'^plan (.*)$', out, re.M)[1]
+
+    def test_update_replaces_dead_copies(self):
+        """An app by hand that the firmware can't run any more is as good as missing."""
+        img = self.image('dead')
+        files = self.tmp / 'dead-files.txt'
+        files.write_text('old files')
+        self.ok(img, 'install', self.pad('notes'), ',', 'res', 'notes', f'file={files}', ',',
+                'install', self.pad('game'), host=True)
+        notes, new = self.released('notes', '1.0'), self.tmp / 'dead-new.txt'
+        new.write_text('new file')
+        # While it runs it stays, and it stays what it is.
+        self.assertEqual(self.plan(img, '0.44', notes, f'notes:{new}', sdk='0.44'), '0:')
+        out = self.ok(img, 'list', sdk='1.0')
+        self.assertEqual([m[2] for m in modules(out) if m[2] != 'ready'], ['needs rebuild'] * 2)
+        self.assertEqual(self.plan(img, '1.0', notes, f'notes:{new}'), '0: +notes +notes/ -notes -notes/')
+        out = self.ok(img, 'plan', '1.0', notes, f'notes:{new}', ',', 'apply', ',', 'list', ',',
+                      'run', 'notes', sdk='1.0')
+        self.assertIn('apply 0\n', out)
+        self.assertIn('notes n 3 0\nexit 0', out)
+        self.assertIn('file file 8 new file', out)
+        self.assertEqual(modules(out), [('game', '1.0', 'needs rebuild'), ('notes', '1', 'ready'),
+                                        ('notes', '1.0', 'ready')])
+        self.assertEqual(self.plan(img, '1.0', notes, f'notes:{new}'), '0:')
+        # One by hand that runs is the user's own.
+        self.ok(img, 'install', self.pad('notes', '1.0', 200), sdk='1.0', host=True)
+        self.assertEqual(self.plan(img, '1.0', notes), '0:')
+
+    def test_update_of_a_dead_copy_cut(self):
+        """Cut anywhere, the next try finishes it. In the small area the old copy goes first."""
+        files = self.tmp / 'cut-files.txt'
+        files.write_text('file')
+        new = ['plan', '1.0', self.released('notes', '1.0', 70000), f'notes:{files}', ',']
+        for area, first in ((0x40000, False), (0x20000, True)):
+            img = self.image(f'dead-cut-{area}')
+            self.ok(img, 'install', self.pad('notes', size=80000), ',', 'res', 'notes',
+                    f'file={files}', host=True, area=area)
+            self.assertEqual(self.plan(img, *new[1:-1], area=area),
+                             '0: +notes +notes/ -notes -notes/' + ' first' * first)
+            for cut in range(200):
+                copy = self.image('dead-cut-copy')
+                shutil.copy(img, copy)
+                p = self.store(copy, *new, 'apply', host=True, sdk='1.0', cut=cut, area=area)
+                out = self.ok(copy, *new, 'apply', ',', *new, 'list', host=True, sdk='1.0', area=area)
+                self.assertIn('apply 0\n', out, cut)
+                self.assertEqual(re.findall(r'^plan (.*)$', out, re.M)[1], '0:', cut)
+                self.assertEqual(modules(out), [('notes', '1', 'ready'), ('notes', '1.0', 'ready')])
+                if p.returncode == 0:
+                    break
+                self.assertEqual(p.returncode, 77, p.stdout + p.stderr)
+            self.assertGreater(cut, 3)
+
+    def test_update_and_apps_that_do_not_run(self):
+        """What is unusable today doesn't stop an update, what would become so does, by name."""
+        img = self.image('blocked')
+        text = ['-DLIB="lib"', '-DFN=lib_fn']
+        old_lib = self.build('b-lib', 'chain.c', defines=[*text, '-DVER="1.0"'])
+        new_lib = self.build('b-lib-new', 'chain.c', defines=[*text, '-DVER="2.0"'], sdk='1.0')
+        package = self.tmp / 'b-lib.pkg89'
+        self.fw89pkg('pkg', '-o', package, '--name', 'lib', '--version', '2', new_lib)
+        lib = self.tmp / 'b-lib.bin'
+        with zipfile.ZipFile(package) as z:
+            lib.write_bytes(z.read('modules/lib.bin'))
+        user = self.build('b-user', 'chain.c', defines=['-DLIB="user"', '-DVER="1.0"', '-DFN=user_fn',
+                                                        '-DNEEDS="lib"', '-DNEEDS_FN=lib_fn'],
+                          opts=['--lib', old_lib])
+        self.ok(img, 'install', self.pad('game'), ',', 'managed', ',', 'install', old_lib, ',',
+                'install', user, host=True)
+        # None of the three runs with 1.0. The library's new version has nothing to do with "user".
+        self.assertEqual(self.plan(img, '1.0', lib), '0: +lib -lib')
+        self.assertEqual(self.plan(img, '1.1', lib), '0: +lib -lib')
+        self.assertEqual(self.plan(img, '1.1'), '0:')
+        out = self.ok(img, 'plan', '1.0', lib, ',', 'apply', ',', 'list', sdk='1.0', host=True)
+        self.assertIn('apply 0\n', out)
+        self.assertEqual(modules(out), [('game', '1.0', 'needs rebuild'), ('lib', '2.0', 'ready'),
+                                        ('user', '1.0', 'needs rebuild')])
+        # No room is kept for linking "user" again.
+        img = self.image('blocked-full')
+        self.ok(img, 'install', self.pad('game', size=90000), ',', 'managed', ',', 'install',
+                old_lib, ',', 'install', user, host=True, area=0x20000)
+        self.assertEqual(self.plan(img, '1.0', lib, area=0x20000), '0: +lib -lib')
+        # One that runs with 1.0 and wouldn't with the new firmware, for its SDK or a missing function.
+        img = self.image('blocks')
+        self.ok(img, 'install', self.pad('game'), host=True)
+        self.ok(img, 'install', self.build('b-gone', 'gone.c', sdk='1.0'), sdk='1.0', host=True)
+        self.assertEqual(self.plan(img, '1.1'), '0:')
+        self.assertEqual(self.plan(img, '2.0'), '-71: blocked by gone')
+        self.assertEqual(self.plan(img, '1.1', '-gone_in_v2'), '-71: blocked by gone')
 
     def test_in_memory(self):
         """Packages run without installing them: a store in memory, its modules linked to its own

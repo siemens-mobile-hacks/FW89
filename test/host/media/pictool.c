@@ -2,22 +2,41 @@
 /*
  * The picture decoders on the host (mediad/picture.h), for test_pictures.py:
  *   pictool probe FILE                       format flags frames w h turns, or the error
+ *   pictool probe-still FILE                 the same of pic_probe_still
  *   pictool decode FILE MAXW MAXH OUT.ppm [FRAMES] [BG] [OPEN_FLAGS] [X,Y,W,H]
  *                                            the copy (after FRAMES-1 pic_next calls) as PPM;
  *                                            prints its size, flags and the decode's peak heap;
  *                                            OPEN_FLAGS pic_opts.flags, X,Y,W,H its crop
  *   pictool decode-mem FILE ...              the same through pic_open_mem on the file's bytes
- *   pictool cancel FILE                      cancels at the first progress call
+ *   pictool cancel FILE [OPEN_FLAGS]         cancels at the first progress call
  *   pictool fuzz FILE ITERATIONS SEED WORK   decodes mutated copies of FILE (written to WORK)
- * Errors print as "pictool: error N" (a negative errno) with exit status 1.
+ * Errors print as "pictool: error N" (a negative errno) with exit status 1. The bytes read from
+ * files go to stderr ("read N").
  */
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
 
 #include "mediad/picture.h"
+
+static atomic_ulong bytes_read; /* also by the thread that reads ahead */
+
+ssize_t __real_pread(int fd, void *buf, size_t n, off_t at);
+ssize_t __wrap_pread(int fd, void *buf, size_t n, off_t at);
+ssize_t __wrap_pread(int fd, void *buf, size_t n, off_t at) {
+	ssize_t r = __real_pread(fd, buf, n, at);
+	if (r > 0)
+		atomic_fetch_add(&bytes_read, (unsigned long)r);
+	return r;
+}
+
+static void print_read(void) {
+	fprintf(stderr, "read %lu\n", atomic_load(&bytes_read));
+}
 
 static int fail(int err) {
 	printf("pictool: error %d\n", err);
@@ -107,9 +126,10 @@ static int fuzz(const char *path, long n, uint32_t seed, const char *work) {
 }
 
 int main(int argc, char *argv[]) {
-	if (argc == 3 && !strcmp(argv[1], "probe")) {
+	atexit(print_read);
+	if (argc == 3 && (!strcmp(argv[1], "probe") || !strcmp(argv[1], "probe-still"))) {
 		struct pic_info i;
-		int ret = pic_probe(argv[2], &i);
+		int ret = argv[1][5] ? pic_probe_still(argv[2], &i) : pic_probe(argv[2], &i);
 		if (ret)
 			return fail(ret);
 		printf("pictool: format %u flags %u frames %u size %ux%u turns %u\n", i.format, i.flags,
@@ -157,8 +177,11 @@ int main(int argc, char *argv[]) {
 		free(mem);
 		return ret ? fail(ret) : 0;
 	}
-	if (argc == 3 && !strcmp(argv[1], "cancel")) {
-		struct pic_opts o = {.max_w = 176, .max_h = 176, .progress = cancel_at_once};
+	if ((argc == 3 || argc == 4) && !strcmp(argv[1], "cancel")) {
+		struct pic_opts o = {.max_w = 176,
+		        .max_h = 176,
+		        .progress = cancel_at_once,
+		        .flags = argc > 3 ? (uint32_t)atoi(argv[3]) : 0};
 		struct pic *p;
 		int ret = pic_open(argv[2], &o, &p);
 		if (!ret)
@@ -168,7 +191,7 @@ int main(int argc, char *argv[]) {
 	if (argc == 6 && !strcmp(argv[1], "fuzz"))
 		return fuzz(argv[2], atol(argv[3]), (uint32_t)strtoul(argv[4], NULL, 0) | 1, argv[5]);
 	fprintf(stderr,
-	        "usage: pictool probe FILE | decode[-mem] FILE MAXW MAXH OUT.ppm [FRAMES] [BG] | "
-	        "cancel FILE | fuzz FILE N SEED WORK\n");
+	        "usage: pictool probe[-still] FILE | decode[-mem] FILE MAXW MAXH OUT.ppm [FRAMES] [BG] | "
+	        "cancel FILE [OPEN_FLAGS] | fuzz FILE N SEED WORK\n");
 	return 2;
 }

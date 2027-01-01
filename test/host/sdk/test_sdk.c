@@ -11,6 +11,7 @@
 #include <fw89/system/fs.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -216,6 +217,29 @@ static void test_app_folders(void) {
 	CHECK_INT(fw89_app_path_of("own", "a", path, 0), -EINVAL);
 	CHECK_INT(OWN("a/b/c.txt/d"), -ENOTDIR);
 
+	/* A package of SDK 1.0 finds its files under their old names, and keeps new ones there, until
+	   the app's own folder is made. */
+	snprintf(old, sizeof(old), "%s/notes.3.txt", apps_dir);
+	put(old, "note");
+	caller = "notes";
+#define OLD(name) fw89_app_get_file_path("notes", name, path, sizeof(path))
+	CHECK(OLD("3.txt") == 0 && !strcmp(path, old) && !access(old, F_OK));
+	snprintf(want, sizeof(want), "%s/notes.4.txt", apps_dir);
+	CHECK(OLD("4.txt") == 0 && !strcmp(path, want));
+	CHECK_INT(fw89_file_replace(path, "new", 3), 0);
+	CHECK(fw89_app_get_path("", path, sizeof(path)) == 0 && access(old, F_OK) && access(want, F_OK));
+	snprintf(want, sizeof(want), "%s/notes/4.txt", apps_dir);
+	CHECK(OLD("4.txt") == 0 && !strcmp(path, want));
+	holds(path, "new");
+	CHECK_INT(OLD("3.txt"), 0);
+	holds(path, "note");
+	caller = NULL;
+	snprintf(old, sizeof(old), "%s/list.a", apps_dir);
+	put(old, "fw");
+	CHECK_INT(fw89_app_get_file_path("list", "a", path, sizeof(path)), 0);
+	CHECK(access(old, F_OK));
+	holds(path, "fw");
+
 	/* The caller's folder; the firmware's own code has none. */
 	CHECK(fw89_app_get_path("a", path, sizeof(path)) == -ENOTSUP && !path[0]);
 	caller = "own";
@@ -266,44 +290,68 @@ static void test_app_folders(void) {
 	snprintf(path, sizeof(path), "%s/many/3", apps_dir);
 	holds(path, "3");
 
-	/* With a card: a new app is there, one with files in the phone stays, and without it all
-	   are in the phone. An empty folder on either settles nothing. */
+	/* Small files are in the phone, with a card too. */
 	static char card[530];
 	snprintf(card, sizeof(card), "%s/card-apps", apps_dir);
 	sdk_port_set_card_dir(apps_dir, card);
 	card_state = FW89_CARD_MOUNTED;
 	CHECK_INT(fw89_app_path_to_read_of("fresh", "sub/a", path, sizeof(path)), 0);
-	snprintf(want, sizeof(want), "%s/fresh/sub/a", card);
+	snprintf(want, sizeof(want), "%s/fresh/sub/a", apps_dir);
 	CHECK(!strcmp(path, want) && access(card, F_OK));
 	CHECK_INT(fw89_app_path_of("fresh", "sub/a", path, sizeof(path)), 0);
-	CHECK(!strcmp(path, want));
+	CHECK(!strcmp(path, want) && access(card, F_OK));
+
+	/* Large ones are on the card, but what is in the phone alone goes on there. */
+#define LARGE(id, name) fw89_app_large_path_of(id, name, path, sizeof(path))
+#define ON(root, tail)  (snprintf(want, sizeof(want), "%s/%s", root, tail), !strcmp(path, want))
+	CHECK(LARGE("big", "cache/a") == 0 && ON(card, "big/cache/a"));
 	CHECK_INT(fw89_file_replace(path, "card", 4), 0);
-	CHECK_INT(fw89_app_path_of("many", "1", path, sizeof(path)), 0);
-	holds(path, "1");
-	snprintf(want, sizeof(want), "%s/many/1", apps_dir);
-	CHECK(!strcmp(path, want));
+	CHECK(LARGE("big", "") == 0 && ON(card, "big"));
+	CHECK(LARGE("many", "1") == 0 && ON(apps_dir, "many/1"));
+	CHECK(LARGE("many", "new") == 0 && ON(card, "many/new"));
 	snprintf(old, sizeof(old), "%s/flat.a", apps_dir);
 	put(old, "flat");
-	CHECK_INT(fw89_app_path_of("flat", "a", path, sizeof(path)), 0);
+	CHECK(LARGE("flat", "a") == 0 && ON(apps_dir, "flat/a"));
 	holds(path, "flat");
-	CHECK_INT(fw89_app_get_file_path("fresh", "a", path, sizeof(path)), 0);
-	snprintf(want, sizeof(want), "%s/fresh/a", apps_dir);
-	CHECK(!strcmp(path, want));
+	caller = "big";
+	CHECK(fw89_app_get_large_path("cache/", path, sizeof(path)) == 0 && ON(card, "big/cache"));
+	caller = NULL;
+	CHECK(fw89_app_get_large_path("cache/", path, sizeof(path)) == -ENOTSUP && !path[0]);
 	card_state = FW89_CARD_NONE;
-	CHECK_INT(fw89_app_path_of("fresh", "a", path, sizeof(path)), 0);
-	CHECK(!strcmp(path, want));
+	CHECK(LARGE("big", "cache/a") == 0 && ON(apps_dir, "big/cache/a"));
+	CHECK_INT(fw89_file_replace(path, "phone", 5), 0);
 	card_state = FW89_CARD_MOUNTED;
-	CHECK_INT(fw89_app_path_of("fresh", "sub/a", path, sizeof(path)), 0);
+	CHECK(LARGE("big", "cache/a") == 0 && ON(card, "big/cache/a"));
 	holds(path, "card");
-	CHECK_INT(fw89_app_path_to_read_of("fresh", "sub/a", path, sizeof(path)), 0);
-	holds(path, "card");
-	CHECK_INT(fw89_app_path_to_read_of("many", "1", path, sizeof(path)), 0);
-	holds(path, "1");
+
+	/* A small file that SDK 1.1 left on the card moves, whole or cut in its replacement, and never
+	   over the phone's. Larger ones and folders stay. */
+	snprintf(old, sizeof(old), "%s/small/sub/a", card);
+	CHECK_INT(fw89_app_large_path_of("small", "sub/a", path, sizeof(path)), 0);
+	put(old, "moved");
+	CHECK(fw89_app_path_to_read_of("small", "sub/a", path, sizeof(path)) == 0 &&
+	        ON(apps_dir, "small/sub/a") && access(old, F_OK));
+	holds(path, "moved");
+	put(old, "other");
+	CHECK_INT(fw89_app_path_of("small", "sub/a", path, sizeof(path)), 0);
+	holds(path, "moved");
+	holds(old, "other");
+	snprintf(old, sizeof(old), "%s/small/cut.~fw", card);
+	put(old, "whole");
+	CHECK(fw89_app_path_of("small", "cut", path, sizeof(path)) == 0 && access(old, F_OK));
+	holds(path, "whole");
+	CHECK(fw89_app_path_of("small", "sub", path, sizeof(path)) == 0);
+	static char big[65537];
+	snprintf(old, sizeof(old), "%s/small/big", card);
+	CHECK_INT(fw89_file_replace(old, big, sizeof(big)), 0);
+	CHECK(fw89_app_path_of("small", "big", path, sizeof(path)) == 0 && access(path, F_OK) &&
+	        !access(old, F_OK));
+	CHECK_INT(fw89_file_replace(old, big, sizeof(big) - 1), 0);
+	CHECK(fw89_app_path_of("small", "big", path, sizeof(path)) == 0 && !access(path, F_OK) &&
+	        access(old, F_OK));
 	if (geteuid()) {
 		CHECK_INT(chmod(card, 0500), 0);
-		CHECK_INT(fw89_app_path_of("locked", "a", path, sizeof(path)), 0);
-		snprintf(want, sizeof(want), "%s/locked/a", apps_dir);
-		CHECK(!strcmp(path, want));
+		CHECK(LARGE("locked", "a") == 0 && ON(apps_dir, "locked/a"));
 		CHECK_INT(chmod(card, 0700), 0);
 	}
 	card_state = FW89_CARD_NONE;
@@ -312,20 +360,20 @@ static void test_app_folders(void) {
 	snprintf(want, sizeof(want), "%s/no-card/apps", apps_dir);
 	sdk_port_set_card_dir(old, want);
 	card_state = FW89_CARD_MOUNTED;
-	CHECK_INT(fw89_app_path_of("pulled", "a", path, sizeof(path)), 0);
-	CHECK(access(old, F_OK));
-	snprintf(want, sizeof(want), "%s/pulled/a", apps_dir);
-	CHECK(!strcmp(path, want));
+	CHECK_INT(LARGE("pulled", "a"), 0);
+	CHECK(access(old, F_OK) && ON(apps_dir, "pulled/a"));
+#undef LARGE
+#undef ON
 	card_state = FW89_CARD_NONE;
 	sdk_port_set_card_dir(NULL, NULL);
 
 	/* What is only read makes no folder, and still finds the old file. */
-	CHECK_INT(sdk_app_path_to_read("reads", "a", path, sizeof(path)), 0);
+	CHECK_INT(fw89_app_path_to_read_of("reads", "a", path, sizeof(path)), 0);
 	snprintf(want, sizeof(want), "%s/reads", apps_dir);
 	CHECK(access(want, F_OK));
 	snprintf(old, sizeof(old), "%s/reads.a", apps_dir);
 	put(old, "a");
-	CHECK_INT(sdk_app_path_to_read("reads", "a", path, sizeof(path)), 0);
+	CHECK_INT(fw89_app_path_to_read_of("reads", "a", path, sizeof(path)), 0);
 	holds(path, "a");
 
 	/* A drive that can't be written: the old file is read where it is. The folder's absence is
@@ -387,6 +435,7 @@ static void test_files(void) {
 	fw89_file_update *u, *busy;
 	CHECK_INT(fw89_file_update_begin(path, &u), 0);
 	CHECK_INT(fw89_file_update_begin(path, &busy), -EBUSY);
+	CHECK_INT(fw89_file_open_read(path), -EBUSY);
 	CHECK(!busy);
 	CHECK_INT(fw89_file_replace(path, "busy", 4), -EBUSY);
 	CHECK(u != NULL);
@@ -454,6 +503,61 @@ static void test_files(void) {
 	CHECK(!fw89_path_is_within("/cards", "/card"));
 }
 
+/* The line as Bresenham's loop walks it, every step of it. */
+static void walk_line(uint16_t *px, int w, int h, int x0, int y0, int x1, int y1) {
+	int dx = abs(x1 - x0), dy = -abs(y1 - y0), err = dx + dy;
+	for (;;) {
+		if (x0 >= 0 && y0 >= 0 && x0 < w && y0 < h)
+			px[y0 * w + x0] = 1;
+		if (x0 == x1 && y0 == y1)
+			return;
+		int e2 = 2 * err;
+		if (e2 >= dy)
+			err += dy, x0 += x0 < x1 ? 1 : -1;
+		if (e2 <= dx)
+			err += dx, y0 += y0 < y1 ? 1 : -1;
+	}
+}
+
+static void test_lines(void) {
+	enum { W = 7, H = 5 };
+	struct fw89_surface *s = fw89_surface_create(W, H);
+	CHECK(s != NULL);
+	unsigned wrong = 0;
+	for (int x0 = -6; x0 < 13; x0 += 2)
+		for (int y0 = -7; y0 < 12; y0 += 3)
+			for (int x1 = -9; x1 < 16; x1++)
+				for (int y1 = -9; y1 < 14; y1++) {
+					uint16_t want[W * H] = {0};
+					walk_line(want, W, H, x0, y0, x1, y1);
+					fw89_surface_fill_rectangle(s, 0, 0, W, H, 0);
+					fw89_surface_draw_line(s, x0, y0, x1, y1, 1);
+					for (int y = 0; y < H; y++)
+						wrong += memcmp(s->pixels + y * s->stride, want + y * W, W * 2) != 0;
+				}
+	CHECK_INT(wrong, 0);
+
+	/* Ends as far away as they get, over the whole surface at once. */
+	fw89_surface_fill_rectangle(s, 0, 0, W, H, 0);
+	fw89_surface_draw_line(s, INT_MIN, 2, INT_MAX, 2, 3);
+	fw89_surface_draw_line(s, 4, INT_MAX, 4, INT_MIN, 4);
+	for (int x = 0; x < W; x++)
+		CHECK_INT(s->pixels[2 * s->stride + x], x == 4 ? 4 : 3);
+	for (int y = 0; y < H; y++)
+		CHECK_INT(s->pixels[y * s->stride + 4], 4);
+	fw89_surface_fill_rectangle(s, 0, 0, W, H, 0);
+	fw89_surface_draw_line(s, INT_MIN, INT_MIN, INT_MAX, INT_MAX, 5);
+	for (int y = 0; y < H; y++)
+		for (int x = 0; x < W; x++)
+			CHECK_INT(s->pixels[y * s->stride + x], x == y ? 5 : 0);
+	fw89_surface_draw_line(s, INT_MAX, INT_MIN, INT_MAX, INT_MAX, 6);
+	fw89_surface_draw_line(s, INT_MIN, INT_MAX, INT_MIN, INT_MAX, 6);
+	for (int y = 0; y < H; y++)
+		for (int x = 0; x < W; x++)
+			CHECK(s->pixels[y * s->stride + x] != 6);
+	fw89_surface_destroy(s);
+}
+
 static void test_surface(void) {
 	CHECK(fw89_surface_create(0, 4) == NULL);
 	struct fw89_surface *s = fw89_surface_create(8, 4);
@@ -478,6 +582,22 @@ static void test_surface(void) {
 	fw89_surface_draw_pixels(s, 7, 0, src, 3, 2, 3);
 	CHECK_INT(s->pixels[7], 1);
 	CHECK_INT(s->pixels[8 + 7], 4);
+
+	/* Places and sizes whose sums don't fit an int. */
+	fw89_surface_fill_rectangle(s, 0, 0, 8, 4, 0);
+	fw89_surface_fill_rectangle(s, 6, 3, INT_MAX, INT_MAX, 0x4444);
+	CHECK_INT(s->pixels[3 * 8 + 7], 0x4444);
+	CHECK_INT(s->pixels[3 * 8 + 5], 0);
+	fw89_surface_draw_pixels(s, 7, 3, src, INT_MAX, INT_MAX, 3);
+	CHECK_INT(s->pixels[3 * 8 + 7], 1);
+	fw89_surface_fill_rectangle(s, INT_MIN, INT_MIN, INT_MAX, INT_MAX, 0x5555);
+	fw89_surface_fill_rectangle(s, INT_MAX, 0, INT_MAX, 1, 0x5555);
+	fw89_surface_fill_rectangle(s, 0, 0, INT_MIN, 1, 0x5555);
+	fw89_surface_draw_pixels(s, INT_MIN, 0, src, 3, 2, 3);
+	CHECK_INT(s->pixels[0], 0);
+	fw89_surface_fill_rectangle(s, -1, -1, INT_MAX, INT_MAX, 0x6666);
+	CHECK_INT(s->pixels[0], 0x6666);
+	CHECK_INT(s->pixels[31], 0x6666);
 
 	fw89_surface_fill_rectangle(s, 0, 0, 8, 4, 0);
 	fw89_surface_draw_line(s, 0, 0, 7, 3, 0xFFFF);
@@ -521,8 +641,8 @@ static void test_audio(void) {
 	CHECK_INT(pb.volume, 4);
 	CHECK_INT(fw89_audio_play_file("/card/a.mp3", 0), -ENOSYS);
 	CHECK_INT(fw89_audio_set_equalizer(FW89_EQUALIZER_COUNT), -ERANGE);
-	CHECK_INT(fw89_sdk_version(), 0x10001);
-	CHECK_INT(FW89_SDK_VERSION, (1u << 16) + 1);
+	CHECK_INT(fw89_sdk_version(), 0x10002);
+	CHECK_INT(FW89_SDK_VERSION, (1u << 16) + 2);
 	fw89_microphone *cap = NULL;
 	CHECK_INT(fw89_microphone_start(FW89_MICROPHONE_RATE_8K, 1000, &cap), -ENOSYS);
 	CHECK_INT(fw89_microphone_start(FW89_MICROPHONE_RATE_16K, 1000, &cap), -ENOSYS);
@@ -900,6 +1020,7 @@ int main(int argc, char *argv[]) {
 	test_files();
 	test_app_folders();
 	test_surface();
+	test_lines();
 	test_audio();
 	test_sms_without_service();
 	test_media(argv[1]);

@@ -205,6 +205,23 @@ static void on_timer(void *arg) {
 	}
 }
 
+/* What the lines say now, where an edge can have been missed: a deep sleep can stop the CAPCOM units.
+ * While the detection runs, its timer looks. */
+static void look(void) {
+	hal_irqstate_t s = hal_irq_save();
+
+	if (state == HEADSET) {
+		if (hal_gpio_read(line[found->out].pin))
+			headset_gone();
+	} else if (state == EMPTY) {
+		if (reading() & LINES)
+			settle();
+	} else if (state == OTHER && !(reading() & LINES)) {
+		empty();
+	}
+	hal_irq_restore(s);
+}
+
 static void on_edge(int irq, void *arg) {
 	(void)irq;
 	(void)arg;
@@ -260,6 +277,7 @@ static void report(void) {
 }
 
 enum accessory_kind accessory_detect(void) {
+	look();
 	report();
 	if (state == HEADSET)
 		return ACCESSORY_HEADSET;
@@ -269,6 +287,7 @@ enum accessory_kind accessory_detect(void) {
 /* Any accessory that is no headset, a charger too, and one that is still being told apart. AC_RX high
  * alone is a boot box, which no line of the detection shows. */
 bool accessory_uart_peer(void) {
+	look();
 	const uint8_t s = state;
 
 	return s != HEADSET && (s != EMPTY || hal_gpio_read(FW89_GPIO_AC_RX));

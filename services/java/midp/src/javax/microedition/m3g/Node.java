@@ -33,6 +33,40 @@ public abstract class Node extends Transformable {
 		n.yRef = yRef;
 	}
 
+	/* The node of the copy at the place of node in the original, or null. */
+	static Node find(Node copy, Node orig, Node node) {
+		if (orig == node)
+			return copy;
+		if (orig instanceof SkinnedMesh)
+			return find(((SkinnedMesh) copy).skeleton, ((SkinnedMesh) orig).skeleton, node);
+		if (orig instanceof Group) {
+			Group go = (Group) orig, gc = (Group) copy;
+			for (int i = 0; i < go.children.size(); i++) {
+				Node f = find((Node) gc.children.elementAt(i), (Node) go.children.elementAt(i), node);
+				if (f != null)
+					return f;
+			}
+		}
+		return null;
+	}
+
+	/* Nodes under n, in the copy of a branch, that align themselves to one of the branch's nodes
+	   take its copy; one outside the branch stays the reference (JSR-184, Object3D.duplicate). */
+	static void alignToCopies(Node n, Node copy, Node orig) {
+		Node z = n.zRef == null ? null : find(copy, orig, n.zRef);
+		Node y = n.yRef == null ? null : find(copy, orig, n.yRef);
+		if (z != null)
+			n.zRef = z;
+		if (y != null)
+			n.yRef = y;
+		if (n instanceof SkinnedMesh)
+			alignToCopies(((SkinnedMesh) n).skeleton, copy, orig);
+		if (n instanceof Group) {
+			for (int i = 0; i < ((Group) n).children.size(); i++)
+				alignToCopies(((Group) n).getChild(i), copy, orig);
+		}
+	}
+
 	boolean animatable(int property) {
 		return property == AnimationTrack.ALPHA || property == AnimationTrack.PICKABILITY
 				|| property == AnimationTrack.VISIBILITY || super.animatable(property);

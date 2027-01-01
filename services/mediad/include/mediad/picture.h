@@ -67,8 +67,11 @@ struct pic_info {
 	uint32_t w, h;
 };
 
-/* What a file is, from its first bytes and headers (not from its name). */
+/* What a file is, from its first bytes and headers (not from its name). Counting an animated GIF's
+   frames reads the whole file. */
 int pic_probe(const char *path, struct pic_info *info);
+/* The same as PIC_OPEN_STILL opens it, from the file's beginning alone. */
+int pic_probe_still(const char *path, struct pic_info *info);
 
 struct pic_opts {
 	/* The copy fits in max_w x max_h, keeping the aspect ratio; a smaller picture keeps its size.
@@ -89,9 +92,14 @@ struct pic_opts {
 
 /* pic_opts.flags. PREVIEW: only a JPEG's Exif thumbnail, into a copy no larger than itself and
    the box; -ENOENT for a picture without one. NATIVE: a JPEG's copy at the decoder's own M/8
-   scale, the smallest that covers the box (up to twice the box), so no second scaling. */
+   scale, the smallest that covers the box (up to twice the box), so no second scaling.
+   STILL: a GIF's first frame as a picture of its own (frames 1, no PIC_F_ANIMATED), without reading
+   on for others. THUMB: a JPEG's Exif thumbnail if it has one, else the picture; the box is for
+   the copy turned upright (info.turns). */
 #define PIC_OPEN_PREVIEW 0x01
 #define PIC_OPEN_NATIVE  0x02
+#define PIC_OPEN_STILL   0x04
+#define PIC_OPEN_THUMB   0x08
 
 struct pic {
 	struct pic_info info;

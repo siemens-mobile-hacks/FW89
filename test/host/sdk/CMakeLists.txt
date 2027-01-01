@@ -58,6 +58,19 @@ add_test(NAME sdk.test_store_packages COMMAND test_store_packages)
 set_tests_properties(sdk.test_store_packages PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
+# Who hears how a store job ended. store.c is included by the test, which has no job to run.
+add_executable(test_store_run test_store_run.c)
+set_target_properties(test_store_run PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_store_run PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src"
+	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/mediad/src")
+target_compile_definitions(test_store_run PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_store_run PRIVATE -g -O1 ${SDK_WARNINGS} ${SDK_SANITIZE})
+target_link_options(test_store_run PRIVATE ${SDK_SANITIZE})
+target_link_libraries(test_store_run PRIVATE fw89_safefile fw89_path fw89_text Threads::Threads)
+add_test(NAME sdk.test_store_run COMMAND test_store_run)
+set_tests_properties(sdk.test_store_run PROPERTIES ENVIRONMENT
+	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+
 # The contacts' store and vCards. contacts.c is included by the test, which restarts it.
 add_executable(test_contacts test_contacts.c "${FW89_ROOT}/sdk/src/vcard.c"
 	"${FW89_ROOT}/sdk/src/fs.c")

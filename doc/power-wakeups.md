@@ -26,7 +26,7 @@ EL71, emulated, 60 s a phase; counts are timer expiries a second.
 
 | Owner | On / off | Waits for |
 |---|---|---|
-| UI thread | 0.05 / 0 | keys, the bus and a wake pipe, until LVGL's next timer or the UI's next deadline; the clock's minute while lit |
+| UI thread | 0.05 / 0 | keys, the bus and a wake pipe, until LVGL's next timer or the UI's next deadline; the clock's minute while lit, and every 50 ms with an editor or Terminal open and lit |
 | audiod | 0 | the bus; the accessory and the call state are polled only while playing or in a call |
 | debug console | 0 | the UART; the UI terminal's command wakes it (`obexd_wake()`) |
 | mediad | 0 | messages, a scan step, the preload or the position's save |
@@ -56,6 +56,10 @@ The Bluetooth worker waits for events and the controller sleeps
 Emulated S75, GSM off, screen dark, 15 s: 95 % of the time in deep sleep with Bluetooth off and 95 %
 with it on. With a quiet PAN connected: 85 % on the EL71, 84 % on the S75 (`bluetooth_test.py`). A
 poll of the worker every 50 ms is enough to refuse every sleep.
+
+The UI doesn't poll the service either: `bluetooth_set_listener()` wakes it for a request to connect or
+pair, a device that has paired, and the start and end of a file. It looks every 300 ms only while such
+a request is on the screen, as the other device can take it back, or while files arrive.
 
 ## What stays periodic
 

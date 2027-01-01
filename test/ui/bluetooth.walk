@@ -104,6 +104,13 @@ key center
 shot ssh-on
 key center
 shot ssh-off
+key center
+key center
+expect settings/bt-ssh+error # it stops once its running command has ended
+key center
+wait 1500
+key center                   # and then starts again
+key center
 key soft_right
 expect settings/bluetooth
 key up

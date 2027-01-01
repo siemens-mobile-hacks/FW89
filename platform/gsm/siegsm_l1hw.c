@@ -283,5 +283,8 @@ int l1hw_cal_eefull(uint32_t id, uint8_t *buf, uint32_t max, uint32_t *len, uint
 
 	if (!eeprom_region(false, &start, &size))
 		return -ENOENT;
-	return eefull_read((const uint8_t *)(uintptr_t)start, size, id, buf, max, len, version);
+	const bool held = eeprom_hold();
+
+	return eeprom_release(held,
+	        eefull_read((const uint8_t *)(uintptr_t)start, size, id, buf, max, len, version));
 }

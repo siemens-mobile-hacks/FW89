@@ -487,6 +487,28 @@ public final class StoreTest {
 		check("a new store beside an old file of the same letters", holds("Save", 7) && holds("save", 8), "");
 	}
 
+	private static void deletions() throws Exception {
+		fresh();
+		put("a", 1);
+		RecordStore one = RecordStore.openRecordStore("a", false), two = RecordStore.openRecordStore("a", false);
+		String refused = "";
+		for (int i = 0; i < 2; i++) {
+			try {
+				RecordStore.deleteRecordStore("a");
+			} catch (RecordStoreNotFoundException e) {
+				refused += "missing ";
+			} catch (RecordStoreException e) {
+				refused += "open ";
+			}
+			check("an open store keeps its records, " + i, two.getNumRecords() == 1 &&
+			        Arrays.equals(two.getRecord(1), bytes(1, 8)), "");
+			(i == 0 ? one : two).closeRecordStore();
+		}
+		RecordStore.deleteRecordStore("a");
+		check("deleteRecordStore() takes only a store that is closed", refused.equals("open open ") &&
+		        new File(dir).list().length == 0, refused);
+	}
+
 	private static void oldVersion() throws Exception {
 		fresh();
 		file("game.db", oldFile());
@@ -509,6 +531,8 @@ public final class StoreTest {
 			empties();
 		else if (i == 5)
 			enumerations();
+		else if (i == 6)
+			deletions();
 		else
 			names();
 	}
@@ -517,7 +541,7 @@ public final class StoreTest {
 		tmp = tmpDir;
 		String rms = System.getProperty("fw89.rms");
 		try {
-			for (int i = 0; i < 7; i++) {
+			for (int i = 0; i < 8; i++) {
 				try {
 					section(i);
 				} catch (Exception e) {

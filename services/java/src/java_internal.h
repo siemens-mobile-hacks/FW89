@@ -47,11 +47,15 @@ void java_output_notify(struct bus *bus);
 struct midp_event {
 	int type, a, b, c;
 };
+#define MIDP_EV_REPEAT 3 /* of a key that is held */
 #define MIDP_EV_EXIT 4
 /* The user sees the MIDlet (a: 1) or something covers it (0). No key: b is -1. */
 #define MIDP_EV_FRONT 5
 /* Queues an event for the MIDlet's event loop and wakes the VM's thread. Any thread. */
 void midp_event_post(const struct midp_event *ev);
+/* Whether no MIDP_EV_FRONT waits and the MIDlet's hideNotify() or showNotify() of the last one has
+   returned. */
+bool midp_front_heard(void);
 /* Queues the host's exit request: the event loop ends the MIDlet. Any thread. */
 void midp_exit_post(void);
 /* Wakes the VM's thread (a stop request too). Any thread. */
@@ -68,6 +72,10 @@ void midp_events_clear(void);
 void midp_files_close(void);
 /* Stops the MIDI track the run's MIDlet left playing (after the VM ended). */
 void midp_midi_stop(void);
+/* Pauses the run's track, for a VM that is paused: whether it was playing. Resume plays it on, if
+   it is still audiod's and still paused. On the VM's thread. */
+bool midp_midi_pause(void);
+void midp_midi_resume(void);
 void midp_vibra_stop(void);
 
 /* The three calls below run on the VM's thread, from JVMSPI_CheckEvents: */

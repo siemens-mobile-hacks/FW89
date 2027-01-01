@@ -3,7 +3,6 @@
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <time.h>
 
 #include <platform/audio_route.h>
@@ -178,21 +177,24 @@ static void *srt_thread(void *arg) {
 	return NULL;
 }
 
-static void srt_start(void) {
-	static bool started;
+static int srt_start(void) {
+	static bool ready, started;
 
 	if (started)
-		return;
-	started = true;
-	pthread_mutex_init(&srt.mu, NULL);
-	pthread_condattr_t attr;
-	pthread_condattr_init(&attr);
-	pthread_condattr_setclock(&attr, CLOCK_MONOTONIC); /* play()'s deadlines */
-	pthread_cond_init(&srt.cv, &attr);
-	pthread_condattr_destroy(&attr);
+		return 0;
+	if (!ready) {
+		pthread_mutex_init(&srt.mu, NULL);
+		pthread_condattr_t attr;
+		pthread_condattr_init(&attr);
+		pthread_condattr_setclock(&attr, CLOCK_MONOTONIC); /* play()'s deadlines */
+		pthread_cond_init(&srt.cv, &attr);
+		pthread_condattr_destroy(&attr);
+		ready = true;
+	}
 	pthread_t thread;
-	if (pthread_create(&thread, NULL, srt_thread, NULL))
-		abort();
+	int err = pthread_create(&thread, NULL, srt_thread, NULL);
+	started = !err;
+	return -err;
 }
 
 static int tone_stop(void) {
@@ -212,11 +214,13 @@ int tones_play(void *ctx, const struct player_tone *t) {
 	        [AUDIOD_OUT_EARPIECE] = AUDIO_EARPIECE};
 
 	(void)ctx;
-	srt_start();
+	const int started = srt_start();
 	int err = tone_stop();
 
 	if (!t)
 		return err;
+	if (started)
+		return started;
 	srt.route = (struct srt_route){.target = (enum srt_target)t->target, .rise = true};
 	srt.words = (const uint8_t *)t->words;
 	srt.n = t->n;

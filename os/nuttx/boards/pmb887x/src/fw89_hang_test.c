@@ -9,6 +9,7 @@
  *   starve  hang-starve runs above the watchdog thread
  *   masked  hang-masked runs with interrupts masked
  *   nested  hang-nested faults, and the report faults in its thread table
+ *   task    hang-task, an ordinary task, fails an assertion, and the report faults in its stack section
  *   badsp   hang-badsp faults with a stack pointer that points nowhere
  *   irq     a timer's handler faults
  *   busy    hang-busy faults while hang-writer fills a file on /data
@@ -25,6 +26,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sched.h>
 #include <string.h>
 #include <syslog.h>
 #include <unistd.h>
@@ -132,6 +134,14 @@ static int hang_nested(int argc, char *argv[]) {
 	return 0;
 }
 
+static int hang_task(int argc, char *argv[]) {
+	(void)argc;
+	(void)argv;
+	fw89_crash_stack_faults = true;
+	PANIC();
+	return 0;
+}
+
 static int hang_badsp(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
@@ -219,6 +229,7 @@ int fw89_hang_test(const char *way) {
 	        {"starve", "hang-starve", ABOVE_PRIO, hang_starve},
 	        {"masked", "hang-masked", UI_PRIO, hang_masked},
 	        {"nested", "hang-nested", UI_PRIO, hang_nested},
+	        {"task", "hang-task", UI_PRIO, hang_task},
 	        {"badsp", "hang-badsp", UI_PRIO, hang_badsp},
 	        {"busy", "hang-writer", 50, hang_writer},
 	        {"busy", "hang-busy", UI_PRIO, hang_busy},
@@ -241,7 +252,9 @@ int fw89_hang_test(const char *way) {
 	for (unsigned i = 0; i < sizeof(ways) / sizeof(ways[0]); i++) {
 		if (strcmp(way, ways[i].way))
 			continue;
-		ret = kthread_create(ways[i].name, ways[i].prio, 4096, ways[i].run, NULL);
+		ret = ways[i].run == hang_task
+		              ? task_create(ways[i].name, ways[i].prio, 4096, ways[i].run, NULL)
+		              : kthread_create(ways[i].name, ways[i].prio, 4096, ways[i].run, NULL);
 		if (ret < 0)
 			return ret;
 		nxsig_usleep(20000);

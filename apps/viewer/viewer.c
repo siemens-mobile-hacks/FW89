@@ -70,6 +70,8 @@ struct viewer {
 	uint64_t scan_at, match_at;
 	int scan;
 	struct edit *edit;
+	fw89_screen *field; /* the editor of the file's text while it is open */
+	char *next;         /* viewer_open()'s argument, until the changed text there is saved or dropped */
 	fw89_app *app;
 	fw89_screen *s;
 	char path[512];
@@ -157,7 +159,9 @@ static void load(struct viewer *v) {
 	v->snap = true;
 	v->last_ok = false;
 	v->det = (struct tv_detect){.text = true};
-	v->fd = open(v->path, O_RDONLY);
+	v->fd = fw89_file_open_read(v->path);
+	if (v->fd < 0) /* a leftover on a read-only drive, or such a file itself (fs.h) */
+		v->fd = open(v->path, O_RDONLY);
 	if (v->fd < 0 || fstat(v->fd, &st) != 0) {
 		v->err = -errno;
 		close_file(v);
@@ -376,10 +380,17 @@ static void end_progress(struct edit *e) {
 	}
 }
 
+static void forget_next(struct viewer *v) {
+	free(v->next);
+	v->next = NULL;
+}
+
 static void stop_edit(struct viewer *v) {
 	struct edit *e = v->edit;
 	if (!e)
 		return;
+	if (e->timer > 0)
+		forget_next(v);
 	end_progress(e);
 	if (e->output)
 		fw89_file_update_cancel(e->output);
@@ -405,7 +416,7 @@ static void forget_edit(struct viewer *v) {
    one left by a power loss is written over. */
 static bool new_record(struct edit *e) {
 	for (unsigned i = 0; i < 2; i++) {
-		if (fw89_app_get_path(i ? "undo1" : "undo0", e->pending, sizeof(e->pending)))
+		if (fw89_app_get_large_path(i ? "undo1" : "undo0", e->pending, sizeof(e->pending)))
 			break;
 		if (!strcmp(e->pending, e->undo))
 			continue;
@@ -512,7 +523,8 @@ static bool finish_edit(struct viewer *v) {
 		        .text = e->text,
 		        .max_characters = sizeof(e->text) - 1,
 		        .done = edited};
-		return fw89_prose_push(v->app, &def, v) != NULL;
+		v->field = fw89_prose_push(v->app, &def, v);
+		return v->field;
 	}
 	const struct section *r = e->op == SAVE_TEXT ? &e->current : &e->undo_range;
 	if (e->input_hash != r->hash)
@@ -585,11 +597,16 @@ fail:
 	return false;
 }
 
+static void open_next(struct viewer *v);
+
 static void edit_tick(void *ctx) {
 	struct viewer *v = ctx;
 	struct edit *e = v->edit;
-	if (!edit_step(v))
+	if (!edit_step(v)) {
+		forget_next(v);
 		fw89_error_show(fw89_tr(e->op == CHECK_TEXT ? "extras.cant_edit" : "extras.cant_save"));
+	} else if (e->timer <= 0 && e->op == SAVE_TEXT && v->next)
+		open_next(v);
 	else if (e->timer <= 0 && e->op == SAVE_TEXT)
 		fw89_screen_pop(e->screen);
 	else if (e->timer <= 0 && e->op == UNDO_TEXT)
@@ -851,6 +868,7 @@ static bool render(struct viewer *v) {
 
 static void view_build(fw89_screen *s) {
 	struct viewer *v = viewer_of(fw89_screen_app(s));
+	v->field = NULL;
 	fw89_title_data(s, fw89_path_file_name(v->path));
 	if (v->away) {
 		fw89_screen_set_empty_message(s, FW89_ICON_SIM_CARD, fw89_tr("files.no_card"), NULL);
@@ -1252,25 +1270,86 @@ static void viewer_resume(fw89_app *app) {
 }
 
 /* PATH, "text:PATH", "hex:PATH", or "edit:PATH": as text, with the editor open. */
-static void viewer_open(fw89_app *app, const char *arg) {
-	struct viewer *v = viewer_of(app);
-	enum mode mode = MODE_AUTO;
-	if (!arg || !v->s)
-		return;
-	bool edit = !strncmp(arg, "edit:", 5);
-	if (edit || !strncmp(arg, "text:", 5)) {
-		mode = MODE_TEXT;
+static const char *parse_arg(const char *arg, enum mode *mode, bool *edit) {
+	*mode = MODE_AUTO;
+	*edit = !strncmp(arg, "edit:", 5);
+	if (*edit || !strncmp(arg, "text:", 5)) {
+		*mode = MODE_TEXT;
 		arg += 5;
 	} else if (!strncmp(arg, "hex:", 4)) {
-		mode = MODE_HEX;
+		*mode = MODE_HEX;
 		arg += 4;
 	}
-	if (arg[0] != '/')
-		return;
-	open_file(v, arg, mode);
+	return arg[0] == '/' ? arg : NULL;
+}
+
+/* Closes what is open over the file before it. */
+static void open_arg(struct viewer *v, const char *arg) {
+	enum mode mode;
+	bool edit;
+	const char *path = parse_arg(arg, &mode, &edit);
+	fw89_screen_pop_to(v->s);
+	v->field = NULL;
+	open_file(v, path, mode);
 	fw89_screen_rebuild(v->s);
 	if (edit && !begin_edit(v))
 		fw89_error_show(fw89_tr("extras.cant_edit"));
+}
+
+static void open_next(struct viewer *v) {
+	char *arg = v->next;
+	v->next = NULL;
+	open_arg(v, arg);
+	free(arg);
+}
+
+/* What is typed in the open editor, or NULL. The block is free while nothing is read or saved. */
+static const char *typed(struct viewer *v) {
+	char *text = (char *)v->edit->block;
+	return fw89_editor_get_text(v->field, text, sizeof(v->edit->text)) ? NULL : text;
+}
+
+/* Of the text that another file waits for. A text that can't be saved stays in its editor. */
+static void next_chosen(fw89_screen *s, int index) {
+	struct viewer *v = fw89_screen_data(s);
+	if (index == 1) {
+		open_next(v);
+		return;
+	}
+	if (index == 0) {
+		const char *why = fw89_tr("extras.cant_save"), *text = typed(v);
+		if (text && edited(s, text, &why, NULL)) {
+			open_next(v);
+			return;
+		}
+		if (!why) /* edit_tick() goes on with it */
+			return;
+		fw89_error_show(why);
+	}
+	forget_next(v);
+}
+
+static void viewer_open(fw89_app *app, const char *arg) {
+	struct viewer *v = viewer_of(app);
+	enum mode mode;
+	bool edit;
+	if (!arg || !v->s || !parse_arg(arg, &mode, &edit))
+		return;
+	stop_edit(v);
+	if (v->field && !fw89_screen_pop_to(v->field)) {
+		const char *text = typed(v);
+		if (!text || strcmp(text, v->edit->text)) {
+			const char *items[] = {fw89_tr("files.save"), fw89_tr("contacts.discard_ok")};
+			forget_next(v);
+			v->next = strdup(arg);
+			if (v->next)
+				fw89_sheet(v->field, fw89_tr("files.tag_save"), items, 2, 0, next_chosen);
+			else
+				fw89_error_show(fw89_tr("ui.no_memory"));
+			return;
+		}
+	}
+	open_arg(v, arg);
 }
 
 static void viewer_destroy(fw89_app *app) {
@@ -1279,6 +1358,7 @@ static void viewer_destroy(fw89_app *app) {
 		return;
 	bookmark(v, true);
 	forget_edit(v);
+	forget_next(v);
 	close_file(v);
 	if (v->settings)
 		fw89_settings_close(v->settings);

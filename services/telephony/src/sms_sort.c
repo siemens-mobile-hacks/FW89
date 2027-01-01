@@ -41,7 +41,8 @@ void sms_sort(const uint8_t *tpdu, size_t len, struct sms_sort *out) {
 	if (len < pid + 10 || (tpdu[0] & 3))
 		return;
 	const uint8_t *address = tpdu + 1, *ud = tpdu + pid + 10;
-	uint8_t dcs = tpdu[pid + 1], udl = tpdu[pid + 9];
+	size_t there = len - pid - 10;
+	uint8_t dcs = tpdu[pid + 1], udl = there ? tpdu[pid + 9] : 0;
 	bool by_dcs = (dcs & 0xf4) == 0xc0 || (dcs & 0xf4) == 0xd0 || (dcs & 0xf4) == 0xe0;
 	/* The sender is two octets: on or off, with the line in bit 7, and what it is about. */
 	bool by_cphs = address[0] == 4 && address[1] == 0xd0 && (address[2] & 0x7e) == 0x10 &&
@@ -50,7 +51,7 @@ void sms_sort(const uint8_t *tpdu, size_t len, struct sms_sort *out) {
 
 	if (by_dcs)
 		tell(out, dcs & 3, dcs & 8 ? UNKNOWN : 0);
-	bool by_header = (tpdu[0] & 0x40) && header(ud, len - pid - 10, out, &keep_header);
+	bool by_header = (tpdu[0] & 0x40) && header(ud, there, out, &keep_header);
 	if (by_cphs && !(address[2] & 0x80))
 		tell(out, TELEPHONY_SMS_WAITING_VOICE, address[2] & 1 ? UNKNOWN : 0);
 

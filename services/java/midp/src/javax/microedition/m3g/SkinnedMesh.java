@@ -62,21 +62,6 @@ public class SkinnedMesh extends Mesh {
 		return m;
 	}
 
-	/* The node of the copy at the place of node in the original. */
-	private static Node find(Node copy, Node orig, Node node) {
-		if (orig == node)
-			return copy;
-		if (orig instanceof Group) {
-			Group go = (Group) orig, gc = (Group) copy;
-			for (int i = 0; i < go.children.size(); i++) {
-				Node f = find((Node) gc.children.elementAt(i), (Node) go.children.elementAt(i), node);
-				if (f != null)
-					return f;
-			}
-		}
-		return null;
-	}
-
 	int references(Object3D[] out) {
 		int n = super.references(out);
 		n = ref(out, n, skeleton);

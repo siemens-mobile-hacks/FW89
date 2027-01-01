@@ -4,12 +4,14 @@ package javax.microedition.lcdui;
 import java.util.Vector;
 
 import fw89.midp.Keys;
+import fw89.midp.Native;
 
 /*
  * FW89's text box (doc/java.md): a screen with the text and a caret, edited with the phone's
  * keys as a multi-tap editor: the digit keys give their letters (pressing again changes the
-   letter), 0 a space, * the next case, # deletes; the soft keys are the screen's commands,
- * or OK and Clear when it has none. Numeric constraints take the digits as they are, and * gives
+ * letter), 0 a space, # deletes; * goes on from lower case to capitals and digits, which the
+ * line under the text shows. The soft keys are the screen's commands, or OK and Clear when it
+ * has none. Numeric constraints take the digits as they are, and * gives
  * the signs they allow. Up and down go a line up or down; text that can't be edited has no caret
  * and starts at its first line.
  */
@@ -45,8 +47,8 @@ public class TextBox extends Screen {
 	long pendingSince;
 	TextField field; /* the form's field being edited, or null */
 	private Displayable back; /* the screen the editing returns to */
-	Command okCommand = new Command("OK", Command.OK, 0);
-	Command clearCommand = new Command("Clear", Command.CANCEL, 1);
+	Command okCommand = new Command(word("OK", "ОК"), Command.OK, 0);
+	Command clearCommand = new Command(word("Clear", "Стереть"), Command.CANCEL, 1);
 
 	public TextBox(String title, String text, int maxSize, int constraints) {
 		setTitle(title);
@@ -179,7 +181,7 @@ public class TextBox extends Screen {
 
 	private void scheduleCommit() {
 		if (Display.instance() != null)
-			Display.instance().schedule(commit, System.currentTimeMillis() + TAP_MS);
+			Display.instance().schedule(commit, Native.monotonicMs() + TAP_MS);
 	}
 
 	void keyEvent(int type, int keyCode) {
@@ -218,11 +220,10 @@ public class TextBox extends Screen {
 				typeDigit(digit, (char)('0' + digit));
 			} else if (upper == 2) {
 				typeDigit(digit, (char)('0' + digit));
-				upper = 0;
 			} else if (digit == 0) {
 				typeDigit(0, ' ');
 			} else {
-				if (digit == pendingDigit && System.currentTimeMillis() - pendingSince < TAP_MS) {
+				if (digit == pendingDigit && Native.monotonicMs() - pendingSince < TAP_MS) {
 					pendingIndex = (pendingIndex + 1) % LETTERS[digit].length();
 					replacePending(LETTERS[digit].charAt(pendingIndex));
 				} else {
@@ -232,7 +233,7 @@ public class TextBox extends Screen {
 					if (text.length() > before)
 						pendingDigit = digit;
 				}
-				pendingSince = System.currentTimeMillis();
+				pendingSince = Native.monotonicMs();
 				scheduleCommit();
 			}
 		} else if (game == Canvas.LEFT) {
@@ -256,7 +257,7 @@ public class TextBox extends Screen {
 
 	/* The next sign the constraint allows at the caret; pressing again changes it. */
 	private void typeSign() {
-		long now = System.currentTimeMillis();
+		long now = Native.monotonicMs();
 		boolean again = pendingDigit == SIGN && now - pendingSince < TAP_MS && caret > 0;
 		int t = constraints & CONSTRAINT_MASK, at = again ? caret - 1 : caret;
 		String rest = again ? text.substring(0, at) + text.substring(caret) : text;
@@ -398,7 +399,12 @@ public class TextBox extends Screen {
 		wrap();
 		String text = wrapped;
 		Font f = g.getFont();
-		int w = getWidth(), n = text.length(), rows = rows(h);
+		int w = getWidth(), n = text.length();
+		if (upper != 0) {
+			h -= f.getHeight();
+			g.drawString(upper == 1 ? "Abc" : "123", w - 2, y + h, Graphics.TOP | Graphics.RIGHT);
+		}
+		int rows = rows(h);
 		/* The letter being chosen, or the one at the caret. */
 		int cell = pendingDigit >= 0 && caret > 0 ? caret - 1 : caret, cellLine = lineOf(cell);
 		if (editable())
@@ -419,10 +425,6 @@ public class TextBox extends Screen {
 			if (letter)
 				g.drawSubstring(text, cell, 1, cx, yy, Graphics.TOP | Graphics.LEFT);
 		}
-		if (upper == 1)
-			g.drawString("Abc", w - 2, yy, Graphics.TOP | Graphics.RIGHT);
-		else if (upper == 2)
-			g.drawString("123", w - 2, yy, Graphics.TOP | Graphics.RIGHT);
 		if (!editable() && lines > rows) {
 			int bar = Math.max(8, h * rows / lines);
 			g.setColor(0x808080);

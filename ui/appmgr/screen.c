@@ -248,7 +248,7 @@ void ui_screen_free(fw89_screen *s) {
 	for (struct key_dispatch *d = dispatching; d; d = d->previous)
 		if (d->screen == s)
 			d->screen = NULL;
-	sdk_store_screen_closed(s);
+	sdk_store_screen_closed(s, s->below);
 	if (s->def->destroy)
 		s->def->destroy(s);
 	ui_screen_unbuild(s);

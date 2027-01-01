@@ -6,6 +6,7 @@
 #include <board.h>
 
 #include "eelite.h"
+#include "eeprom_region.h"
 #include "platform/rtc.h"
 
 #define CLOCK_BLOCK   5353
@@ -22,8 +23,9 @@ int rtc_stock_zone(uint8_t *region, int8_t *quarters) {
 		const struct fw89_board_region *r = &b->regions[i];
 		if (strcmp(r->name, "EEFULL"))
 			continue;
-		int ret = eefull_read((const uint8_t *)(uintptr_t)r->start, r->size, CLOCK_BLOCK, buf,
-		        sizeof(buf), &len, &version);
+		const bool held = eeprom_hold();
+		int ret = eeprom_release(held, eefull_read((const uint8_t *)(uintptr_t)r->start, r->size,
+		                                       CLOCK_BLOCK, buf, sizeof(buf), &len, &version));
 		if (ret < 0)
 			return ret;
 		if (version != CLOCK_VERSION || len != CLOCK_SIZE)

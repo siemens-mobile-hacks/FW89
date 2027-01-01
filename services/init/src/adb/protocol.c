@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 enum {
@@ -23,9 +24,11 @@ struct header {
 	uint32_t cmd, local, remote, len, sum, magic;
 };
 _Static_assert(sizeof(struct header) == 24, "ADB header");
+enum { CONNECT_SECONDS = 10 };
 struct stream {
 	uint32_t id, peer;
-	bool waiting, closing, shell2, reverse, pty, cr[2];
+	bool waiting, closing, connecting, shell2, reverse, pty, cr[2];
+	time_t deadline; /* of connecting */
 	struct adb_job job;
 	uint8_t hdr[5];
 	unsigned used;
@@ -73,6 +76,13 @@ static void close_stream(struct connection *c, struct stream *s) {
 	free(s->pending);
 	s->id = 0;
 }
+/* An OPEN without a service. */
+static void refuse(struct connection *c, struct stream *s) {
+	unsigned peer = s->peer;
+	s->peer = 0;
+	close_stream(c, s);
+	send_packet(c, CLSE, 0, peer, NULL, 0);
+}
 static struct stream *alloc_stream(struct connection *c, unsigned peer) {
 	for (unsigned i = 0; i < ADB_STREAMS; i++) {
 		struct stream *s = &c->streams[i];
@@ -83,19 +93,27 @@ static struct stream *alloc_stream(struct connection *c, unsigned peer) {
 	}
 	return NULL;
 }
+static time_t seconds(void) {
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return now.tv_sec;
+}
+/* A client's connection may still be under way: see tcp_ready(). */
 static int tcp(unsigned port, bool server, unsigned *actual) {
 	if (port > 65535)
 		return -1;
 	int fd = socket(AF_INET, SOCK_STREAM, 0);
 	if (fd < 0)
 		return -1;
+	if (!server)
+		fcntl(fd, F_SETFL, O_NONBLOCK);
 	struct sockaddr_in a = {.sin_family = AF_INET,
 	        .sin_addr.s_addr = htonl(INADDR_LOOPBACK),
 	        .sin_port = htons(port)};
 	socklen_t len = sizeof a;
 	if (server ? (bind(fd, (struct sockaddr *)&a, len) || listen(fd, 2) ||
 	                     getsockname(fd, (struct sockaddr *)&a, &len))
-	           : connect(fd, (struct sockaddr *)&a, len)) {
+	           : connect(fd, (struct sockaddr *)&a, len) && errno != EINPROGRESS) {
 		close(fd);
 		return -1;
 	}
@@ -106,6 +124,20 @@ static int tcp(unsigned port, bool server, unsigned *actual) {
 static void attach(struct stream *s, int fd) {
 	s->job.input = s->job.output = fd;
 	fcntl(fd, F_SETFL, O_NONBLOCK);
+}
+/* Answers the OPEN once the connection is made or has failed. */
+static bool tcp_ready(struct connection *c, struct stream *s) {
+	struct pollfd p = {.fd = s->job.output, .events = POLLOUT};
+	bool done = poll(&p, 1, 0) > 0;
+	if (!done && seconds() < s->deadline)
+		return false;
+	if (!done || (p.revents & (POLLERR | POLLHUP))) {
+		refuse(c, s);
+		return false;
+	}
+	s->connecting = false;
+	packet(c, s, OKAY, NULL, 0);
+	return true;
 }
 static void reverse_request(struct connection *c, struct stream *s, const char *req) {
 	unsigned port = 0, to = 0;
@@ -206,9 +238,13 @@ static void open_service(struct connection *c, unsigned peer, char *name) {
 	char extra;
 	if (sscanf(name, "tcp:%u%c", &port, &extra) == 1 && port) {
 		int fd = tcp(port, false, NULL);
-		if (fd < 0)
-			goto reject;
+		if (fd < 0) {
+			refuse(c, s);
+			return;
+		}
 		attach(s, fd);
+		s->connecting = true;
+		s->deadline = seconds() + CONNECT_SECONDS;
 	} else {
 		s->shell2 = !strncmp(name, "shell,v2", 8);
 		const char *colon = strchr(name, ':');
@@ -216,15 +252,13 @@ static void open_service(struct connection *c, unsigned peer, char *name) {
 		        (s->shell2 && colon && colon - name >= 4 && !memcmp(colon - 4, ",pty", 4));
 		if (!(s->shell2 || !strncmp(name, "shell:", 6) || !strncmp(name, "exec:", 5) ||
 		            !strcmp(name, "sync:") || !strcmp(name, "reboot:")) ||
-		        !strchr(name, ':') || !adb_spawn(&s->job, name))
-			goto reject;
+		        !strchr(name, ':') || !adb_spawn(&s->job, name)) {
+			refuse(c, s);
+			return;
+		}
 	}
-	packet(c, s, OKAY, NULL, 0);
-	return;
-reject:
-	s->peer = 0;
-	close_stream(c, s);
-	send_packet(c, CLSE, 0, peer, NULL, 0);
+	if (!s->connecting)
+		packet(c, s, OKAY, NULL, 0);
 }
 static void connected(struct connection *c) {
 	char b[192];
@@ -235,7 +269,13 @@ static void connected(struct connection *c) {
 	send_packet(c, CNXN, 0x01000000, c->max, b, n);
 	c->ready = true;
 }
+static void close_input(struct stream *s) {
+	if (s->job.input >= 0 && s->job.input != s->job.output)
+		close(s->job.input);
+	s->job.input = -1;
+}
 // Only one unacknowledged write per stream. A blocked consumer must not stall other streams.
+// Input that the service no longer reads is dropped: its last output and exit code still follow.
 static void feed(struct connection *c, struct stream *s) {
 	while (s->offset < s->size) {
 		uint8_t *p = s->pending + s->offset;
@@ -247,10 +287,8 @@ static void feed(struct connection *c, struct stream *s) {
 				if (s->used == 5) {
 					s->used = 0;
 					memcpy(&s->left, s->hdr + 1, 4);
-					if (s->hdr[0] == 4 && s->job.input >= 0) {
-						close(s->job.input);
-						s->job.input = -1;
-					}
+					if (s->hdr[0] == 4)
+						close_input(s);
 				}
 				continue;
 			}
@@ -262,16 +300,18 @@ static void feed(struct connection *c, struct stream *s) {
 				continue;
 			}
 		}
-		int k = write(s->job.input, p, n);
-		if (k < 0 && (errno == EAGAIN || errno == EINTR))
-			return;
-		if (k <= 0) {
-			close_stream(c, s);
-			return;
+		if (s->job.input >= 0) {
+			int k = write(s->job.input, p, n);
+			if (k < 0 && (errno == EAGAIN || errno == EINTR))
+				return;
+			if (k > 0)
+				n = k;
+			else
+				close_input(s);
 		}
 		if (s->shell2)
-			s->left -= k;
-		s->offset += k;
+			s->left -= n;
+		s->offset += n;
 	}
 	free(s->pending);
 	s->pending = NULL;
@@ -343,6 +383,8 @@ static void handle(struct connection *c, struct header *h) {
 		send_packet(c, CLSE, 0, a, NULL, 0);
 }
 static void pump(struct connection *c, struct stream *s) {
+	if (s->connecting && !tcp_ready(c, s))
+		return;
 	if (s->pending)
 		feed(c, s);
 	if (!s->id || s->waiting)
@@ -446,6 +488,17 @@ static bool step(struct connection *c, bool usb) {
 	c->pos += n;
 	if (c->pos < sizeof *h)
 		return true;
+	/* Only a payload's last packet is short. An earlier one of a header's size is the CNXN of an
+	   adb server that replaced the one sending. */
+	if (usb && !header && c->pos < sizeof *h + h->len && n % 64 == sizeof *h) {
+		struct header next;
+		memcpy(&next, (uint8_t *)buf + n - sizeof next, sizeof next);
+		if (next.cmd == CNXN && next.magic == ~next.cmd) {
+			*h = next;
+			c->pos = sizeof *h;
+			header = true;
+		}
+	}
 	/* A restarted adb server may reopen the same interface without a
 	   USB reset. Its CNXN starts a new session with a new payload limit. */
 	if (usb && header && h->cmd == CNXN && h->magic == ~h->cmd) {
@@ -485,7 +538,7 @@ int adb_run(struct adb_io io) {
 }
 
 /* The USB worker interleaves one protocol step with servicing the disks. */
-void adb_usb_poll(const struct adb_io *io) {
+bool adb_usb_poll(const struct adb_io *io) {
 	static struct connection *c;
 	if (io && !c)
 		c = create(*io);
@@ -493,4 +546,5 @@ void adb_usb_poll(const struct adb_io *io) {
 		destroy(c);
 		c = NULL;
 	}
+	return c != NULL;
 }

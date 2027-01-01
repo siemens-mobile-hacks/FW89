@@ -216,6 +216,15 @@ static void test_borders(void) {
 		memset(flash_at(at), 0xff, block);
 		snprintf(what, sizeof(what), "erased from %08x", at);
 		check_border(usual, FLASHMAP_ERASED, what);
+		/* That erase cut: never below the packages. */
+		for (unsigned left = 0; left <= 0x5b; left += 0x5b) {
+			memset(flash_at(at), (int)left, block);
+			CHECK(flashmap_init() == 0 && flashmap_data()->start >= usual &&
+			              flashmap_data()->start <= b->apps_max,
+			        "%s, the last block at %02x: %08x", what, left, flashmap_data()->start);
+		}
+		memset(flash_at(at), 0xff, block);
+		CHECK(flashmap_init() == 0, "%s", what);
 
 		CHECK(flashmap_move_border(at) == 0 && flashmap_data()->start == at &&
 		              hal_cfi_writable(at, 2) && !hal_cfi_writable(at - 2, 2),

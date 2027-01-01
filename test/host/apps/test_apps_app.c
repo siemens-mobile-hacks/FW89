@@ -295,7 +295,16 @@ static void job_first(unsigned rows) {
 	CHECK(the_app.top->rows == rows && !the_app.top->empty);
 }
 
+/* An unusable package names what it misses, unless nothing is: then it is for other firmware. */
+static void unusable(void) {
+	char buf[96];
+	CHECK(!strcmp(package_state(FW89_STORE_REBUILD, "foo", buf, sizeof(buf)), "apps.rebuild foo"));
+	CHECK(!strcmp(package_state(FW89_STORE_REBUILD, "", buf, sizeof(buf)), "apps.other_firmware"));
+	CHECK(!strcmp(package_state(FW89_STORE_STALE, "", buf, sizeof(buf)), "apps.stale"));
+}
+
 int main(void) {
+	unusable();
 	CHECK(!fw89_app_apps.create(&the_app));
 	job_passes(2, 3);
 	fw89_screen_rebuild(the_app.top);

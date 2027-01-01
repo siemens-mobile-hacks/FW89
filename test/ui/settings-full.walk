@@ -26,3 +26,15 @@ key up
 key up
 key up
 shot sound
+key soft_right
+# --- The wallpaper can't be put back either
+key 1
+expect settings/appearance
+key down
+key down
+key down
+key center
+expect settings/appearance+error
+text @settings.save_failed
+key soft_right
+expect settings/appearance

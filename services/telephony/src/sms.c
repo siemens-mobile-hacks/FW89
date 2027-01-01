@@ -498,10 +498,14 @@ static void waiting_changed(const struct sms_sort *sort) {
 	osmo_l23_waiting_keep(now);
 }
 
+/* What the SIM still had: told for the status bar's icon, with waiting_told left alone, which is the
+ * notice's. */
 static void waiting_read(const uint8_t count[L23_WAITING_KINDS]) {
 	pthread_mutex_lock(&lock);
+	beside_changed |= memcmp(waiting, count, sizeof(waiting)) != 0;
 	memcpy(waiting, count, sizeof(waiting));
 	pthread_mutex_unlock(&lock);
+	telephony_status_wake();
 }
 
 unsigned telephony_sms_waiting(uint8_t count[TELEPHONY_SMS_WAITING_KINDS]) {

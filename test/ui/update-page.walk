@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+# The updater's screen (ui/sdk/update_page.c) in each of its states: no text is cut or covers another.
+# Host only (ctest ui.update_page.<screen>).
+cfg noanim=1 hold=1 clock=14:41 date=2027-01-01 lang=en theme=dark
+update-page reading
+shot reading-en
+update-page writing
+shot writing-en
+update-page card
+shot card-en
+update-page done
+shot done-en
+update-page done-or-off
+shot done-or-off-en
+update-page refused
+shot refused-en
+update-page failed
+shot failed-en
+cfg noanim=1 hold=1 clock=14:41 date=2027-01-01 lang=ru theme=dark
+update-page reading
+shot reading-ru
+update-page writing
+shot writing-ru
+update-page card
+shot card-ru
+update-page done
+shot done-ru
+update-page done-or-off
+shot done-or-off-ru
+update-page refused
+shot refused-ru
+update-page failed
+shot failed-ru
+update-page off

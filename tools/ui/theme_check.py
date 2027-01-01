@@ -5,13 +5,25 @@
   tools/ui/theme_check.py [FILE.7cscheme ...]
 
 Prints unknown tokens and pairs of colours with little contrast. The exit status is 1 when a file
-is not a valid scheme or a built-in one is hard to read.
+is not a valid scheme, a built-in one is hard to read, or ui/ draws text or an icon in the accent's
+fill colour (UI_C_ACCENT_SECONDARY is the one to read).
 """
 import argparse
+import re
 import sys
 from pathlib import Path
 
 from theme_model import low_contrast, resolve, schemes, user_palettes
+
+
+FILL_AS_TEXT = re.compile(r'\b(?:ui_label|ui_icon|\w+_text_color)\([^;]*\bUI_C_ACCENT\b')
+
+
+def fill_as_text():
+    for path in sorted((Path(__file__).resolve().parents[2] / 'ui').rglob('*.c')):
+        text = path.read_text()
+        for m in FILL_AS_TEXT.finditer(text):
+            yield f'{path}:{text.count(chr(10), 0, m.end()) + 1}: UI_C_ACCENT for text or an icon'
 
 
 def main():
@@ -39,6 +51,9 @@ def main():
                     print(f'{ident}/{mode}: {line}')
                     # FW89's own look was approved as it is (D21).
                     bad |= ident != 'builtin.fw89'
+        for line in fill_as_text():
+            print(line)
+            bad = True
     sys.exit(bad)
 
 

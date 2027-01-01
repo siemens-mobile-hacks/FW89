@@ -128,13 +128,25 @@ static int deliver_text(const char *text, unsigned stamp) {
 	return receive(slot + 4, 1, slot + 5, 15 + bytes);
 }
 
+static unsigned notifications, announced;
+
 static void multipart(void) {
 	struct telephony_sms msg;
 	uint8_t sca[] = {0x91, 0x21};
 	uint8_t pdu[] = {0x40, 4, 0x81, 1, 0, 0, 8, 0x62, 0x21, 0x61, 0, 0, 0, 0,
 	                 8, 5, 0, 3, 7, 2, 2, 0, 'B'};
-	for (size_t n = 0; n < sizeof(pdu); n++)
+	for (size_t n = 0; n < 15; n++)
 		assert(receive(sca, sizeof(sca), pdu, n) == -EINVAL);
+	/* Cut off in the text, and in its header: that is no part of anything, and is told at once. */
+	telephony_sms_publish((struct bus *)&msg);
+	for (size_t n = 15; n < sizeof(pdu); n++) {
+		announced = 0;
+		assert(!receive(sca, sizeof(sca), pdu, n));
+		telephony_sms_publish((struct bus *)&msg);
+		assert(announced == (n < 21));
+		assert(!telephony_sms_get(0, &msg) && !msg.text[0] && msg.unread);
+		assert(!telephony_sms_delete(msg.id) && telephony_sms_get(0, &msg) == -ENOENT);
+	}
 	assert(!receive(sca, sizeof(sca), pdu, sizeof(pdu)));
 	assert(!telephony_sms_get(0, &msg) && !strcmp(msg.text, "B"));
 	uint32_t ticket;
@@ -264,7 +276,6 @@ static void packed_sender(void) {
 	assert(telephony_sms_named(msg.id) == -ENOENT);
 	assert(!telephony_sms_delete(other));
 }
-static unsigned notifications, announced;
 static uint32_t announced_id;
 static time_t now_s = 1000;
 int __wrap_clock_gettime(clockid_t clock, struct timespec *t);
@@ -658,10 +669,14 @@ static void beside_the_list(void) {
 	unsigned before = messages(), told = held_notices;
 	struct bus *bus = (struct bus *)&m;
 	assert(!telephony_sms_waiting(count) && !count[0]);
-	waiting_read((const uint8_t[]){2, 0, 0, 0});
-	assert(!telephony_sms_waiting(count) && count[0] == 2);
-	telephony_sms_publish(bus);
-	assert(held_notices == told);
+	/* The SIM's own state at the start: told once, as no new one. */
+	for (unsigned i = 0; i < 2; i++) {
+		waiting_read((const uint8_t[]){2, 0, 0, 0});
+		assert(!telephony_sms_waiting(count) && count[0] == 2);
+		telephony_sms_publish(bus);
+		assert(held_notices == told + 1);
+	}
+	held_notices = told;
 	assert(!short_message(0, 0xc9, 3, ' ') && messages() == before);
 	assert(telephony_sms_waiting(count) == 1 && count[0] == 2 && count[1] == 0xff);
 	assert(!memcmp(kept, count, sizeof(count)));

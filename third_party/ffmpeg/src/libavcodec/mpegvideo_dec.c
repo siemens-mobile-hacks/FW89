@@ -191,8 +191,10 @@ av_cold int ff_mpv_common_frame_size_change(MpegEncContext *s)
     ff_mpv_unref_picture(&s->next_pic);
     ff_mpv_unref_picture(&s->cur_pic);
 
+    /* FW89: as in ff_mpv_common_init(). */
     if ((s->width || s->height) &&
-        (err = av_image_check_size(s->width, s->height, 0, s->avctx)) < 0)
+        (err = av_image_check_size2(s->width, s->height, s->avctx->max_pixels, AV_PIX_FMT_NONE, 0,
+                                    s->avctx)) < 0)
         goto fail;
 
     /* set chroma shifts */

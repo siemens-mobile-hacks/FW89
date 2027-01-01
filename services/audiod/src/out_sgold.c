@@ -612,7 +612,8 @@ static int capture_read(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, uns
 static int capture_stop(void *ctx) {
 	(void)ctx;
 	int err = dsp_mic_stop();
-	say_measured();
+	if (mic) /* not after a start that failed */
+		say_measured();
 	capture_free();
 	return err;
 }

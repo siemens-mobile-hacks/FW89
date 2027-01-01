@@ -20,7 +20,8 @@ struct adb_job {
 	pid_t pid;
 };
 void adb_usb_init(void);
-void adb_usb_poll(const struct adb_io *io);
+// False once the session is over: what is left of its last packet belongs to no other.
+bool adb_usb_poll(const struct adb_io *io);
 int adb_run(struct adb_io io);
 bool adb_spawn(struct adb_job *, const char *service);
 void adb_stop(struct adb_job *);

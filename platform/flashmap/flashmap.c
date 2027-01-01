@@ -170,7 +170,8 @@ static bool stock_volumes(void);
  *  - a disk's block labels: the border is below the lowest one, but for those in a partition that a
  *    change of the sizes released (D155);
  *  - no label at all (just erased, or never written): the usual place, or the first border above
- *    it from which on everything is blank, as packages may lie beyond the usual place.
+ *    it from which on everything is blank, as packages may lie beyond the usual place. The erase
+ *    of the lowest block, the last one, can have been cut: above the highest border no package is.
  */
 static uint32_t find_border(void) {
 	const struct fw89_board *b = fw89_board();
@@ -202,7 +203,8 @@ static uint32_t find_border(void) {
 	for (at = blank; at <= b->apps_max; at += b->flash_block)
 		if (valid_border(at))
 			return at;
-	return b->data_start;
+	return blank == b->apps_max + b->flash_block && valid_border(b->apps_max) ? b->apps_max
+	                                                                         : b->data_start;
 }
 #endif
 

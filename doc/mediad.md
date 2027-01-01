@@ -51,7 +51,9 @@ about a stream (see [audiod-decoders.md](audiod-decoders.md)).
   192-entry Winamp table.
 - **Encodings:** Latin-1 text that is valid UTF-8 with non-ASCII bytes is read as UTF-8 (common
   with tools that write UTF-8 into v2.3 frames). Otherwise the "legacy encoding" setting decides
-  between Latin-1 and cp1251. UTF-16 without a BOM is little endian.
+  between Latin-1 and cp1251. UTF-16 without a BOM is little endian. A letter cut off at the end of a
+  field of fixed length (ID3v1, and what tools shorten to fit) is left out, and the text before it
+  still counts as UTF-8.
 - **ID3v2.4 sizes:** iTunes wrote plain 32-bit frame sizes into v2.4 tags. A size that isn't
   syncsafe, or whose syncsafe reading doesn't land on a frame, is read as plain.
 - **Pictures:** the front cover wins over other types, then "other", then the rest; icons come
@@ -411,6 +413,9 @@ after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
     request that would start a song is refused with `ESOUND` before the queue changes. If audiod
     refuses the open itself, also at the change to the next song, the queue stops at that song. It
     doesn't count as a failure, so no song is skipped.
+  - A MIDI file can't play during a screen recording that mixes in the phone's sound
+    (`AUDIOD_FLAG_NO_MIDI`). A request that chose one answers `ESOUND` too, but the queue has changed
+    by then and stops at that song.
   - The next track's preload waits `PRELOAD_AFTER_MS` (500 ms) after the last change. A later
     play or stop drops it.
   - Preloading right after the open would make every request mediad gets meanwhile wait for both:

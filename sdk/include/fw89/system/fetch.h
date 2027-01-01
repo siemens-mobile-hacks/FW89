@@ -3,7 +3,7 @@
  * One HTTP/1.1 transfer on a thread (fetch.c): the app starts it, polls its progress and joins it
  * when done. It resolves, connects, secures (https: the SDK's TLS client, fw89/tls.h), sends
  * the request and reads up to FETCH_MAX bytes into memory or streams to a sink. Status, headers
- * of interest and errors come back in the result. A broken download can resume twice
+ * of interest and errors come back in the result. A broken download can resume twice, after a wait,
  * with an exact Range request, without replaying bytes to the sink.
  */
 #pragma once

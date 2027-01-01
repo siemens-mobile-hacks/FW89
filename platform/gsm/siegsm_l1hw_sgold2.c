@@ -64,8 +64,11 @@ int l1hw_rf_board_init(void) {
 
 	eeprom_region(true, &lite, &lite_size);
 	eeprom_region(false, &full, &full_size);
+	const bool held = eeprom_hold();
+
 	rf_detect((const uint8_t *)(uintptr_t)lite, lite_size, (const uint8_t *)(uintptr_t)full,
 	        full_size, &d);
+	eeprom_release(held, 0);
 	hal_rf_select(d.chip, d.start);
 	/* Once per radio start: the transceiver, why, and the Bright's sub-ranges. */
 	if (d.chip == HAL_RF_BRIGHT6PLA)

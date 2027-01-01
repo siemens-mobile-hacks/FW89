@@ -531,6 +531,13 @@ public final class MidpTest {
 				return super.read(b, off, Math.min(3, len));
 			}
 		});
+		final int[] closed = new int[1];
+		Image.createImage(new java.io.ByteArrayInputStream(data) {
+			public void close() {
+				closed[0]++;
+			}
+		});
+		check("an image's stream stays open", closed[0] == 0);
 		Image unknown = Image.createImage(new java.io.ByteArrayInputStream(data) {
 			public int available() { return 0; }
 		});
@@ -638,6 +645,27 @@ public final class MidpTest {
 		gm.paint(im, 0, 0);
 		check("Siemens clipped sprite", im.px[2] == 0xff000000 && im.px[1] == -1 &&
 		        im.px[5] == 0xff123456 && im.px[8] == 0xff123456);
+
+		/* Two sprites of 8 x 1 in one array, their masks in another. */
+		byte[] both = {0x55, 0, (byte)0xf0}, masks = {0, (byte)0x3c, 0x3c};
+		sp = new com.siemens.mp.game.Sprite(both, 2, 8, 1, masks, 1, 1);
+		gm = new com.siemens.mp.game.GraphicObjectManager();
+		gm.addObject(sp);
+		im = Image.createImage(8, 1);
+		java.util.Arrays.fill(im.px, 0xff123456);
+		gm.paint(im, 0, 0);
+		int[] want = {0xff123456, 0xff123456, 0xff000000, 0xff000000, -1, -1, 0xff123456, 0xff123456};
+		check("Siemens sprite from an offset", java.util.Arrays.equals(im.px, want));
+		int[][] offsets = {{3, 0}, {-1, 0}, {0, 3}, {0, -1}, {Integer.MAX_VALUE, 0}};
+		int refused = 0;
+		for (int i = 0; i < offsets.length; i++) {
+			try {
+				new com.siemens.mp.game.Sprite(both, offsets[i][0], 8, 1, masks, offsets[i][1], 1);
+			} catch (IllegalArgumentException e) {
+				refused++;
+			}
+		}
+		check("Siemens sprite outside its arrays", refused == offsets.length);
 	}
 
 	private static void transforms() {
@@ -1125,9 +1153,9 @@ public final class MidpTest {
 
 	/* A held key as the phone sends it: a press, and its own repeats every 150 ms after 500 ms. */
 	private static void hold(Display d, int key, int ms, int[] n) throws InterruptedException {
-		long start = System.currentTimeMillis(), next = start + 500, now;
+		long start = Native.monotonicMs(), next = start + 500, now;
 		d.handleEvent(1, key);
-		while ((now = System.currentTimeMillis()) < start + ms) {
+		while ((now = Native.monotonicMs()) < start + ms) {
 			if (now >= next) {
 				d.handleEvent(3, key);
 				next += 150;
@@ -1148,11 +1176,11 @@ public final class MidpTest {
 			}
 
 			protected void keyRepeated(int key) {
-				at.addElement(new Long(System.currentTimeMillis()));
+				at.addElement(new Long(Native.monotonicMs()));
 			}
 		});
 		int[] took = new int[1];
-		long start = System.currentTimeMillis();
+		long start = Native.monotonicMs();
 		hold(d, Canvas.KEY_NUM8, 1500, took);
 		int n = at.size();
 		boolean slow = n > 0 && ((Long)at.elementAt(0)).longValue() - start >= 600;

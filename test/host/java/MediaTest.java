@@ -21,14 +21,14 @@ public final class MediaTest {
 
 	/* The event loop for ms, or until n events came; the ms it took. */
 	private static long loop(Display d, long ms, int[] events, int n) throws InterruptedException {
-		long start = System.currentTimeMillis();
-		for (long end = start + ms; System.currentTimeMillis() < end && events[0] < n;) {
+		long start = Native.monotonicMs();
+		for (long end = start + ms; Native.monotonicMs() < end && events[0] < n;) {
 			if (d.hasWork())
 				d.runWork();
 			else
 				Thread.sleep(1);
 		}
-		return System.currentTimeMillis() - start;
+		return Native.monotonicMs() - start;
 	}
 
 	private static Player player(final int[] ends, final Thread[] on, final boolean again) throws Exception {
@@ -117,10 +117,10 @@ public final class MediaTest {
 		com.nokia.mid.sound.Sound tone = new com.nokia.mid.sound.Sound(440, 100);
 		tone.setSoundListener(l);
 		int before = Native.tones;
-		long began = System.currentTimeMillis();
+		long began = Native.monotonicMs();
 		tone.play(1);
 		loop(d, 2000, stops, 3);
-		long took = System.currentTimeMillis() - began;
+		long took = Native.monotonicMs() - began;
 		check("chained tones come one after the other", took >= 300 && Native.tones == before + 4, took + " ms, " +
 		        (Native.tones - before) + " tones");
 		again[0] = false;
@@ -138,6 +138,19 @@ public final class MediaTest {
 		tone.stop();
 		loop(d, 150, new int[1], 1);
 		check("a stopped tone ends once", stops[0] == 2, "" + stops[0]);
+		tone.play(1);
+		tone.stop();
+		boolean silenced = Native.lastTone[1] == 1 && Native.lastTone[2] == 1;
+		tone.play(1);
+		tone.release();
+		silenced &= Native.lastTone[1] == 1 && Native.lastTone[2] == 1;
+		tone.init(440, 10);
+		before = Native.tones;
+		tone.play(1);
+		loop(d, 40, new int[1], 1);
+		tone.stop();
+		check("stop() and release() end the tone itself, but none that is over", silenced &&
+		        Native.tones == before + 1, silenced + " " + (Native.tones - before));
 		com.nokia.mid.sound.Sound data = new com.nokia.mid.sound.Sound(new byte[4],
 		        com.nokia.mid.sound.Sound.FORMAT_WAV);
 		data.setSoundListener(l);
@@ -145,6 +158,32 @@ public final class MediaTest {
 		data.play(1);
 		took = loop(d, 2000, stops, 1);
 		check("silent data ends after a second", stops[0] == 1 && took >= 900, took + " ms");
+	}
+
+	private static void volume(Display d) throws Exception {
+		final StringBuffer heard = new StringBuffer();
+		javax.microedition.media.Player p = javax.microedition.media.Manager.createPlayer(new ByteArrayInputStream(new byte[4]),
+		        "audio/x-wav");
+		p.addPlayerListener(new javax.microedition.media.PlayerListener() {
+			public void playerUpdate(javax.microedition.media.Player from, String event, Object data) {
+				javax.microedition.media.control.VolumeControl v = (javax.microedition.media.control.VolumeControl)data;
+				heard.append(event).append(v.getLevel()).append(v.isMuted() ? "m " : " ");
+			}
+		});
+		p.realize();
+		javax.microedition.media.control.VolumeControl v =
+		        (javax.microedition.media.control.VolumeControl)p.getControl("VolumeControl");
+		int[] levels = {100, 30, 30, 250, 100, -5, 0};
+		for (int i = 0; i < levels.length; i++) {
+			v.setLevel(levels[i]);
+			loop(d, 2, new int[1], 1);
+		}
+		for (int i = 0; i < 4; i++) {
+			v.setMute(i < 2);
+			loop(d, 2, new int[1], 1);
+		}
+		check("a changed volume is told, the same one is not", heard.toString().equals("volumeChanged30 " +
+		        "volumeChanged100 volumeChanged0 volumeChanged0m volumeChanged0 "), "" + heard);
 	}
 
 	/* A listener that throws must not take the ends of the other sounds with it. */
@@ -211,6 +250,7 @@ public final class MediaTest {
 		silent(Display.instance());
 		Display.install(new Display());
 		nokia(Display.instance());
+		volume(Display.instance());
 		watcher();
 		restarted();
 		Display.install(before);

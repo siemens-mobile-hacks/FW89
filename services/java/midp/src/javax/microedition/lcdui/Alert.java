@@ -142,7 +142,7 @@ public class Alert extends Screen {
 	}
 
 	private int drawMessage(Graphics g, int y) {
-		if (image != null && image.getWidth() <= getWidth()) {
+		if (image != null) {
 			g.drawImage(image, getWidth() / 2, y, Graphics.HCENTER | Graphics.TOP);
 			y += image.getHeight() + 4;
 		}

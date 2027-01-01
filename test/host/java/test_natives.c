@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -16,6 +17,7 @@
 #include <kni.h>
 #include <sni.h>
 
+#include "audiod/audiod.h"
 #include "bus/bus.h"
 #include "java/java.h"
 #include "output_rate.h"
@@ -28,6 +30,7 @@
 #include "path_text.h"
 #include "platform/display.h"
 #include "siemens_property.h"
+#include "tags/tags.h"
 
 #include "../lib/check.h"
 
@@ -235,8 +238,10 @@ void display_get_info(struct display_info *info) {
 	memset(info, 0, sizeof(*info));
 }
 
+static struct bus *java_bus;
+
 struct bus *javad_bus(void) {
-	return NULL;
+	return java_bus;
 }
 
 void java_siemens_platform(void) {
@@ -251,8 +256,7 @@ int midi_from_tones(const uint8_t *seq, size_t len, uint8_t **out, size_t *out_l
 }
 
 bool midi_is_smf(const uint8_t *data, size_t len) {
-	(void)data, (void)len;
-	return false;
+	return len >= 4 && memcmp(data, "MThd", 4) == 0;
 }
 
 int midi_info(const uint8_t *data, size_t len, struct midi_info *info) {
@@ -558,6 +562,146 @@ static void test_exit_event(void) {
 	CHECK_INT(Java_fw89_midp_Native_getEvent(), 0);
 	midp_events_clear();
 	CHECK(!midp_exit_requested());
+}
+
+/* One repeat of a key waits at a time: however long a MIDlet is busy, the release gets in. */
+static void test_repeats(void) {
+	struct midp_event key = {.type = 1, .a = 5, .b = 6, .c = 7},
+	                  other = {.type = MIDP_EV_REPEAT, .a = 1};
+	midp_events_clear();
+	midp_event_post(&key);
+	key.type = MIDP_EV_REPEAT;
+	for (int i = 0; i < 100; i++) {
+		midp_event_post(&key);
+		midp_event_post(&other);
+	}
+	key.type = 2;
+	midp_event_post(&key);
+	static const int want[][2] = {{1, 5}, {MIDP_EV_REPEAT, 5}, {MIDP_EV_REPEAT, 1}, {2, 5}};
+	heap_free();
+	kni_params[1].o = new_object('I', 4);
+	for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); i++) {
+		CHECK_INT(Java_fw89_midp_Native_getEvent(), 1);
+		CHECK_INT(ints(kni_params[1].o)[0], want[i][0]);
+		CHECK_INT(ints(kni_params[1].o)[1], want[i][1]);
+	}
+	CHECK_INT(Java_fw89_midp_Native_getEvent(), 0);
+	/* The next one counts again once the first was taken. */
+	key.type = MIDP_EV_REPEAT;
+	midp_event_post(&key);
+	CHECK_INT(Java_fw89_midp_Native_getEvent(), 1);
+	CHECK_INT(Java_fw89_midp_Native_getEvent(), 0);
+}
+
+/* A front event is heard when the event loop asks for the next one: hideNotify() has returned. */
+static void test_front(void) {
+	const struct midp_event key = {.type = 1}, front = {.type = MIDP_EV_FRONT, .b = -1};
+	midp_events_clear();
+	heap_free();
+	kni_params[1].o = new_object('I', 4);
+	CHECK(midp_front_heard());
+	midp_event_post(&key);
+	midp_event_post(&front);
+	CHECK(!midp_front_heard());
+	CHECK_INT(Java_fw89_midp_Native_getEvent(), 1);
+	CHECK(!midp_front_heard());
+	CHECK_INT(Java_fw89_midp_Native_getEvent(), 1);
+	CHECK_INT(ints(kni_params[1].o)[0], MIDP_EV_FRONT);
+	CHECK(!midp_front_heard());
+	CHECK_INT(Java_fw89_midp_Native_getEvent(), 0);
+	CHECK(midp_front_heard());
+}
+
+/* --- Music -------------------------------------------------------------------------------------
+ */
+
+jint Java_fw89_midp_Native_midiPlay(void);
+jint Java_fw89_midp_Native_midiStop(void);
+
+/* audiod's side: its track, and what the client asked for. */
+static struct audiod_status playing;
+static int pauses, plays;
+
+static void *audiod(void *arg) {
+	struct bus *b = arg;
+	struct bus_msg m;
+	while (bus_recv(b, &m, 5000) >= 0 && m.h.type != AUDIOD_REQ_SEEK) {
+		if (m.h.type == AUDIOD_REQ_MIDI) {
+			playing.track++;
+			playing.format = TAGS_FMT_MIDI;
+			playing.state = AUDIOD_PLAYING;
+		} else if (m.h.type == AUDIOD_REQ_PAUSE) {
+			pauses++;
+			playing.state = AUDIOD_PAUSED;
+		} else if (m.h.type == AUDIOD_REQ_PLAY) {
+			plays++;
+			playing.state = AUDIOD_PLAYING;
+		} else if (m.h.type == AUDIOD_REQ_STOP) {
+			playing.state = AUDIOD_STOPPED;
+		}
+		if (m.h.kind == BUS_K_REQUEST || m.h.kind == BUS_K_CALL)
+			bus_reply(b, &m, 0, &playing, m.h.type == AUDIOD_REQ_STATUS ? sizeof(playing) : 0);
+	}
+	return NULL;
+}
+
+static jint play_midi(void) {
+	heap_free();
+	kni_params[1].o = new_object('B', 4);
+	memcpy(kni_params[1].o->data, "MThd", 4);
+	kni_params[3].i = 4;
+	kni_params[5].i = -1;
+	kni_params[6].i = 100;
+	return Java_fw89_midp_Native_midiPlay();
+}
+
+/* A paused VM's music: only the run's own track is paused, and only that one goes on. */
+static void test_music(void) {
+	char prefix[24];
+	pthread_t thread;
+	snprintf(prefix, sizeof(prefix), "/fw89n%d.", (int)getpid());
+	CHECK_INT(bus_set_prefix(prefix), 0);
+	struct bus *b = bus_open(BUS_EP_AUDIOD, 0);
+	java_bus = bus_open(BUS_EP_TEST0, 0);
+	assert(b && java_bus && pthread_create(&thread, NULL, audiod, b) == 0);
+
+	playing = (struct audiod_status){.track = 3, .state = AUDIOD_PLAYING, .format = TAGS_FMT_MIDI};
+	CHECK(!midp_midi_pause()); /* the run has played nothing: another app's */
+	jint track = play_midi();
+	CHECK_INT(track, 4);
+	CHECK(midp_midi_pause());
+	midp_midi_resume();
+	CHECK(pauses == 1 && plays == 1 && playing.state == AUDIOD_PLAYING);
+
+	/* The user started other music meanwhile. */
+	CHECK(midp_midi_pause());
+	playing = (struct audiod_status){.track = 5, .state = AUDIOD_PAUSED, .format = TAGS_FMT_MP3};
+	midp_midi_resume();
+	CHECK_INT(plays, 1);
+	CHECK(!midp_midi_pause());
+
+	/* The game stopped it in hideNotify(). */
+	kni_params[1].i = play_midi();
+	CHECK_INT(Java_fw89_midp_Native_midiStop(), 0);
+	CHECK(!midp_midi_pause());
+	CHECK(pauses == 2 && plays == 1);
+	midp_midi_stop();
+
+	bus_send(java_bus, BUS_EP_AUDIOD, AUDIOD_REQ_SEEK, NULL, 0);
+	pthread_join(thread, NULL);
+	bus_close(b);
+	bus_close(java_bus);
+	java_bus = NULL;
+}
+
+jlong Java_fw89_midp_Native_monotonicMs(void);
+
+static void test_clock(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	jlong now = ts.tv_sec * 1000LL + ts.tv_nsec / 1000000,
+	      got = Java_fw89_midp_Native_monotonicMs();
+	CHECK(got >= now && got < now + 5000);
 }
 
 /* --- Files -------------------------------------------------------------------------------------- */
@@ -1086,14 +1230,30 @@ int main(int argc, char **argv) {
 		const char *name;
 		void (*fn)(void);
 	} tests[] = {
-	        {"draw", test_draw}, {"clear", test_clear}, {"background", test_background},
-	        {"sprite", test_sprite}, {"morph", test_morph}, {"skin", test_skin},
-	        {"inflate", test_inflate}, {"fill", test_fill}, {"rule", test_rule},
-	        {"drives", test_drives}, {"paths", test_paths}, {"exit_event", test_exit_event},
-	        {"kinds", test_kinds}, {"descriptors", test_descriptors}, {"file_limit", test_file_limit},
+	        {"draw", test_draw},
+	        {"clear", test_clear},
+	        {"background", test_background},
+	        {"sprite", test_sprite},
+	        {"morph", test_morph},
+	        {"skin", test_skin},
+	        {"inflate", test_inflate},
+	        {"fill", test_fill},
+	        {"rule", test_rule},
+	        {"drives", test_drives},
+	        {"paths", test_paths},
+	        {"exit_event", test_exit_event},
+	        {"repeats", test_repeats},
+	        {"front", test_front},
+	        {"music", test_music},
+	        {"clock", test_clock},
+	        {"kinds", test_kinds},
+	        {"descriptors", test_descriptors},
+	        {"file_limit", test_file_limit},
 	        {"suite", test_suite},
-	        {"list", test_list}, {"class_path", test_class_path},
-	        {"siemens_properties", test_siemens_properties}, {"output", test_output},
+	        {"list", test_list},
+	        {"class_path", test_class_path},
+	        {"siemens_properties", test_siemens_properties},
+	        {"output", test_output},
 	        {"output_rate", test_output_rate},
 	};
 	if (!mkdtemp(dir))

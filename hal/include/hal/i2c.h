@@ -18,6 +18,7 @@ int hal_i2c_read_reg(uint8_t addr, uint8_t reg, uint8_t *data, size_t n);
 int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value);
 /*
  * Only from a panic with interrupts masked: no lock (its holder may be the crashed thread), an
- * interrupted transfer is aborted first. It skips the allow-list, so RAM boots write only zeros.
+ * interrupted transfer is aborted first, and the bus taken back from the camera. It skips the
+ * allow-list, so RAM boots write only zeros.
  */
 int hal_i2c_write_reg_panic(uint8_t addr, uint8_t reg, uint8_t value);

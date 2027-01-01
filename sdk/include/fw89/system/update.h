@@ -18,6 +18,9 @@ struct fw89_update_info {
 /* Reads the update at PATH and checks that it is one for this phone: 0, or a negative errno with
  * the reason for the user in WHY. */
 int fw89_update_read(const char *path, struct fw89_update_info *out, const char **why);
+/* Whether the phone would start an update now, which is worth asking before a download: 0, or a
+ * negative errno with the reason for the user in WHY, -EAGAIN for a low battery. */
+int fw89_update_ready(const char **why);
 /* Installs it: ends everything that runs, and the phone restarts when it is written. Returns only
  * if that can't start: a negative errno with the reason for the user in WHY; or 0 and FW89 is about
  * to end. Nothing stops it then. */

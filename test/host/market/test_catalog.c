@@ -21,14 +21,30 @@ static void reject(const char *text, bool updates) {
 
 int main(void) {
 	struct catalog c;
+	struct catalog_channels k;
 	char channels[] = "{\"schema\":1,\"channels\":{\"el71\":[\"stable\",\"stable-plan\"],\"s75\":["
 	                  "\"testing\"]}}";
-	assert(fw89_catalog_channels(channels, strlen(channels), "EL71") ==
-	        (CATALOG_STABLE | CATALOG_STABLE_PLAN));
+	assert(!fw89_catalog_channels(&k, channels, strlen(channels), "EL71"));
+	assert(k.mask == (CATALOG_STABLE | CATALOG_STABLE_PLAN) && !k.count && !k.builds);
 	char empty[] = "{\"schema\":1,\"channels\":{\"s75\":[]}}";
-	assert(fw89_catalog_channels(empty, strlen(empty), "S75") == 0);
+	assert(!fw89_catalog_channels(&k, empty, strlen(empty), "S75") && !k.mask);
 	char missing[] = "{\"schema\":1,\"channels\":{}}";
-	assert(fw89_catalog_channels(missing, strlen(missing), "S75") < 0);
+	assert(fw89_catalog_channels(&k, missing, strlen(missing), "S75") < 0);
+	char named[] = "{\"schema\":1,\"channels\":{\"s75\":[\"testing\"]},\"releases\":{\"stable\":{"
+	               "\"4e59af1\":\"0.2.0\",\"1234567\":7,\"abcdef1\":\"\"},\"testing\":{\"11d8305\":"
+	               "\"2027-01-01-03\",\"4e59af1\":\"2026-12-30-01\"},\"later\":{\"x\":\"y\"}}}";
+	assert(!fw89_catalog_channels(&k, named, strlen(named), "S75"));
+	assert(k.mask == CATALOG_TESTING && k.count == 3);
+	assert(!strcmp(k.builds[0].commit, "4e59af1") && !strcmp(k.builds[0].name, "0.2.0"));
+	assert(!k.builds[0].testing && k.builds[1].testing && k.builds[2].testing);
+	assert(!strcmp(k.builds[1].name, "2027-01-01-03"));
+	free(k.builds);
+	char twice[] = "{\"schema\":1,\"channels\":{\"s75\":[]},\"releases\":{\"stable\":{\"a\":\"1\","
+	               "\"a\":\"2\"}}}";
+	assert(fw89_catalog_channels(&k, twice, strlen(twice), "S75") < 0 && !k.builds);
+	char none[] =
+	        "{\"schema\":1,\"channels\":{\"s75\":[]},\"releases\":{\"stable\":{},\"testing\":[]}}";
+	assert(!fw89_catalog_channels(&k, none, strlen(none), "S75") && !k.count);
 	char apps[] = "{\"schema\":1,\"total\":12,\"apps\":[{" FILE_FIELDS(
 	        ".pkg89") ",\"icon\":87,\"title\":\"Demo\",\"description\":\"hello\\nworld\","
 	                  "\"screens\":[\"240x320\"],"
@@ -39,17 +55,16 @@ int main(void) {
 	assert(!strcmp(c.items[0].description, "hello\nworld"));
 	free(c.items);
 	char games[] = "{\"schema\":1,\"total\":2,\"apps\":[{" FILE_FIELDS(
-	        ".pkg89") ",\"categories\":[\"Games\"]},{" FILE_FIELDS(
-	        ".pkg89") ",\"categories\":[\"Applications\"]}]}";
+	        ".pkg89") ",\"categories\":[\"Games\"]},{" FILE_FIELDS(".pkg89") ",\"categories\":["
+	                                                                         "\"Applications\"]}]}";
 	assert(!fw89_catalog_read(&c, games, strlen(games), "sgold2-240x320", "EL71", false));
 	assert(c.count == 2 && c.items[0].game && !c.items[1].game);
 	free(c.items);
-	char updates[] =
-	        "{\"schema\":1,\"updates\":[{" BUILD "\"models\":[\"e71\"]," FILE_FIELDS(
-	                ".upd89") "},{" BUILD
-	                          "\"models\":[\"el71\",\"e71\"]," FILE_FIELDS(
-	                                  ".upd89") ",\"filename\":\"camera.upd89\",\"apps\":"
-	                                            "{" FILE_FIELDS(".pkg89") "}}]}";
+	char updates[] = "{\"schema\":1,\"updates\":[{" BUILD "\"models\":[\"e71\"]," FILE_FIELDS(
+	        ".upd89") "},{" BUILD
+	                  "\"models\":[\"el71\",\"e71\"]," FILE_FIELDS(
+	                          ".upd89") ",\"filename\":\"camera.upd89\",\"apps\":"
+	                                    "{" FILE_FIELDS(".pkg89") "}}]}";
 	assert(!fw89_catalog_read(&c, updates, strlen(updates), "sgold2-240x320", "EL71", true));
 	assert(c.count == 1 && c.items[0].bundle.size == 3027118);
 	assert(!strcmp(c.items[0].filename, "camera.upd89"));

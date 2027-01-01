@@ -42,6 +42,7 @@ key 1
 expect contacts/contacts
 key end
 ui model fill-folder
+ui model cut-folder
 key center
 key 9
 expect shortcuts/folder-menu

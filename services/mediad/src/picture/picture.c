@@ -186,6 +186,8 @@ static bool fill(struct pic_src *s) {
 		ahead_ask(s);
 	if (s->by_bytes && s->size)
 		psrc_progress(s, (unsigned)(s->pos * 1000 / s->size));
+	else if (s->looking && s->o && s->o->progress && !s->o->progress(s->o->ctx, 0))
+		s->cancelled = true;
 	return !s->cancelled;
 }
 
@@ -538,6 +540,14 @@ static int open_src(int fd, const uint8_t *mem, uint64_t size, const char *name,
 		goto fail;
 	}
 	j.src->mem = mem;
+	if (o->flags & PIC_OPEN_PREVIEW) {
+		uint8_t m[3];
+		if (psrc_read(j.src, m, 3) == 3 && memcmp(m, "\xFF\xD8\xFF", 3)) {
+			ret = -ENOENT;
+			goto fail;
+		}
+		psrc_seek(j.src, 0);
+	}
 	if ((ret = pic_probe_src(j.src, name, &j.info, &j.ex)) != 0)
 		goto fail;
 	if (j.info.flags & PIC_F_UNSUPPORTED) {
@@ -549,10 +559,8 @@ static int open_src(int fd, const uint8_t *mem, uint64_t size, const char *name,
 		ret = -EFBIG;
 		goto fail;
 	}
-	if ((o->flags & PIC_OPEN_PREVIEW) && j.info.format != PIC_JPEG) {
-		ret = -ENOENT;
-		goto fail;
-	}
+	const bool turned = (o->flags & PIC_OPEN_THUMB) && (j.info.turns & 1);
+	const uint32_t max_w = turned ? o->max_h : o->max_w, max_h = turned ? o->max_w : o->max_h;
 	if (o->crop.w && o->crop.h) {
 		struct pic_rect *c = &j.crop_at;
 		if (o->crop.x >= j.info.w || o->crop.y >= j.info.h) {
@@ -564,9 +572,9 @@ static int open_src(int fd, const uint8_t *mem, uint64_t size, const char *name,
 		c->w = o->crop.w < j.info.w - c->x ? o->crop.w : j.info.w - c->x;
 		c->h = o->crop.h < j.info.h - c->y ? o->crop.h : j.info.h - c->y;
 		j.crop = c;
-		pic_fit(c->w, c->h, o->max_w, o->max_h, &j.tw, &j.th);
+		pic_fit(c->w, c->h, max_w, max_h, &j.tw, &j.th);
 	} else {
-		pic_fit(j.info.w, j.info.h, o->max_w, o->max_h, &j.tw, &j.th);
+		pic_fit(j.info.w, j.info.h, max_w, max_h, &j.tw, &j.th);
 	}
 	j.p->info = j.info;
 	j.p->w = j.tw;

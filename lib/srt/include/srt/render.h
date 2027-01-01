@@ -15,6 +15,8 @@ extern "C" {
 #define SRT_FILE_MAX      (8u + 0xFFFEu) /* a record: its head and the longest stream */
 #define SRT_ENDLESS_MS    20000u
 #define SRT_RENDER_MAX_MS 600000u /* a longer tone ends here */
+/* So does one after this many commands: ten minutes of the shortest notes with six for each. */
+#define SRT_RENDER_MAX_COMMANDS 1000000u
 
 struct imy_event {
 	uint16_t hz, ms;

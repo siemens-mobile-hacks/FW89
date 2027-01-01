@@ -1,8 +1,16 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
 #include <string.h>
+#include <strings.h>
 
 #include "audiod/audiod.h"
+
+bool audiod_is_midi(const char *path) {
+	const char *dot = strrchr(path, '.');
+
+	return dot && (strcasecmp(dot, ".mid") == 0 || strcasecmp(dot, ".midi") == 0 ||
+	                  strcasecmp(dot, ".kar") == 0);
+}
 
 #ifdef FW89_AUDIOD_FEEDS
 #include <pthread.h>

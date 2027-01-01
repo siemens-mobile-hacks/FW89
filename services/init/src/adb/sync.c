@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -206,7 +207,41 @@ static const char *install_upload(const struct transfer *t, const char *temp, co
 	return NULL;
 }
 
-static bool push(char *path, bool compressed) {
+/* The number in an upload's temporary name, 0 for any other file. */
+static int upload_number(const char *name) {
+	char same[20];
+	int number = !strncmp(name, ".adb-", 5) ? atoi(name + 5) : 0;
+	snprintf(same, sizeof same, ".adb-%d", number);
+	return number > 0 && !strcmp(name, same) ? number : 0;
+}
+
+/* An upload cut by a restart leaves its temporary file. The number is the task's: one that still
+ * runs keeps its file. temp is the folder with its slash, parent bytes long. */
+static void remove_abandoned(char temp[UPLOAD_TEMP_SIZE], int parent) {
+	int number;
+	do {
+		struct dirent *e;
+		struct stat st;
+		temp[parent > 1 ? parent - 1 : parent] = 0;
+		DIR *d = opendir(temp);
+		number = 0;
+		while (d && !number && (e = readdir(d))) {
+			number = upload_number(e->d_name);
+			if (number && number != (int)getpid() && (!kill(number, 0) || errno != ESRCH))
+				number = 0;
+		}
+		if (d)
+			closedir(d);
+		if (parent > 1)
+			temp[parent - 1] = '/';
+		snprintf(temp + parent, UPLOAD_TEMP_SIZE - parent, ".adb-%d", number);
+		if (number && (stat(temp, &st) || !S_ISREG(st.st_mode) || unlink(temp)))
+			number = 0;
+	} while (number);
+}
+
+/* swept: the folder that the session's last upload cleaned, as a checksum of its name. */
+static bool push(char *path, bool compressed, uint32_t *swept) {
 	struct transfer t = {0};
 	char *start = path + 1;
 	if (!strcmp(path, STORAGED_MOUNTPOINT))
@@ -232,6 +267,12 @@ static bool push(char *path, bool compressed) {
 		}
 	char temp[UPLOAD_TEMP_SIZE];
 	int parent = (int)(strrchr(path, '/') - path + 1);
+	uint32_t folder = logring_crc32(0, path, parent);
+	if (folder != *swept) {
+		snprintf(temp, sizeof temp, "%.*s", parent, path);
+		remove_abandoned(temp, parent);
+		*swept = folder;
+	}
 	snprintf(temp, sizeof temp, "%.*s.adb-%d", parent, path, (int)getpid());
 	if (!strcmp(temp, path))
 		return fail("upload name collision");
@@ -285,7 +326,7 @@ static bool upload_path(char *path) {
 }
 
 // SND2 and RCV2 repeat the request ID after the path. Only SND2 includes mode.
-static bool transfer(struct request r, char *path, bool upload, bool v2) {
+static bool transfer(struct request r, char *path, bool upload, bool v2, uint32_t *swept) {
 	uint32_t flags = 0;
 	if (v2) {
 		char id[4];
@@ -305,10 +346,11 @@ static bool transfer(struct request r, char *path, bool upload, bool v2) {
 		return pull(path, flags == 2);
 	if (!upload_path(path))
 		return fail("invalid upload path");
-	return push(path, flags == 2);
+	return push(path, flags == 2, swept);
 }
 int adb_sync(void) {
 	struct request r;
+	uint32_t swept = 0;
 	while (receive(&r, sizeof r)) {
 		/* Reserve a leading slash for root-relative SYNC paths of up to 1024 bytes. */
 		char storage[1026];
@@ -329,9 +371,9 @@ int adb_sync(void) {
 		else if (!memcmp(r.id, "LIST", 4))
 			ok = list(path);
 		else if (!memcmp(r.id, "RECV", 4) || !memcmp(r.id, "RCV2", 4))
-			ok = transfer(r, path, false, r.id[3] == '2');
+			ok = transfer(r, path, false, r.id[3] == '2', NULL);
 		else if (upload)
-			ok = transfer(r, path, true, r.id[3] == '2');
+			ok = transfer(r, path, true, r.id[3] == '2', &swept);
 		else
 			ok = fail("unsupported SYNC request");
 		if (!ok)

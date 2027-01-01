@@ -41,8 +41,9 @@ SieGSM knows nothing of FW89 or NuttX. It asks the firmware for a port, resolved
 - FW89 compiles SieGSM's layer 1 and SIM sources itself (chip library and `os/bare`).
 - `SIEGSM_DEBUG` follows `FW89_DIAGNOSTICS`. `SIEGSM_RECEIVE_ONLY` exists, but no image sets it.
 - NuttX options: `telephony.defconfig` in `os/nuttx/boards/pmb887x/configs/` (eventfd, timerfd,
-  constructors, a fallback DNS server, an initial TCP retransmission time of 10 s). The DNS servers
-  of a PDP context come from the network's PCO (`port/inproc/l23_pdp.c`). libosmocore registers its
+  constructors, a fallback DNS server, an initial TCP retransmission time of 10 s). The DNS server
+  of a PDP context is the first one in the network's PCO (`port/inproc/l23_pdp.c`), as NuttX's
+  resolver has one place. libosmocore registers its
   authentication algorithms, GEA ciphers and log categories from constructors, so without them (or
   if a plain static link drops the algorithm objects, which hold nothing else) SIM authentication
   fails with "GSM authentication unacceptable".
@@ -567,7 +568,9 @@ up only while the context is active.
   `osmocom.network_search`); if not, the pause follows again. Another cell ends the pause. Pages
   and downlink assignments are heard between the requests and in the pause, and no request goes out
   in a circuit connection. A block that is never acknowledged gets four accesses (TS 44.060 §7.1.4).
-  `rlcmac-access-retry.patch`; `osmocom.grr`, `osmocom.packet_retry_*`.
+  An uplink assignment for EGPRS, which the phone doesn't ask for, counts as no answer.
+  `rlcmac-access-retry.patch`, `rlcmac-egprs-assignment.patch`; `osmocom.grr`, `osmocom.packet_retry_*`,
+  `osmocom.rlcmac_foreign*`.
 - **An uplink TBF asked for in a PACKET DOWNLINK ACK/NACK.** The request waits for T3168, but only
   while the downlink TBF lasts: when it ends first (T3192), the access goes to the CCCH (TS 44.060
   §8.1.2.5, and the stock). Layer 1 drops an answer that misses its block and confirms it like a sent
@@ -995,7 +998,7 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **USSD with letters:** an operator's menu that asks for a word takes it. A message that the
   network sends by itself (a balance after a call) appears with a sound.
 - **Voicemail notices** of the operator: the notice comes with a new voice message, and the tape icon in
-  the status bar stays until the mailbox is empty.
+  the status bar stays until the mailbox is empty, also when the phone is switched off and on.
 - **A long message received** sounds and shows its notice once, when all of it is there.
 - **Long and failing messages.** A message of several parts goes out faster than one part after the
   other with a new channel each. Sent from the edge of a cell, a message arrives once, not twice.

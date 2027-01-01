@@ -173,6 +173,25 @@ static void packets(void) {
 	uint8_t filter[] = {1, 3, 0, 0};
 	assert(!bt_pan_receive(filter, sizeof(filter)));
 	assert(next() == 4 && !memcmp(out, (uint8_t[]){1, 4, 0, 0}, 4));
+	/* Each control message gets its answer, in order, however late the radio takes them. */
+	uint8_t both[] = {1, 5, 0, 1, 9};
+	uint8_t unknown[] = {1, 77};
+	for (int round = 0; round < 3; round++) {
+		assert(!bt_pan_receive(filter, sizeof(filter)) && !bt_pan_receive(both, sizeof(both)));
+		assert(!bt_pan_receive(unknown, sizeof(unknown)));
+		assert(next() == 4 && !memcmp(out, (uint8_t[]){1, 4, 0, 0}, 4));
+		assert(next() == 4 && !memcmp(out, (uint8_t[]){1, 6, 0, 1}, 4));
+		assert(next() == 3 && !memcmp(out, (uint8_t[]){1, 0, 77}, 3));
+	}
+	assert(!next());
+	/* One that could not be answered ends the link. */
+	int rc = 0, taken_in = 0;
+	while (taken_in < 100 && !(rc = bt_pan_receive(filter, sizeof(filter))))
+		taken_in++;
+	assert(rc == -ENOBUFS);
+	while (taken_in--)
+		assert(next() == 4 && out[1] == 4);
+	assert(!next());
 }
 
 /* While the radio takes nothing, the stack's replies wait here and its slot stays free for what comes
@@ -194,6 +213,20 @@ static void burst(void) {
 	for (int i = 1; i <= ROOM + 1; i++)
 		assert(next() == 1 + REPLY && out[1] == i && out[REPLY] == i);
 	assert(!next() && !slot);
+}
+
+/* A frame for which the stack has no buffers is lost, and the link stays. */
+static void no_buffers(void) {
+	uint8_t sdu[60] = {0};
+	memcpy(sdu + 1, mac, 6);
+	memcpy(sdu + 7, nap, 6);
+	sdu[13] = 8;
+	for (int i = 0; i < 2; i++) {
+		write_rc = i ? -ENOMEM : -ENOBUFS;
+		assert(!bt_pan_receive(sdu, sizeof(sdu)) && !next());
+	}
+	write_rc = 0;
+	assert(!bt_pan_receive(sdu, sizeof(sdu)) && frame_size == 59);
 }
 
 static void tcp(bool rx, unsigned flags, unsigned offset, unsigned bytes, unsigned window) {
@@ -277,6 +310,7 @@ int main(void) {
 	assert(active && bt_pan_ipv4(ip) && !strcmp(ip, "192.168.44.2"));
 	packets();
 	download();
+	no_buffers();
 	now = 300000;
 	assert(next() == 343 && out[43 + 12] == 192);
 	make_offer(5);

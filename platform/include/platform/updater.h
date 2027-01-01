@@ -70,8 +70,8 @@ struct updater_picture {
 	uint32_t px;         /* offset of w x h RGB565 pixels, 4-byte aligned */
 };
 
-/* What the updater counts while it writes, in tenths of a MB. WRITTEN and SAME are on the pictures
-   WRITING and DONE only. */
+/* What the updater counts while it writes, in tenths of a MB. WRITTEN and SAME are on the pictures of
+   updater_request.counted only. */
 enum updater_number_id {
 	UPDATER_NUMBER_CHECKED, /* of the update: written or already there */
 	UPDATER_NUMBER_WRITTEN,
@@ -110,6 +110,7 @@ struct updater_request {
 	uint16_t bar_x, bar_y, bar_w, bar_h;
 	uint16_t bar_on, bar_off; /* RGB565 */
 	uint16_t number_bg;       /* RGB565 */
+	uint16_t counted;         /* pictures with WRITTEN and SAME, bit 0 the first */
 	struct updater_number number[UPDATER_NUMBERS];
 	struct updater_digits digits;
 };

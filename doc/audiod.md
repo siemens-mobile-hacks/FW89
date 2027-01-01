@@ -40,7 +40,7 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_VOLUME` | 0x0407 | level 0-20, or a step up or down (the volume keys); with `call` set, the calls' own level, 1 to the status's `call_levels` (5; 4 on SGOLD) |
 | `AUDIOD_REQ_EQ` | 0x0408 | preset, or `custom` and five gains of ±12 dB |
 | `AUDIOD_REQ_BEEP` | 0x0409 | key, confirm, error, warning |
-| `AUDIOD_REQ_STATUS` | 0x040A | replies `struct audiod_status`; `AUDIOD_FLAG_BUSY` while OPEN and PLAY get -EBUSY (a call, a capture without the media mix, a ringtone that repeats for ever) |
+| `AUDIOD_REQ_STATUS` | 0x040A | replies `struct audiod_status`; `AUDIOD_FLAG_BUSY` while OPEN and PLAY get -EBUSY (a call, a capture without the media mix, a ringtone that repeats for ever), `AUDIOD_FLAG_NO_MIDI` while the OPEN of a MIDI file does (any capture) |
 | `AUDIOD_REQ_FOCUS` | 0x040B | player, beeps; `AUDIOD_FOCUS_CALL` is refused with -ENOTSUP |
 | `AUDIOD_REQ_OPTIONS` | 0x040C | pause on headset unplug (default on) |
 | `AUDIOD_REQ_TONE` | 0x040D | one tone: Hz, ms and a beep's level (`AUDIOD_TONE()`; Java's tones) |
@@ -198,7 +198,10 @@ offset (a high-pass at about 10 Hz).
   [emu-gaps/2026-12-19-mic-clock-under-load.md](emu-gaps/2026-12-19-mic-clock-under-load.md)).
 - **Rules.** Capture has the audio path to itself, like a call: the request stops playback,
   and while it runs `PATH`, `OPEN`, `PLAY`, `BEEP`, `TONE`, `MIDI`, `FEED`, `SRT` and another
-  `CAPTURE` answer -EBUSY, so no key click sounds either. A connected call ends it: the reader
+  `CAPTURE` answer -EBUSY, so no key click sounds either. A screen recording of the microphone and
+  the phone's sound mixes in what the decoders give (`audiod_monitor_mix()`): `PATH`, `OPEN`, `PLAY`
+  and `FEED` go on there, but the synth isn't in the mix, so the `OPEN` of a MIDI file answers
+  -EBUSY and a MIDI track that is open stops as the capture starts. A connected call ends it: the reader
   gets -EINTR. A DSP restart or another microphone error ends it with that error.
   `audiod_client_call()` sends a one-use id in place of the capture's address on start and stop,
   as for a feed. A request handled after the client timed out answers -ECANCELED. The timed-out
@@ -787,7 +790,8 @@ Counted with qemu-arm and its cache plugin (16 KiB I, 8 KiB D) over 10 s of a 12
 
 The mono chain's output correlates 0.998 with the general one's. On the CX70 it crackled for 2 to
 5 s after each start, because the decoder overloaded; Helix's MP3 state is in the internal SRAM
-for that reason (`decoder/src/helix.c`). That change has not been heard on hardware. The log line at
+for that reason (`decoder/src/helix.c`). The SRAM takes one decoder: a gapless queue's next track
+opens in the SDRAM and moves once the track before is closed. That has not been heard on hardware. The log line at
 each stop counts empty buffers.
 
 ## CPU

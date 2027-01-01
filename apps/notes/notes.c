@@ -23,10 +23,40 @@ static struct note notes[MAX_NOTES];
 static unsigned count, slot; /* slot: the note of the open sheet or delete question */
 static char text[NOTE_BYTES];
 
+/* In the phone. fw89_app_get_path would bring a note of that number from the card by itself, which
+   take_over() does with a look at what the phone has. */
 static int path(char out[128], unsigned id) {
 	char name[20];
 	snprintf(name, sizeof(name), "%u.txt", id);
-	return fw89_app_get_path(name, out, 128);
+	return fw89_app_get_file_path("notes", name, out, 128);
+}
+/* Marks the numbers that have a note in FOLDER. */
+static bool scan_folder(const char *folder, bool used[MAX_NOTES]) {
+	bool any = false;
+	memset(used, 0, MAX_NOTES * sizeof(*used));
+	DIR *dir = opendir(folder);
+	const struct dirent *entry;
+	while (dir && (entry = readdir(dir))) {
+		unsigned id;
+		if (sscanf(entry->d_name, "%u.", &id) != 1 || id >= MAX_NOTES)
+			continue;
+		char expected[20];
+		size_t len = (size_t)snprintf(expected, sizeof(expected), "%u.txt", id);
+		const char *end = entry->d_name + len;
+		/* A power cut in a save can leave only the .~fw, older firmware's the .tmp: read_file()
+		   takes them. */
+		if (!strncmp(expected, entry->d_name, len) &&
+		        (!*end || !strcmp(end, ".~fw") || !strcmp(end, ".tmp")))
+			any = used[id] = true;
+	}
+	if (dir)
+		closedir(dir);
+	return any;
+}
+static void scan(bool used[MAX_NOTES]) {
+	char folder[128];
+	fw89_app_get_path("", folder, sizeof(folder));
+	scan_folder(folder, used);
 }
 /* A note has no end mark. Its .tmp is all there is of it when this is asked, so what it holds is
    kept, whole or not. */
@@ -35,11 +65,7 @@ static bool has_text(const char *tmp, void *ctx) {
 	struct stat st;
 	return stat(tmp, &st) || st.st_size > 0;
 }
-static int read_note(unsigned id, char *out, size_t cap) {
-	char file[128];
-	int rc = path(file, id);
-	if (rc)
-		return rc;
+static int read_file(const char *file, char *out, size_t cap) {
 	int fd = fw89_file_open_legacy(file, has_text, NULL);
 	if (fd < 0)
 		return fd;
@@ -53,6 +79,11 @@ static int read_note(unsigned id, char *out, size_t cap) {
 	fclose(f);
 	out[n] = 0;
 	return err;
+}
+static int read_note(unsigned id, char *out, size_t cap) {
+	char file[128];
+	int err = path(file, id);
+	return err ? err : read_file(file, out, cap);
 }
 static char query[64];
 static int order;
@@ -89,25 +120,9 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->label_scrolls = true;
 }
 static void build(fw89_screen *s) {
-	bool used[MAX_NOTES] = {0};
+	bool used[MAX_NOTES];
+	scan(used);
 	count = 0;
-	char directory[128];
-	DIR *dir = fw89_app_get_path("", directory, sizeof(directory)) ? NULL : opendir(directory);
-	if (dir) {
-		struct dirent *entry;
-		while ((entry = readdir(dir))) {
-			unsigned id;
-			if (sscanf(entry->d_name, "%u.", &id) == 1 && id < MAX_NOTES) {
-				char expected[40];
-				int n = snprintf(expected, sizeof(expected), "%u.txt", id);
-				/* A power cut in a save can leave only the .tmp: read_note() takes it. */
-				if (!strncmp(expected, entry->d_name, n) &&
-				        (!entry->d_name[n] || !strcmp(entry->d_name + n, ".tmp")))
-					used[id] = true;
-			}
-		}
-		closedir(dir);
-	}
 	for (unsigned id = 0; id < MAX_NOTES; id++) {
 		if (!used[id])
 			continue;
@@ -146,12 +161,24 @@ static void build(fw89_screen *s) {
 		        s, FW89_ICON_FILE_TEXT, fw89_tr(*query ? "extras.none" : "tools.no_notes"), NULL);
 }
 static bool taken(unsigned id) {
+	static const char *const ends[] = {"", ".~fw", ".tmp"};
 	char file[128 + 4];
 	struct stat st;
-	if (path(file, id) || stat(file, &st) == 0 || errno != ENOENT)
+	if (path(file, id))
 		return true;
-	strcat(file, ".tmp");
-	return stat(file, &st) == 0 || errno != ENOENT;
+	size_t len = strlen(file);
+	for (unsigned i = 0; i < sizeof(ends) / sizeof(ends[0]); i++) {
+		strcpy(file + len, ends[i]);
+		if (stat(file, &st) == 0 || errno != ENOENT)
+			return true;
+	}
+	return false;
+}
+static unsigned free_number(void) {
+	unsigned id = 0;
+	while (id < MAX_NOTES && taken(id))
+		id++;
+	return id;
 }
 /* The editor's context is its note's slot plus one, or NULL for a new note: several can be open
    (Calculator sends notes while one is edited), so a new one takes its slot when it is saved. */
@@ -159,11 +186,7 @@ static bool save(fw89_screen *s, const char *value, const char **why, void *cont
 	(void)context;
 	char file[128];
 	unsigned id = (unsigned)(uintptr_t)fw89_screen_data(s);
-	if (id)
-		id--;
-	else
-		while (id < MAX_NOTES && taken(id))
-			id++;
+	id = id ? id - 1 : free_number();
 	int err = !*value || id == MAX_NOTES || path(file, id) ? -EINVAL
 	                                                       : fw89_file_replace(file, value, strlen(value));
 	if (err) {
@@ -221,18 +244,23 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 		fw89_error_show(fw89_tr("tools.failed"));
 	return true;
 }
-static void unpin(unsigned id) {
-	char name[128];
-	if (fw89_app_get_path("pin", name, sizeof(name)))
-		return;
-	int fd = fw89_file_open_read(name);
+/* The number in the pin's file, or -1. */
+static int pinned(const char *file) {
+	int fd = fw89_file_open_read(file);
 	if (fd < 0)
-		return;
+		return -1;
 	unsigned char value;
-	bool same = read(fd, &value, 1) == 1 && value == id;
+	bool ok = read(fd, &value, 1) == 1;
 	close(fd);
-	if (same)
-		unlink(name);
+	return ok ? value : -1;
+}
+static int pin_path(char out[128]) {
+	return fw89_app_get_file_path("notes", "pin", out, 128);
+}
+static void unpin(unsigned id) {
+	char file[128];
+	if (!pin_path(file) && pinned(file) == (int)id)
+		unlink(file);
 }
 static void remove_done(fw89_screen *s, bool yes) {
 	char file[128];
@@ -253,8 +281,7 @@ static void choose(fw89_screen *s, int which) {
 	if (which == 2) {
 		char name[128];
 		unsigned char value = slot;
-		if (fw89_app_get_path("pin", name, sizeof(name)) ||
-		        fw89_file_replace(name, &value, 1))
+		if (pin_path(name) || fw89_file_replace(name, &value, 1))
 			fw89_error_show(fw89_tr("tools.failed"));
 		else
 			fw89_toast_show(fw89_tr("extras.pinned"), FW89_ICON_CHECK);
@@ -283,17 +310,59 @@ static void activate(fw89_screen *s, unsigned i) {
 }
 static const struct fw89_screen_definition def = {
         .id = "notes", .build = build, .key = key, .row_chosen = activate};
+/* The number of the phone's note with this text, else a free one. */
+static unsigned place_for(const char *note) {
+	bool used[MAX_NOTES];
+	scan(used);
+	for (unsigned id = 0; id < MAX_NOTES; id++)
+		if (used[id] && !read_note(id, text, sizeof(text)) && !strcmp(text, note))
+			return id;
+	return free_number();
+}
+/* A card can have notes of SDK 1.1, which kept them there. They come to the phone, first those whose
+   number is free. What finds no room waits on the card for the next start. One that a power cut left
+   in both places is known by its text. */
+static void take_over(void) {
+	char folder[128], from[144], to[128], card_pin[144], phone_pin[128], *note;
+	bool there[MAX_NOTES];
+	snprintf(folder, sizeof(folder), "%s/fw89var/apps/notes", FW89_FOLDER_CARD);
+	if (!scan_folder(folder, there) || pin_path(phone_pin) || !(note = malloc(NOTE_BYTES)))
+		return;
+	snprintf(card_pin, sizeof(card_pin), "%s/pin", folder);
+	int pin = pinned(card_pin);
+	for (unsigned i = 0; i < 2 * MAX_NOTES; i++) {
+		unsigned id = i % MAX_NOTES;
+		bool own = i < MAX_NOTES;
+		if (!there[id] || (own && taken(id)))
+			continue;
+		there[id] = false;
+		snprintf(from, sizeof(from), "%s/%u.txt", folder, id);
+		if (read_file(from, note, NOTE_BYTES) || !*note)
+			continue;
+		unsigned number = own ? id : place_for(note);
+		if (number == MAX_NOTES)
+			continue;
+		if (!taken(number) && (path(to, number) || fw89_file_replace(to, note, strlen(note))))
+			break;
+		if ((int)id == pin) {
+			unsigned char value = number;
+			if (pinned(phone_pin) < 0 && fw89_file_replace(phone_pin, &value, 1))
+				break;
+			unlink(card_pin);
+		}
+		unlink(from);
+	}
+	free(note);
+}
 static int create(fw89_app *app) {
 	*query = 0;
+	take_over();
 	return fw89_screen_push(app, &def, NULL) ? 0 : -ENOMEM;
 }
 static void import_note(fw89_app *app, const char *value) {
 	if (!value || !*value)
 		return;
-	unsigned id = 0;
-	while (id < MAX_NOTES && taken(id))
-		id++;
-	if (id == MAX_NOTES || strlen(value) >= NOTE_BYTES) {
+	if (strlen(value) >= NOTE_BYTES || free_number() == MAX_NOTES) {
 		fw89_error_show(fw89_tr("tools.failed"));
 		return;
 	}

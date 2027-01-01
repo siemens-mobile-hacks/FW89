@@ -5,7 +5,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <sys/stat.h>
 #include <fw89/fw89.h>
 #include "archivejob.h"
@@ -207,13 +206,14 @@ static void start(struct archives *d, enum archive_action action);
 
 static void retry(fw89_screen *s, bool left);
 static const char *failure(struct archives *d) {
+	const char *to = d->action == ARCHIVE_PACK ? d->path : d->at;
 	switch (d->err) {
 		case -EACCES:
 		case -EROFS:
 			return translation("documents.readonly");
 		case -ENOSPC:
-			return translation(fw89_path_is_within(d->at, FW89_FOLDER_CARD) ? "files.err_card_full"
-			                                                      : "files.err_phone_full");
+			return translation(fw89_path_is_within(to, FW89_FOLDER_CARD) ? "files.err_card_full"
+			                                                             : "files.err_phone_full");
 		case -ENAMETOOLONG:
 			return translation("documents.long");
 		case -EEXIST:
@@ -225,7 +225,18 @@ static const char *failure(struct archives *d) {
 		case -ENOTSUP:
 			return translation("documents.password");
 		case -EFBIG:
-			return translation("documents.too_large");
+			return translation(
+			        d->action == ARCHIVE_PACK ? "documents.pack_large" : "documents.too_large");
+		case -E2BIG:
+			return translation("documents.too_many");
+		case -ELOOP:
+			return translation("files.err_deep");
+		case -ENOENT:
+			return translation("files.err_gone");
+		case -ENODEV:
+			return translation("files.err_removed");
+		case -ENOMEM:
+			return translation("ui.no_memory");
 		default:
 			return translation("files.err_io");
 	}
@@ -235,17 +246,20 @@ static void hide_progress(struct archives *d) {
 		fw89_progress_dialog_close(d->screen);
 	d->progress = false;
 }
-/* The job's thread removes what it extracted. The progress dialog is closed already. */
+/* The job's thread removes what it wrote. The progress dialog is closed already. */
 static void cancelled(fw89_screen *s) {
 	struct archives *d = fw89_screen_data(s);
 	d->progress = false;
-	if (!d->busy || d->action != ARCHIVE_EXTRACT)
+	if (!d->busy || d->action == ARCHIVE_LIST)
 		return;
 	archive_job_drop(d->job);
 	d->job = NULL;
 	d->busy = false;
-	fw89_screen_rebuild(s);
 	fw89_toast_show(translation("files.stopped"), FW89_ICON_X);
+	if (d->action == ARCHIVE_PACK)
+		fw89_screen_pop(s);
+	else
+		fw89_screen_rebuild(s);
 }
 static void show_progress(struct archives *d) {
 	if (!d->progress) {
@@ -414,7 +428,8 @@ static void build(fw89_screen *s) {
 	struct archives *d = fw89_screen_data(s);
 	const char *back = translation("ui.back");
 	fw89_screen_set_title(s, fw89_path_file_name(d->path));
-	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, back);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE,
+	        d->busy && d->action != ARCHIVE_LIST ? translation("ui.cancel") : back);
 	if (d->busy) {
 		fw89_screen_set_empty_message(s, FW89_ICON_FILE,
 		        translation(d->action == ARCHIVE_PACK      ? "documents.packing"
@@ -422,13 +437,17 @@ static void build(fw89_screen *s) {
 		                                               : "documents.loading"),
 		        NULL);
 	} else if (d->err) {
-		fw89_screen_set_empty_message(s, FW89_ICON_WARNING,
-		        translation(d->action == ARCHIVE_PACK
-		                        ? (d->err == -EEXIST ? "documents.exists" : "documents.pack_failed")
-		                : d->err == -ENOTSUP                            ? "documents.password"
-		                : d->action == ARCHIVE_LIST && d->err == -EFBIG ? "documents.too_many"
-		                                                                : "documents.error"),
-		        NULL);
+		const char *title = "documents.error", *why = NULL;
+		if (d->action == ARCHIVE_PACK)
+			title = d->err == -EEXIST ? "documents.exists" : "documents.pack_failed";
+		else if (d->err == -ENOTSUP)
+			title = "documents.password";
+		else if (d->action == ARCHIVE_LIST && d->err == -EFBIG)
+			title = "documents.too_many";
+		if (!strcmp(title, "documents.pack_failed") ||
+		        (!strcmp(title, "documents.error") && d->err != -EINVAL))
+			why = failure(d);
+		fw89_screen_set_empty_message(s, FW89_ICON_WARNING, translation(title), why);
 	} else if (d->browse) {
 		if (d->visible)
 			fw89_screen_set_list(s, d->visible, FW89_ROW_DOUBLE, row, d->focus);
@@ -489,10 +508,8 @@ static void pick_build(fw89_screen *s) {
 		struct stat st;
 		const char *n = e->d_name;
 		if (!strcmp(n, ".") || !strcmp(n, "..") ||
-		        (!strcmp(d->at, FW89_FOLDER_PHONE) &&
-		                (!strcasecmp(n, "apps") || !strcasecmp(n, "cache") ||
-		                        !strcasecmp(n, "settings"))) ||
-		        fw89_path_join(d->at, n, path, sizeof(d->at)) || lstat(path, &st) ||
+		        fw89_path_join(d->at, n, path, sizeof(d->at)) ||
+		        fw89_path_is_within(path, FW89_FOLDER_SYSTEM) || lstat(path, &st) ||
 		        !S_ISDIR(st.st_mode))
 			continue;
 		if (d->ndirs % 16 == 0) {
@@ -566,9 +583,8 @@ static void retry(fw89_screen *s, bool left) {
  * a caller other than Files, so check every component before offering the path. */
 static bool destination(const char *path) {
 	if (!fw89_path_is_within(path, FW89_FOLDER_CARD) &&
-	        (!fw89_path_is_within(path, FW89_FOLDER_PHONE) || fw89_path_is_within(path, "/data/apps") ||
-	                fw89_path_is_within(path, "/data/settings") ||
-	                fw89_path_is_within(path, "/data/cache")))
+	        (!fw89_path_is_within(path, FW89_FOLDER_PHONE) ||
+	                fw89_path_is_within(path, FW89_FOLDER_SYSTEM)))
 		return false;
 	for (const char *p = path; p; p = strchr(p, '/')) {
 		p++;
@@ -697,7 +713,7 @@ static void archive_command(fw89_screen *s, int i) {
 		d->index = d->rows[at].id;
 		int64_t size = d->members[d->index].size;
 		if (size < 0 || size > 4 * 1024 * 1024) {
-			fw89_error_show(translation("documents.error"));
+			fw89_error_show(translation("documents.preview_large"));
 			return;
 		}
 		d->preview = true;
@@ -711,7 +727,7 @@ static void option_chosen(fw89_screen *s, int i) {
 }
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	struct archives *d = fw89_screen_data(s);
-	if (d->busy && d->action == ARCHIVE_EXTRACT && k->type == FW89_KEY_PRESS &&
+	if (d->busy && d->action != ARCHIVE_LIST && k->type == FW89_KEY_PRESS &&
 	        k->role == FW89_KEY_ROLE_SOFT_RIGHT) {
 		cancelled(s); /* as in the dialog, before it shows */
 		return true;
@@ -776,6 +792,10 @@ static void open_archive(fw89_app *app, const char *path) {
 	if (!len || path[0] != '/' || len >= sizeof(d->path) - (pack ? 4 : 0) ||
 	        (path[len] && !pack && !browse))
 		return;
+	if (d->busy && d->action != ARCHIVE_LIST && !d->preview) {
+		fw89_toast_show(translation("documents.working"), FW89_ICON_INFO | FW89_ICON_FILL);
+		return;
+	}
 	if (d->over) /* it is about the document before */
 		fw89_screen_pop(d->over);
 	clear(d);
@@ -787,6 +807,7 @@ static void open_archive(fw89_app *app, const char *path) {
 	}
 	snprintf(d->path, sizeof(d->path), "%.*s", (int)len, path);
 	if (several && !(d->entries = strdup(path))) {
+		d->action = ARCHIVE_PACK;
 		d->err = -ENOMEM;
 		fw89_screen_rebuild(d->screen);
 		return;

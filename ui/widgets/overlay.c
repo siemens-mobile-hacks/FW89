@@ -452,7 +452,7 @@ void ui_overlay_softkeys(const fw89_screen *s, const char **l, uint16_t *icon, c
 			*l = NULL;
 			*icon = FW89_ICON_NONE;
 			/* A store job goes on without its dialog, like what can't be cancelled. */
-			*r = ui_tr(!s->progress.cancelled || s->progress.cancelled == sdk_store_screen_closed
+			*r = ui_tr(!s->progress.cancelled || s->progress.cancelled == sdk_store_progress_hidden
 			                   ? "ui.hide"
 			                   : "ui.cancel");
 			break;
@@ -541,7 +541,7 @@ static bool progress_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	/* The screen's own key function still sees the keys: Pictures goes on to the next picture
 	   while one opens. Under a store job's progress there is nothing to do but hide it. */
-	if (s->def->key && s->progress.cancelled != sdk_store_screen_closed)
+	if (s->def->key && s->progress.cancelled != sdk_store_progress_hidden)
 		s->def->key(s, k);
 	return true;
 }

@@ -16,9 +16,13 @@ bool platform_board_ecc(uint8_t records[4]) {
 	struct eelite_block b;
 	uint32_t start, size;
 
-	if (!eeprom_region(true, &start, &size) || eelite_find(DEVICE_ECC_PTR(start), size, 0x4a, &b) ||
-	        b.version != 0 || b.size != 4)
+	if (!eeprom_region(true, &start, &size))
 		return false;
-	memcpy(records, b.data, 4);
-	return true;
+	const bool held = eeprom_hold();
+	const bool found = !eelite_find(DEVICE_ECC_PTR(start), size, 0x4a, &b) && b.version == 0 &&
+	                   b.size == 4;
+	if (found)
+		memcpy(records, b.data, 4);
+	eeprom_release(held, 0);
+	return found;
 }

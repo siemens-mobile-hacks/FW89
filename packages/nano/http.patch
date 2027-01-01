@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: MIT
+# http and https addresses of up to 2047 bytes. An address that doesn't fit is refused, not cut.
+--- nj_lib_http.c
++++ nj_lib_http.c
+@@ -110,7 +110,7 @@
+ #define F_STREAM  "hStream"    /* Ljava/io/InputStream; or NULL */
+ #define F_CLOSED  "hClosed"    /* Z */
+ 
+-#define HTTP_URL_MAX   512
++#define HTTP_URL_MAX   2048
+ #define HTTP_HDR_MAX   2048
+ #define HTTP_METHOD_MAX 16
+ 
+@@ -647,7 +647,7 @@
+     char scheme[16];
+     char host[256];
+     char file[HTTP_URL_MAX];
+-    char query[256];
++    char query[HTTP_URL_MAX];
+     char ref[128];
+     int port = 0;
+ 
+--- nj_lib_io.c
++++ nj_lib_io.c
+@@ -1563,13 +1563,18 @@
+ static nj_status connector_open_common(nj_vm *vm, nj_ref url, nj_value *ret,
+                                        int allow_sensor)
+ {
+-    char u[256];
++    char u[2048]; /* as HTTP_URL_MAX */
+     int length;
+ 
+     if (!url) {
+         return nj_throw(vm, "java/lang/NullPointerException", NULL);
+     }
+     length = nj_string_to_utf8(url, u, (int)sizeof(u));
++    /* The other schemes have buffers for 255 bytes. */
++    if (length >= (strncmp(u, "http", 4u) == 0 ? (int)sizeof(u) : 256)) {
++        return nj_throw(vm, "javax/microedition/io/ConnectionNotFoundException",
++                        "the address is too long");
++    }
+     /* A SensorConnection is a Connection, but never a stream. */
+     if (allow_sensor && length < (int)sizeof(u) &&
+         strncmp(u, "sensor:", 7u) == 0) {

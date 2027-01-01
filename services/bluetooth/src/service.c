@@ -50,7 +50,8 @@ static char password[20];
 static bool keys_only, ssh_stopping;
 
 /* Called with lock held. The SSH task must leave select before its stack can
- * be freed. Keep status available while waiting, serializing all SSH calls. */
+ * be freed. Keep status available while waiting, serializing all SSH calls.
+ * It may still run afterwards, while a shell's command does. */
 static void stop_ssh(void) {
 	if (ssh_stopping)
 		return;
@@ -468,6 +469,23 @@ static void unlock_and_wake(void) {
 	platform_bt_kick();
 }
 
+static void (*listener)(void);
+
+void bluetooth_set_listener(void (*changed)(void)) {
+	pthread_mutex_lock(&lock);
+	listener = changed;
+	pthread_mutex_unlock(&lock);
+}
+
+/* Lock not held. */
+static void tell(void) {
+	pthread_mutex_lock(&lock);
+	void (*changed)(void) = listener;
+	pthread_mutex_unlock(&lock);
+	if (changed)
+		changed();
+}
+
 static void pause_ms(unsigned ms) {
 	struct timespec delay = {.tv_nsec = ms * 1000000L};
 	nanosleep(&delay, NULL);
@@ -624,6 +642,8 @@ bool bt_begin_probe(void) {
 		snapshot.link = BT_DISCONNECTED;
 	}
 	pthread_mutex_unlock(&lock);
+	if (start)
+		tell();
 	return start;
 }
 
@@ -653,6 +673,7 @@ static void prompt_start(bool pin) {
 		pin_request = pin;
 	}
 	pthread_mutex_unlock(&lock);
+	tell();
 }
 
 void bt_prompt_start(void) {
@@ -1747,7 +1768,10 @@ static void *worker(void *arg) {
 					request.paged = true;
 					page = false;
 				}
+				bool paired = paired_peer[0];
 				pthread_mutex_unlock(&lock);
+				if (paired)
+					tell();
 				if (page && !accept_peer(deferred_page, false))
 					refuse_page(deferred_page);
 				if (state() == BT_STOPPING)
@@ -1855,6 +1879,7 @@ static void *worker(void *arg) {
 		snapshot.error = rc;
 	}
 	pthread_mutex_unlock(&lock);
+	tell();
 	return NULL;
 }
 
@@ -2275,6 +2300,8 @@ int bluetooth_ssh_control(unsigned action, char out[20]) {
 		rc = -EBUSY;
 	} else if (action == BT_SSH_STOP) {
 		stop_ssh();
+		if (platform_ssh_running())
+			rc = -EBUSY;
 	} else if (snapshot.state != BT_READY || snapshot.link != BT_CONNECTED || !snapshot.ip[0]) {
 		rc = -ENOTCONN;
 	} else if (action == BT_SSH_KEYS_ONLY) {
@@ -2496,6 +2523,7 @@ void bt_inbox_start(const char *name, uint32_t length) {
 	arrived = 0;
 	snprintf(arriving.name, sizeof(arriving.name), "%s", name);
 	pthread_mutex_unlock(&lock);
+	tell();
 }
 
 void bt_inbox_got(uint32_t got) {
@@ -2514,6 +2542,7 @@ void bt_inbox_end(const char *path, int why) {
 		snprintf(arriving.lost, sizeof(arriving.lost), "%s", path);
 	}
 	pthread_mutex_unlock(&lock);
+	tell();
 }
 
 bool bt_inbox_cancelled(void) {

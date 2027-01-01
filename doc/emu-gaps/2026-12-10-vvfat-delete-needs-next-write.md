@@ -10,6 +10,10 @@ the sectors are written at once. vvfat keeps the file in the host directory and 
 the phone writes again. A delete that is the last write of a session never reaches the host
 directory. Writes and renames are committed at once.
 
+QEMU ends with `block/vvfat.c:2034: check_directory_consistency: Assertion 'mapping->mode &
+MODE_DELETED' failed` after the phone moved a folder that has files. Seen once per run with
+`packages/nano/test.py`, whose card is an image since.
+
 ## What should happen
 
 The host directory mirrors the card as the guest leaves it. The same sequence on a raw FAT image

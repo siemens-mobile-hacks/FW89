@@ -15,12 +15,12 @@ struct list_w {
 	lv_obj_t *area, *rows_parent, *bar, *thumb;
 	int32_t *tops; /* row tops, count + 1 entries (the last is the total height) */
 	uint8_t *kinds;
-	lv_obj_t **rows; /* the row objects that exist, by row */
-	uint64_t *sums;  /* what each existing row was made from (row_sum) */
-	unsigned count;  /* the rows measured */
+	lv_obj_t **rows;     /* the row objects that exist, by row */
+	uint64_t *sums;      /* what each existing row was made from (row_sum) */
+	unsigned count;      /* the rows measured */
 	unsigned first, end; /* previous visible range for fixed-height lists */
-	unsigned focus;  /* the focused row they were made with */
-	int32_t scroll;  /* last drawn offset */
+	unsigned focus;      /* the focused row they were made with */
+	int32_t scroll;      /* last drawn offset */
 };
 
 /* The rows' area: the body less the path line and the icon packs' preview. */
@@ -53,7 +53,9 @@ static uint64_t mix_str(uint64_t h, const char *t) {
 
 static uint64_t row_sum(const struct fw89_row *r) {
 	uint64_t h = 0xCBF29CE484222325ull;
-	uint8_t b[] = {r->kind, r->tail, r->dimmed, r->label_scrolls, r->second_line_scrolls, r->second_line_dimmed, r->hold_line_dimmed, r->second_line_large, r->accent_icon, r->icon_as_wide_as_image, r->on, r->slider_level, r->slider_max};
+	uint8_t b[] = {r->kind, r->tail, r->dimmed, r->label_scrolls, r->second_line_scrolls,
+	        r->second_line_dimmed, r->hold_line_dimmed, r->second_line_large, r->accent_icon,
+	        r->icon_as_wide_as_image, r->on, r->slider_level, r->slider_max};
 	h = mix(h, b, sizeof(b));
 	h = mix(h, &r->icon, sizeof(r->icon));
 	h = mix(h, &r->usage_per_mille, sizeof(r->usage_per_mille));
@@ -160,8 +162,8 @@ static void keep_visible(fw89_screen *s, struct list_w *w) {
 	if (f > 0 && w->kinds[f - 1] == FW89_ROW_SECTION && w->tops[f - 1] < sc &&
 	        b - w->tops[f - 1] <= vh)
 		sc = w->tops[f - 1];
-	if ((int)f == first_focusable(s, w))
-		sc = 0;
+	if ((int)f == first_focusable(s, w)) /* with all of the text above it that fits */
+		sc = b > vh ? b - vh : 0;
 	if (sc > total - vh)
 		sc = total - vh;
 	if (sc < 0)
@@ -212,6 +214,13 @@ static void counter(fw89_screen *s, const struct list_w *w) {
 	}
 	lv_label_set_text(s->counter, buf);
 	lv_obj_set_hidden(s->counter, false);
+	if (s->tabs) { /* long ones leave no room for it */
+		lv_point_t need;
+		lv_text_get_size(&need, buf, ui_font(UI_T_CAPTION), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		lv_obj_update_layout(s->counter);
+		if (lv_obj_get_content_width(s->counter) < need.x)
+			lv_obj_set_hidden(s->counter, true);
+	}
 }
 
 static void draw(fw89_screen *s, struct list_w *w) {
@@ -278,8 +287,8 @@ static void draw(fw89_screen *s, struct list_w *w) {
 			struct fw89_row r;
 			fill(s, i, &r);
 			r.kind = w->kinds[i];
-			w->rows[i] = ui_row_create_at(w->rows_parent, &r, i == focus && focusable(w, i), false,
-			        0, w->tops[i] - sc);
+			w->rows[i] = ui_row_create_at(
+			        w->rows_parent, &r, i == focus && focusable(w, i), false, 0, w->tops[i] - sc);
 			w->sums[i] = row_sum(&r);
 		} else if (sc != w->scroll) {
 			lv_obj_set_pos(w->rows[i], 0, w->tops[i] - sc);
@@ -396,7 +405,22 @@ void ui_list_redraw(fw89_screen *s) {
 	draw(s, w);
 }
 
+/* A text above the first row that is too long for the screen: Up reads it, Down comes back. */
+static bool read_above(fw89_screen *s, struct list_w *w, int dir) {
+	int32_t vh = view_h(s), sc = s->list.scroll;
+	if ((int)s->list.focus != first_focusable(s, w))
+		return false;
+	int32_t rest = w->tops[s->list.focus + 1] - vh - sc;
+	if (dir < 0 ? sc <= 0 : rest <= 0)
+		return false;
+	s->list.scroll = dir < 0 ? LV_MAX(sc - vh, 0) : sc + LV_MIN(rest, vh);
+	draw(s, w);
+	return true;
+}
+
 static void move(fw89_screen *s, struct list_w *w, int dir) {
+	if (read_above(s, w, dir))
+		return;
 	unsigned n = s->list.count, f = s->list.focus;
 	for (unsigned tries = 0; tries < n; tries++) {
 		f = (f + n + (unsigned)dir) % n;

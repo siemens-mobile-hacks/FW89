@@ -22,6 +22,7 @@ static hal_irq_handler_t edge_handler;
 static enum hal_exti_edge edges[2][8];
 static void (*timer_fn)(void *);
 static void *timer_arg;
+static bool asleep; /* an edge is lost */
 static uint32_t timer_ms, now_ms, tx_low_at, tx_low_ms;
 static unsigned tx_lows;
 
@@ -137,7 +138,7 @@ static void set(const char *lines) {
 		if (after != before[i])
 			fire |= edges[capcom[i].unit][capcom[i].channel] & (after ? HAL_EXTI_RISING : HAL_EXTI_FALLING);
 	}
-	if (fire)
+	if (fire && !asleep)
 		edge_handler(0, NULL);
 }
 
@@ -237,6 +238,39 @@ static void check_no_edges(const char *when) {
 		CHECK(edges[capcom[i].unit][capcom[i].channel] == HAL_EXTI_OFF, "%s: line %d still watched", when, i);
 }
 
+/* What is plugged in or pulled while the phone sleeps is found before its next sleep, or when somebody asks. */
+static void sleeping(const char *lines, const char *held, enum accessory_headset_type type) {
+	for (int ask = 0; ask < 2; ask++) {
+		asleep = true;
+		set(lines);
+		tx_lows = 0;
+		CHECK(ask ? accessory_detect() == ACCESSORY_OTHER : accessory_uart_peer(), "%s: plugged in asleep", lines);
+		CHECK(!uart, "%s: AC_TX not taken", lines);
+		/* Asked in the middle of each of its waits, the detection still runs once. */
+		uint32_t took = 0;
+		for (int i = 0; i < 50 && timer_ms; i++) {
+			const uint32_t half = timer_ms / 2, left = timer_ms - half;
+			now_ms += half;
+			timer_ms = left;
+			CHECK(accessory_uart_peer() && accessory_detect() == ACCESSORY_OTHER && timer_ms == left,
+			        "%s: wait %d", lines, i);
+			took += half + timer_ms;
+			run(timer_ms);
+		}
+		CHECK(took == 230 && tx_lows == 1, "%s: %u ms, AC_TX low %u times", lines, took, tx_lows);
+		CHECK(accessory_detect() == ACCESSORY_HEADSET && accessory_headset_type() == type, "%s: %s", lines, logged);
+		set(held);
+		CHECK(!accessory_uart_peer() && accessory_detect() == ACCESSORY_HEADSET, "%s: button", lines);
+		CHECK(accessory_headset() == ACCESSORY_HEADSET_PRESSED && !timer_ms, "%s: button", lines);
+		set(lines);
+		set("0111");
+		CHECK(ask ? accessory_detect() == ACCESSORY_NONE : !accessory_uart_peer(), "%s: pulled asleep", lines);
+		CHECK(accessory_headset() == ACCESSORY_HEADSET_GONE && !timer_ms, "%s: pulled asleep", lines);
+		asleep = false;
+		none();
+	}
+}
+
 /* The USB cable's code is 77. From its session on the lines are the USB controller's: nothing is
  * written to them, and their levels mean nothing, until it ends. */
 static void usb(void) {
@@ -295,6 +329,8 @@ int main(void) {
 	check_headset("T10T", "T00T", ACCESSORY_STEREO_HEADSET, 0, 1, 2, "stereo headset");
 	check_headset("T0T1", "T0T0", ACCESSORY_MONO_HEADSET, 1, 2, 0, "mono headset");
 	every_code();
+	sleeping("T10T", "T00T", ACCESSORY_STEREO_HEADSET);
+	sleeping("T0T1", "T0T0", ACCESSORY_MONO_HEADSET);
 	usb();
 
 	/* A data cable never loses the console, and characters change nothing. */

@@ -31,6 +31,7 @@
  *   expect PATH          the front path (ui-state) must be PATH
  *   await PATH           time passes until the front path is PATH (a timer), at most 10 s
  *   inbox ...            (host) what a Bluetooth device sends (inbox.c)
+ *   update-page STATE    (host) the updater's screen, whose texts must be whole (update_page.c)
  *   ui CMD ARGS...       a UI console command, on the UI thread ("ui pictures open FILE")
  *   until CMD ARGS...    time passes until the UI console command returns 0 ("until pictures
  *                        idle": an app's threads are done), at most 10 s
@@ -78,9 +79,12 @@
  *                        with | between them: any of them
  *   label WORD dots|fits|waits|moves  (host) the visible label that begins with WORD is cut off
  *                        with dots, is whole, scrolls but is at its beginning, or has moved on
+ *   rests MS             (host) neither the UI's tick nor an LVGL timer is due within the next MS
+ *   woken                (host) another thread called ui_port_wake() since the last "rests"
  *   host-only LINE       LINE here only (the emulator skips it); emu-only LINE is skipped here
  * --texts LANG runs the walk in that language to look at its texts only: what the screen cuts with
- * "…" is printed, and it fails if that is one of the interface's own strings. Nothing else fails.
+ * "…" is printed, and it fails if that is one of the interface's own strings, or with --uncut
+ * whatever it is, also if it only shows by scrolling. Nothing else fails.
  * The screen is written to OUT/<P>NAME.png either way. Exit status 1 on any mismatch.
  * Every SDK function is linked in through the API table (sdk/fw89_api_table.h).
  */
@@ -89,6 +93,7 @@
 #include <mqueue.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -370,6 +375,7 @@ void runner_note(const char *text);
 __attribute__((weak)) bool phone_command(int argc, char *argv[]);
 __attribute__((weak)) void phone_code_answer(unsigned op, bool ok);
 __attribute__((weak)) bool inbox_command(int argc, char *argv[]); /* inbox.c */
+__attribute__((weak)) bool update_page_command(const char *state); /* update_page.c */
 
 void runner_note(const char *text) {
 	pthread_mutex_lock(&tel_lock);
@@ -694,7 +700,7 @@ static int standin_start(void) {
 
 /* "--data": the settings' and the apps' files are in the output directory, none at first. */
 static void data_start(const char *dir) {
-	static const char *const files[] = {"alarm/list", "app-camera", "app-sounds",
+	static const char *const files[] = {"alarm/list", "app-camera", "app-market", "app-sounds",
 	        "calculator/prefs", "calendar/events-v2", "calendar/reminded", "calendar/reminders",
 	        "contacts/vcf", "keys/layout", "messages/draft", "missed/unseen", "shell/home"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
@@ -756,7 +762,10 @@ void ui_assert_failed(void) {
 	abort();
 }
 
+static atomic_uint wakes;
+
 void ui_port_wake(void) {
+	wakes++;
 }
 
 uint32_t ui_port_us(void) {
@@ -1069,6 +1078,7 @@ static const char *label_state(const char *word) {
 
 static const char *texts; /* --texts */
 static int cut_strings;
+static bool uncut; /* --uncut */
 static bool texts_off; /* the walk's "texts off" */
 
 static bool own_string(const char *text) {
@@ -1101,9 +1111,24 @@ static void cut_texts(const lv_obj_t *o, const char *walk, int lineno) {
 				return;
 		if (seen_n < sizeof(seen) / sizeof(seen[0]))
 			strcpy(seen[seen_n++], text);
-		bool own = own_string(text);
+		bool own = uncut || own_string(text);
 		cut_strings += own;
-		printf("%s %s:%d: %s\n", own ? "CUT" : "cut", walk, lineno, text);
+		lv_point_t size;
+		lv_text_get_size(&size, text, lv_obj_get_style_text_font(o, 0), 0, 0, LV_COORD_MAX,
+		        LV_TEXT_FLAG_NONE);
+		printf("%s %s:%d: %s (%d of %d px)\n", own ? "CUT" : "cut", walk, lineno, text,
+		        (int)lv_obj_get_content_width(o), (int)size.x);
+	}
+	if (uncut && lv_obj_check_type(o, &lv_label_class) &&
+	        lv_label_get_long_mode(o) == LV_LABEL_LONG_MODE_SCROLL) {
+		lv_point_t size;
+		lv_text_get_size(&size, l->text, lv_obj_get_style_text_font(o, 0), 0, 0, LV_COORD_MAX,
+		        LV_TEXT_FLAG_NONE);
+		if (size.x > lv_obj_get_content_width(o)) {
+			cut_strings++;
+			printf("CUT %s:%d: %s (%d of %d px)\n", walk, lineno, l->text,
+			        (int)lv_obj_get_content_width(o), (int)size.x);
+		}
 	}
 	for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
 		cut_texts(lv_obj_get_child(o, (int32_t)i), walk, lineno);
@@ -1161,6 +1186,8 @@ int main(int argc, char *argv[]) {
 			root = argv[++i];
 		else if (!strcmp(argv[i], "--texts") && i + 1 < argc)
 			texts = argv[++i];
+		else if (!strcmp(argv[i], "--uncut"))
+			uncut = true;
 		else if (!strcmp(argv[i], "--update"))
 			update = true;
 		else if (!strcmp(argv[i], "--data"))
@@ -1173,7 +1200,7 @@ int main(int argc, char *argv[]) {
 			redraw = true;
 		else {
 			fprintf(stderr,
-			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--data|--data-kept] [--update] [--texts LANG] "
+			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--data|--data-kept] [--update] [--texts LANG [--uncut]] "
 			        "[--px] [--redraw]\n",
 			        argv[0]);
 			return 2;
@@ -1296,8 +1323,27 @@ int main(int argc, char *argv[]) {
 			continue;
 		}
 		if (!strcmp(av[0], "svc") && ac == 3 && !strcmp(av[1], "widget")) {
-			if (strcmp(av[2], "reminder") || fw89_idle_set(false, FW89_IDLE_REMINDER))
+			bool pinned = !strcmp(av[2], "pinned");
+			if ((!pinned && strcmp(av[2], "reminder")) ||
+			        fw89_idle_set(false, pinned ? FW89_IDLE_PINNED : FW89_IDLE_REMINDER))
 				fail(walk, lineno, "could not set the idle screen's widget");
+			continue;
+		}
+		/* "svc note phone|card FILE TEXT": a file of Notes there, "-" for none. The card's is seen
+		   with card=1. */
+		if (!strcmp(av[0], "svc") && ac == 5 && !strcmp(av[1], "note")) {
+			static char apps[320];
+			char file[400];
+			snprintf(apps, sizeof(apps), "%s/card-apps", out);
+			sdk_port_set_card_dir(out, apps);
+			mkdir(apps, 0777);
+			snprintf(file, sizeof(file), "%s/notes", !strcmp(av[2], "card") ? apps : out);
+			mkdir(file, 0777);
+			snprintf(file + strlen(file), sizeof(file) - strlen(file), "/%s", av[3]);
+			remove(file);
+			FILE *f = strcmp(av[4], "-") ? fopen(file, "wb") : NULL;
+			if (strcmp(av[4], "-") && (!f || fputs(av[4], f) < 0 || fclose(f)))
+				fail(walk, lineno, "could not write the note");
 			continue;
 		}
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "speed")) {
@@ -1517,6 +1563,10 @@ int main(int argc, char *argv[]) {
 			memcpy(m.data, &r, sizeof(r));
 			ui_sdk_bus_in(&m);
 			advance(100);
+		} else if (!strcmp(av[0], "update-page") && ac == 2 && update_page_command) {
+			if (!update_page_command(av[1]))
+				fail(walk, lineno, "the updater's page");
+			advance(50);
 		} else if (!strcmp(av[0], "inbox") && ac >= 2 && inbox_command) {
 			if (!inbox_command(ac, av))
 				fail(walk, lineno, "unknown inbox line");
@@ -1653,6 +1703,17 @@ int main(int argc, char *argv[]) {
 			/* Jump the monotonic clock between samples without playing hours of frames. */
 			now_ms += (uint32_t)strtoul(av[1], NULL, 10);
 			ui_core_tick();
+		} else if (!strcmp(av[0], "rests") && ac == 2) {
+			lv_timer_handler();
+			uint32_t next = LV_MIN(ui_core_tick(), lv_timer_get_time_until_next());
+			if (next < strtoul(av[1], NULL, 10)) {
+				snprintf(msg, sizeof(msg), "the next tick is due in %u ms", (unsigned)next);
+				fail(walk, lineno, msg);
+			}
+			wakes = 0;
+		} else if (!strcmp(av[0], "woken") && ac == 1) {
+			if (!wakes)
+				fail(walk, lineno, "nothing woke the UI");
 		} else if (!strcmp(av[0], "texts") && ac == 2) {
 			texts_off = !strcmp(av[1], "off");
 		} else if (!strcmp(av[0], "wait") && ac == 2) {

@@ -111,28 +111,23 @@ public class Image {
 		/* phoneME knows the remaining size of a JAR resource. Other streams can
 		   underestimate it, so grow on demand and read through EOF. */
 		byte[] data;
-		int used = 0;
-		try {
-			int hint = stream.available();
-			data = new byte[hint > 0 && hint <= 256 * 1024 ? hint : 2048];
-			while (true) {
-				if (used == data.length) {
-					int next = stream.read();
-					if (next == -1)
-						break;
-					byte[] bigger = new byte[used * 2];
-					System.arraycopy(data, 0, bigger, 0, used);
-					data = bigger;
-					data[used++] = (byte)next;
-					continue;
-				}
-				int n = stream.read(data, used, data.length - used);
-				if (n <= 0)
+		int used = 0, hint = stream.available();
+		data = new byte[hint > 0 && hint <= 256 * 1024 ? hint : 2048];
+		while (true) {
+			if (used == data.length) {
+				int next = stream.read();
+				if (next == -1)
 					break;
-				used += n;
+				byte[] bigger = new byte[used * 2];
+				System.arraycopy(data, 0, bigger, 0, used);
+				data = bigger;
+				data[used++] = (byte)next;
+				continue;
 			}
-		} finally {
-			stream.close();
+			int n = stream.read(data, used, data.length - used);
+			if (n <= 0)
+				break;
+			used += n;
 		}
 		return fw89.midp.Png.decode(data, 0, used);
 	}
@@ -142,7 +137,13 @@ public class Image {
 	public static Image createImage(String name) throws IOException {
 		if (name == null)
 			throw new NullPointerException();
-		Image img = createImage(resource(name));
+		InputStream in = resource(name);
+		Image img;
+		try {
+			img = createImage(in);
+		} finally {
+			in.close();
+		}
 		img.name = name;
 		return img;
 	}

@@ -276,6 +276,10 @@ unsigned appstore_users(const struct appstore *s, const char *what, bool package
 int appstore_uninstall_users(struct appstore *s, const char *what, bool package, char *why,
         size_t why_len);
 bool appstore_has_package(const struct appstore *s, const char *bundle);
+/* Whether a system update may replace M: a managed module, or a package installed by hand of which
+ * nothing runs, with neither this core's SDK nor SDK. */
+bool appstore_replaceable(
+        const struct appstore *s, const struct appstore_module *m, const char *sdk);
 
 /* Uninstalls package BUNDLE: its programs and apps, its libraries no other package uses, and its
  * resources once nothing of it is left (a library another package uses stays, and the package
@@ -399,8 +403,8 @@ int appstore_pkg_sum(struct appstore *s, struct appstore_pkg *p, uint32_t off, u
  * end and where a CRC that isn't done begins. */
 uint32_t appstore_pkg_read(struct appstore *s, struct appstore_pkg *p, uint32_t off,
         void *buf, uint32_t len);
-/* Whether the records P (or E) was made from are still the same: if not, open it again (a move
- * or a relink gives the same bytes, an update other ones). */
+/* Whether the records P (or E) was made from are still where they were. If not, a file that was
+ * read in part can't be finished: a package holds its modules as they are linked at their place. */
 bool appstore_elf_check(const struct appstore *s, const struct appstore_elf *e, const char *name);
 bool appstore_pkg_check(const struct appstore *s, const struct appstore_pkg *p);
 

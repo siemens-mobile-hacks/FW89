@@ -3163,6 +3163,21 @@ static void test_capture_timeout(void) {
 			heard |= pcm[j] != 0;
 	}
 	CHECK(heard);
+	/* The synth isn't in the mix: a MIDI file gets in neither from the start nor after other sound. */
+	struct audiod_status was = status(ui);
+	CHECK(was.state == AUDIOD_PLAYING && (was.flags & (AUDIOD_FLAG_NO_MIDI | AUDIOD_FLAG_BUSY)) == AUDIOD_FLAG_NO_MIDI);
+	CHECK_INT(audiod_client_open(ui, wpath("two.mid"), 0, 0, 1, CALL_MS), -EBUSY);
+	CHECK(status(ui).state == AUDIOD_PLAYING && status(ui).track == was.track);
+	CHECK_INT(stop_capture(ui, c, CALL_MS), 0);
+	audiod_capture_unref(c);
+	CHECK_INT(audiod_client_open(ui, wpath("two.mid"), 0, 0, 0, CALL_MS), 0);
+	was = status(ui);
+	CHECK(was.state == AUDIOD_PAUSED && was.format == TAGS_FMT_MIDI && !(was.flags & AUDIOD_FLAG_NO_MIDI));
+	c = audiod_capture_create(8000, 8);
+	m.u.capture.capture = (uintptr_t)c;
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	CHECK(status(ui).state == AUDIOD_STOPPED && !status(ui).track);
+	CHECK(audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS) > 0);
 	CHECK_INT(stop_capture(ui, c, CALL_MS), 0);
 	audiod_monitor_stop();
 	audiod_capture_unref(c);

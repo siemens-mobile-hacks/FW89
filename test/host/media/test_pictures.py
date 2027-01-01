@@ -257,10 +257,11 @@ class Pictures(unittest.TestCase):
                            timeout=600)
         self.assertNotIn(r.returncode, (98, 99), f'sanitizer: {r.stderr}')
         self.assertIn(r.returncode, (0, 1), f'pictool {args}: {r.returncode} {r.stderr}')
+        self.bytes_read = int(r.stderr.split()[-1])
         return r
 
-    def probe(self, p):
-        r = self.run_tool('probe', p)
+    def probe(self, p, how='probe'):
+        r = self.run_tool(how, p)
         if r.returncode:
             return int(r.stdout.split()[-1])
         f = r.stdout.split()
@@ -586,6 +587,51 @@ class Pictures(unittest.TestCase):
                 self.close_to(self.decode(p, frames=n), np.asarray(src.convert('RGB')), 0.01, 1,
                               f'frame {n}')
 
+    def test_gif_still(self):
+        """PIC_OPEN_STILL: an animation's first frame as the plain open shows it, without the rest of
+        the file; a preview is refused and a cancelled open ends without it too."""
+        STILL, THUMB, PREVIEW = 4, 8, 1
+        frames = [scene(200, 150, i).quantize(128) for i in range(30)]
+        big = self.path('long.gif')
+        frames[0].save(big, save_all=True, append_images=frames[1:], duration=50, loop=0)
+        size = big.stat().st_size
+        self.assertGreater(size, 300000)
+        self.assertEqual(self.probe(big)['frames'], 30)
+        self.assertGreater(self.bytes_read, size * 0.9)
+        info = self.probe(big, 'probe-still')
+        self.assertEqual((info['frames'], info['flags'] & F_ANIMATED, info['w'], info['h']),
+                         (1, 0, 200, 150))
+        self.assertLess(self.bytes_read, 20000)
+        want = self.decode(big)
+        for flags in (STILL, STILL | THUMB):
+            np.testing.assert_array_equal(self.decode(big, flags=flags), want)
+            self.assertLess(self.bytes_read, size // 4)
+        self.assertEqual(self.decode(big, flags=PREVIEW), -ENOENT)
+        self.assertLess(self.bytes_read, 20000)
+        self.assertIn(f'error {-ECANCELED}', self.run_tool('cancel', big).stdout)
+        self.assertLess(self.bytes_read, 40000)
+
+        # A first frame that is transparent, and one smaller than the screen.
+        clear = [Image.new('RGBA', (32, 32), (0, 0, 0, 0)) for _ in range(2)]
+        for i, im in enumerate(clear):
+            im.paste((255, 40 * i, 0, 255), (4 * i, 4, 4 * i + 12, 16))
+        p = self.path('clear.gif')
+        clear[0].save(p, save_all=True, append_images=clear[1:], duration=100, transparency=0)
+        small = self.path('small-first.gif')
+        data = bytearray(self.save(scene(40, 30).quantize(64), 'part.gif').read_bytes())
+        data[6:10] = struct.pack('<HH', 50, 44)
+        at = data.index(b'\x2c', 13 + 3 * (2 << (data[10] & 7)))
+        data[at + 1:at + 5] = struct.pack('<HH', 7, 9)
+        frame = bytes(data[at:-1])
+        small.write_bytes(bytes(data[:-1]) + frame + b';')
+        for p in (p, small):
+            with self.subTest(p.name):
+                self.assertTrue(self.probe(p)['flags'] & F_ANIMATED)
+                np.testing.assert_array_equal(self.decode(p, flags=STILL), self.decode(p))
+                # Scaled, an animation rounds to RGB565 before, a still after.
+                d = np.abs(self.decode(p, 20, 20, flags=STILL) - self.decode(p, 20, 20))
+                self.assertLessEqual(d.max(), 16)
+
     def test_gif_memory(self):
         """Memory follows the picture: a still streams (a few KB beside the copy, however
         large), an animation holds a 2-byte canvas whatever its frame count (D76)."""
@@ -654,6 +700,27 @@ class Pictures(unittest.TestCase):
         self.assertEqual(self.decode(self.save(big, 'no-thumb.jpg'), 246, 246, flags=1), -ENOENT)
         self.assertEqual(self.decode(self.save(scene(20, 20), 'x.png'), 246, 246, flags=1),
                          -ENOENT)
+
+    def test_open_thumb(self):
+        """PIC_OPEN_THUMB: a JPEG's Exif thumbnail if it has one that decodes, else the picture, in
+        a box for the picture turned upright."""
+        THUMB = 8
+        big = smooth(640, 480)
+        thumb = io.BytesIO()
+        big.resize((160, 120), Image.BOX).save(thumb, 'JPEG', quality=80)
+        thumb = thumb.getvalue()
+        for name, turned, inside, want in (
+                ('up.jpg', 1, thumb, (100, 75)), ('side.jpg', 6, thumb, (133, 100)),
+                ('bare.jpg', 1, None, (100, 75)), ('bare-side.jpg', 6, None, (133, 100)),
+                ('bad.jpg', 6, thumb[:2] + bytes(len(thumb) - 2), (133, 100))):
+            with self.subTest(name):
+                p = self.save(big, name, quality=85, exif=exif(turned, inside))
+                got = self.decode(p, 100, 140, flags=THUMB)
+                self.assertEqual(got.shape, (want[1], want[0], 3))
+                self.assertEqual(bool(self.flags & F_PREVIEW), inside is thumb)
+                self.close_to(got, box(np.asarray(big), *want), 4.0, what=name)
+        p = self.save(scene(60, 30), 'thumb.png')
+        np.testing.assert_array_equal(self.decode(p, 30, 30, flags=THUMB), self.decode(p, 30, 30))
 
     def test_open_native(self):
         """PIC_OPEN_NATIVE: a JPEG's copy at the M/8 scale that covers the box, RGB565 straight
@@ -767,6 +834,14 @@ class Pictures(unittest.TestCase):
                 src.load()
                 self.assertEqual((info['w'], info['h']), src.size)
                 self.close_to(self.decode(p), over(src), 0.01, 1, name)
+        # An interlaced PNG inside.
+        png = png_adam7(self.path('ico-inside.png'), base).read_bytes()
+        p = self.path('interlaced.ico')
+        p.write_bytes(struct.pack('<HHHBBBBHHII', 0, 1, 1, 64, 64, 0, 0, 1, 32, len(png), 22) + png)
+        self.assertTrue(self.probe(p)['flags'] & F_INTERLACED)
+        for side in (64, 20):
+            np.testing.assert_array_equal(self.decode(p, side, side),
+                                          self.decode(self.path('ico-inside.png'), side, side))
 
     def test_memory(self):
         """pic_open_mem (a picture inside a jar) decodes as pic_open does, scaled or not, and

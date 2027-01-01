@@ -10,8 +10,10 @@
 #include <platform/usb.h>
 #include "../dsp/sha256.h"
 #include "../power/eelite.h"
+#include "../power/eeprom_region.h"
 
 #define BT_ADDRESS_BLOCK 218
+#define BLUEMOON_BYTES   60
 
 #ifndef IDENTITY_PTR
 #define IDENTITY_PTR(addr) ((const uint8_t *)(uintptr_t)(addr))
@@ -37,16 +39,29 @@ static unsigned bluemoon_baud(const uint8_t uart[18]) {
 	}
 }
 
+/* b->data points at data, which has the block's first BLUEMOON_BYTES bytes. */
+static int read_block(uint32_t start, uint32_t size, uint8_t data[BLUEMOON_BYTES],
+        struct eelite_block *b) {
+	const bool held = eeprom_hold();
+	int ret = eelite_find(IDENTITY_PTR(start), size, BT_ADDRESS_BLOCK, b);
+
+	if (ret == 0)
+		memcpy(data, b->data, b->size < BLUEMOON_BYTES ? b->size : BLUEMOON_BYTES);
+	b->data = data;
+	return eeprom_release(held, ret);
+}
+
 int platform_bt_bluemoon(struct platform_bluemoon *out) {
 	const struct fw89_board *board = fw89_board();
 	struct eelite_block b;
+	uint8_t data[BLUEMOON_BYTES];
 
 	if (board->bluetooth != FW89_BT_BLUEMOON)
 		return -ENODEV;
-	if (!board->eelite || eelite_find(IDENTITY_PTR(board->eelite), 0x20000, BT_ADDRESS_BLOCK, &b))
+	if (!board->eelite || read_block(board->eelite, SGOLD_EELITE_BYTES, data, &b))
 		return -ENOENT;
 	/* The stock's own checks: the size, the version, and in the seventh byte what has to be set. */
-	if (b.size != 60 || b.version >= 6 || (b.data[6] & 0x27) != 0x20 || !usable(b.data))
+	if (b.size != BLUEMOON_BYTES || b.version >= 6 || (b.data[6] & 0x27) != 0x20 || !usable(b.data))
 		return -EINVAL;
 	memcpy(out->radio, b.data, sizeof(out->radio));
 	memcpy(out->uart, b.data + 0x23, sizeof(out->uart));
@@ -68,11 +83,11 @@ bool platform_bt_address(uint8_t address[6]) {
 	for (size_t i = 0; i < board->region_count; i++) {
 		const struct fw89_board_region *r = &board->regions[i];
 		struct eelite_block b;
+		uint8_t data[BLUEMOON_BYTES];
 
 		if (strcmp(r->name, "EELITE") != 0)
 			continue;
-		if (eelite_find(IDENTITY_PTR(r->start), r->size, BT_ADDRESS_BLOCK, &b) || b.size != 6 ||
-		    !usable(b.data))
+		if (read_block(r->start, r->size, data, &b) || b.size != 6 || !usable(b.data))
 			return false;
 		memcpy(address, b.data, 6);
 		return true;

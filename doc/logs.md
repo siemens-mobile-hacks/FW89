@@ -50,8 +50,8 @@ services) appends it to the file:
 
 It opens, appends and closes each time, so it never holds a file across an unmount. Lines from
 before the mount wait in the ring. If it overflows, the oldest are lost and the file says
-`[logs: N bytes lost]`. A write refused because a PC holds `/data` is kept and tried again. Without
-a mounted `/data`, or while `/data` takes no writes, the log goes to `/card/fw89var/logs`.
+`[logs: N bytes lost]`. Lines whose write fails are kept and tried again. Without a mounted
+`/data`, or while `/data` takes no writes, the log goes to `/card/fw89var/logs`.
 
 **Wear.** A start writes about 14 KiB (S75 debug). Idle in the emulator writes about 0.2 KiB a
 minute, at most two appends a minute, or about 0.3 MB a day: about one block erase a day, spread
@@ -130,9 +130,11 @@ writes each piece as it is made:
 
 It runs on a stack of its own with IRQ and FIQ masked, uses no lock and no malloc, and serves the
 PMIC watchdog for 10 s at most; the flash writer gives up after 8. A fault in a section leaves
-`[a fault in <section>: pc … lr …]` there and the next section follows. A thread's stack pointer that
-points nowhere gets another stack before NuttX's handlers push to it (`pmb887x_fault_stack()`). The
-report's first 7 KiB are in `.sram_noinit` too, for an assertion that ended only its thread.
+`[a fault in <section>: pc … lr …]` there and the next section follows. In the report of an
+assertion that was to end only its thread, a fault stops the phone, and the report is made once more,
+into EXIT. A thread's stack pointer that points nowhere gets another stack before NuttX's handlers
+push to it (`pmb887x_fault_stack()`). The report's first 7 KiB are in `.sram_noinit` too, for an
+assertion that ended only its thread.
 
 ### The mark: where the phone was when nothing could be written
 

@@ -233,6 +233,12 @@ def check_both(phone, port, connector, card):
     host = Host(port)
     try:
         host.ready(DATA)
+        # A crash report doesn't wait for the PC to let go of the drive.
+        start = len(phone.serial())
+        console(phone, 'fw89 logs assert')
+        phone.wait(start, r'logs: assert 0')
+        report = phone.wait(start, r'logs: crash report (/data/fw89var/logs)/(crash-\d+\.log): asserting')
+        assert 'usb: detached' not in phone.serial()[start:]
         console(phone, 'echo newer > /data/replace.txt')
         console(phone, 'echo phone > /data/both.txt')
         console(phone, 'echo added > /data/added.txt')
@@ -263,6 +269,8 @@ def check_both(phone, port, connector, card):
     assert files.get('both.txt') == 15 and files.get('both (phone).txt') == 6, files
     assert files.get('replace.txt') == 6 and files.get('added.txt') == 6, files
     assert 'unplug.txt' not in files and not any(k.startswith('.fw89-') for k in files), files
+    assert phone.ls(report[1]).get(report[2]), 'the crash report is gone'
+    console(phone, f'rm {report[1]}/{report[2]}')
     deadline = emu.PhoneDeadline(phone.name, 30)
     while 'library.idx' not in phone.ls(index):
         assert not deadline.expired(), 'the music was not scanned'

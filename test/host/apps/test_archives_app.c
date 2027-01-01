@@ -72,8 +72,10 @@ int fw89_archive_read(const char *path, const char *dest, int index,
 static char zipped[128];
 int fw89_archive_zip(const char *path, bool (*cancel)(void *ctx), void *ctx) {
 	snprintf(zipped, sizeof(zipped), "%s", path);
-	(void)cancel;
-	(void)ctx;
+	if (strstr(path, "full"))
+		return -ENOSPC;
+	while (strstr(path, "slow") && !cancel(ctx))
+		usleep(1000);
 	return 0;
 }
 
@@ -182,8 +184,9 @@ int main(void) {
 	CHECK(the_app.top != first && !d->busy && panel_opened && !strcmp(d->at, "/card/Photos"));
 	app->open(&the_app, "browse:/data/b.zip\n/data/../config");
 	finish();
-	CHECK(!d->panel[0] && !destination("/data/apps/foo") && !destination("/card//x") &&
-	        !destination("/data/cache") && !destination("/config") && destination("/data"));
+	CHECK(!d->panel[0] && !destination("/data/fw89var/apps/foo") && !destination("/card//x") &&
+	        !destination("/data/fw89var") && !destination("/config") && destination("/data") &&
+	        destination("/data/Apps") && destination("/data/Settings/old"));
 
 	app->open(&the_app, "zip:/data/a.pdf");
 	finish();
@@ -196,9 +199,24 @@ int main(void) {
 	CHECK(!strcmp(zipped, "/data/Many.zip\n@9\n/data/Many/a\n/card/b"));
 	CHECK(d->action == ARCHIVE_LIST && !strcmp(d->path, "/data/Many.zip") && d->count == 1);
 
+	/* Why there is no archive, of the drive it was to be on. */
+	strcpy(d->at, "/data");
+	app->open(&the_app, "zip:/card/full.zip\n@9\n/data/a");
+	finish();
+	CHECK(!strcmp(empty_line, "documents.pack_failed") && !strcmp(empty_hint, "files.err_card_full"));
+
 	app->open(&the_app, "/data/b.zip");
 	finish();
 	CHECK(d->count == 1 && !d->entries);
+
+	/* A file too large for the preview isn't called damaged. */
+	app->open(&the_app, "browse:/data/b.zip");
+	finish();
+	d->members[0].size = 5 << 20;
+	archive_command(first, 9);
+	CHECK(!strcmp(last_error, "documents.preview_large") && !d->busy);
+	app->open(&the_app, "/data/b.zip");
+	finish();
 
 	/* An archive's folder picker, also after it was drawn again (back from the home screen). */
 	activate(first, 0);
@@ -273,6 +291,21 @@ int main(void) {
 		atomic_store(&slow_cancelled, false);
 	}
 
+	/* Another document doesn't end an extraction: it is shown, and can be cancelled there. */
+	strcpy(d->path, "/data/slow.zip");
+	start(d, ARCHIVE_EXTRACT);
+	last_toast[0] = 0;
+	app->open(&the_app, "/data/b.zip");
+	CHECK(d->busy && !strcmp(d->path, "/data/slow.zip") && !strcmp(last_toast, "documents.working"));
+	CHECK(key(first, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_SOFT_RIGHT}));
+	CHECK(!d->busy && !strcmp(last_toast, "files.stopped"));
+	atomic_store(&slow_ends, true);
+	while (!atomic_load(&slow_cancelled))
+		usleep(1000);
+	atomic_store(&slow_reads, false);
+	atomic_store(&slow_ends, false);
+	atomic_store(&slow_cancelled, false);
+
 	/* An archive still being read is let go at once, for another document and at the close. */
 	app->open(&the_app, "/data/slow.tar.gz");
 	while (!atomic_load(&slow_reads))
@@ -284,7 +317,12 @@ int main(void) {
 	app->open(&the_app, "/data/slow.tar.gz");
 	while (!atomic_load(&slow_reads))
 		usleep(1000);
-	fw89_screen_pop(first);
+	/* Nor a new archive, whose cancelling closes the app: there is nothing else to show. */
+	app->open(&the_app, "zip:/data/slow.zip\n@9\n/data/a");
+	app->open(&the_app, "/data/b.zip");
+	CHECK(d->busy && d->action == ARCHIVE_PACK && !strcmp(last_toast, "documents.working"));
+	CHECK(key(first, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_SOFT_RIGHT}));
+	CHECK(!the_app.top && !d->busy);
 	app->destroy(&the_app);
 	atomic_store(&slow_ends, true);
 	usleep(200 * 1000);

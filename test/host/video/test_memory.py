@@ -19,6 +19,7 @@ Environment: VIDTOOL, FW89_VIDEO_WORK.
 import os
 import re
 import shutil
+import struct
 import subprocess
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -374,6 +375,31 @@ class Heap(unittest.TestCase):
                 self.assertGreaterEqual(total, playing, 'the engine')
         (WORK / 'memory.txt').write_text('\n'.join(rows) + '\n')
         print('\n'.join(rows))
+
+    def test_container_gives_a_smaller_size(self):
+        """The estimate goes by the container: a stream up to four times as large still plays, and
+        the decoder takes no memory for a larger one."""
+        WORK.mkdir(parents=True, exist_ok=True)
+        said = (320, 240)
+        for codec, ext in (('mpeg4', 'avi'), ('h263p', 'avi'), ('mjpeg', 'avi'), ('vp8', 'mkv')):
+            for size, plays in (((480, 360), True), ((1408, 1152), False)):
+                with self.subTest(codec, size=size):
+                    path = WORK / f'small-{codec}-{size[0]}.{ext}'
+                    ffmpeg('-f', 'lavfi', '-i', f'testsrc2=size={size[0]}x{size[1]}:rate=25:duration=0.4',
+                           '-c:v', 'libvpx' if codec == 'vp8' else codec, '-pix_fmt',
+                           'yuvj420p' if codec == 'mjpeg' else 'yuv420p', path)
+                    data = path.read_bytes()
+                    form = (lambda w, h: struct.pack('<II', w, h)) if ext == 'avi' else \
+                        (lambda w, h: struct.pack('>HHHH', 0xB082, w, 0xBA82, h))
+                    self.assertIn(form(*size), data)
+                    path.write_bytes(data.replace(form(*size), form(*said)))
+                    r, kv = vidtool('mem', path, 240, 320)
+                    self.assertNotIn(r.returncode, (ASAN_EXIT, UBSAN_EXIT), r.stderr[-3000:])
+                    if plays:
+                        self.assertEqual(kv['frames'], '10')
+                        continue
+                    self.assertEqual(kv['frames'], '0')
+                    self.assertLess(int(kv['dec_peak_heap']), int(kv['est_decoder']))
 
 
 if __name__ == '__main__':

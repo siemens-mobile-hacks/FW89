@@ -35,6 +35,8 @@ public final class Native {
 	   when the wait ended without one. EV_FRONT has 1 or 0 in the action's place: the user sees the
 	   MIDlet, or something covers it. The wait is cooperative: other Java threads run. */
 	public static native int getEvent(int[] ev, int timeout);
+	/* The time for delays and deadlines: ms that setting the phone's clock doesn't move. */
+	public static native long monotonicMs();
 
 	/* File modes. */
 	public static final int READ = 1, WRITE = 2, READ_WRITE = 3;

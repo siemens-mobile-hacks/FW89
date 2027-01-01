@@ -160,6 +160,17 @@
 +  m_malloc_free_epoch(0, 1);
    return EXIT_SUCCESS;
  }
+--- a/netutils/dropbear/dropbear_nshsession.c
++++ b/netutils/dropbear/dropbear_nshsession.c
+@@ -242,7 +242,7 @@
+       return DROPBEAR_FAILURE;
+     }
+ 
+-  writefd = dup(masterfd);
++  writefd = fcntl(masterfd, F_DUPFD_CLOEXEC, 0);
+   if (writefd < 0)
+     {
+       dropbear_log(LOG_WARNING, "pty dup failed: %s", strerror(errno));
 --- a/netutils/dropbear/port/dropbear_utils.c
 +++ b/netutils/dropbear/port/dropbear_utils.c
 @@ -143,7 +143,7 @@

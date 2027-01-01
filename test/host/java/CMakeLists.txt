@@ -181,3 +181,66 @@ foreach(test blend triangle ellipse)
 	target_link_libraries(test_${test} PRIVATE m)
 	add_test(NAME java.${test} COMMAND test_${test})
 endforeach()
+
+# The Nano J2ME package's files and HTTP requests (test_nano.c): packages/nano/port.c and network.c with
+# Nano's sources and the package's patches, but interp.patch, whose loops are ARM code.
+set(NANO_DIR "${FW89_ROOT}/packages/nano")
+set(NANO_INPUTS "${NANO_DIR}/upstream.tar.gz" "${NANO_DIR}/gfx.patch" "${NANO_DIR}/heap.patch"
+	"${NANO_DIR}/rms.patch" "${NANO_DIR}/http.patch")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${NANO_INPUTS})
+set(nano_hash "")
+foreach(input ${NANO_INPUTS})
+	file(SHA256 "${input}" hash)
+	string(SHA256 nano_hash "${nano_hash}${hash}")
+endforeach()
+string(SUBSTRING "${nano_hash}" 0 12 nano_hash)
+set(nano "${CMAKE_CURRENT_BINARY_DIR}/nano-${nano_hash}")
+if(NOT EXISTS "${nano}/ready")
+	file(GLOB old "${CMAKE_CURRENT_BINARY_DIR}/nano-*")
+	file(REMOVE_RECURSE ${old})
+	file(MAKE_DIRECTORY "${nano}")
+	execute_process(COMMAND tar xzf "${NANO_DIR}/upstream.tar.gz" WORKING_DIRECTORY "${nano}"
+		COMMAND_ERROR_IS_FATAL ANY)
+	foreach(patch gfx:gfx heap:core rms:midp http:midp)
+		string(REPLACE ":" ";" patch "${patch}")
+		list(GET patch 0 name)
+		list(GET patch 1 dir)
+		execute_process(COMMAND patch --batch -s -d "${nano}/src/${dir}" -p0
+			-i "${NANO_DIR}/${name}.patch" COMMAND_ERROR_IS_FATAL ANY)
+	endforeach()
+	file(TOUCH "${nano}/ready")
+endif()
+file(READ "${nano}/CMakeLists.txt" nano_sources)
+string(FIND "${nano_sources}" "\nset(NJ_SOURCES" start)
+string(SUBSTRING "${nano_sources}" ${start} -1 nano_sources)
+string(FIND "${nano_sources}" "\n)" end)
+string(SUBSTRING "${nano_sources}" 0 ${end} nano_sources)
+string(REGEX MATCHALL "\n  src/[a-z0-9_/]+\\.c" nano_sources "${nano_sources}")
+list(FILTER nano_sources EXCLUDE REGEX "src/client/")
+list(TRANSFORM nano_sources REPLACE "^\n  " "${nano}/")
+add_library(test_nano_vm STATIC EXCLUDE_FROM_ALL ${nano_sources})
+target_include_directories(test_nano_vm PUBLIC "${nano}/include" "${FW89_ROOT}/sdk/include"
+	PRIVATE "${nano}/src/core" "${nano}/src/port/posix")
+target_compile_definitions(test_nano_vm PRIVATE NJ_ENABLE_SYSTEM_AMR=0 NJ_ENABLE_SAX=1
+	NJ_ENABLE_MEDIA=1 NJ_ENABLE_JPEG=1 NJ_ENABLE_M4V=1 NJ_MAX_HEAP=1048576)
+set_source_files_properties("${nano}/src/midp/nj_lib_datagram.c" PROPERTIES
+	COMPILE_DEFINITIONS NJ_USE_LIBC=0)
+target_compile_options(test_nano_vm PRIVATE -g -O1 -w)
+add_executable(test_nano test_nano.c "${NANO_DIR}/port.c" "${NANO_DIR}/network.c"
+	"${FW89_ROOT}/apps/market/url.c" "${FW89_ROOT}/sdk/src/fs.c")
+set_target_properties(test_nano PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_nano PRIVATE "${NANO_DIR}" "${FW89_ROOT}/sdk/src"
+	"${FW89_ROOT}/platform/include")
+target_compile_definitions(test_nano PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_nano PRIVATE -g -O1 -Wall -Wextra -Werror -fno-builtin
+	-fsanitize=address,undefined -fno-sanitize-recover=all)
+target_link_options(test_nano PRIVATE -fsanitize=address,undefined
+	-Wl,--wrap=rename,--wrap=unlink,--wrap=open,--wrap=write,--wrap=fwrite)
+target_link_libraries(test_nano PRIVATE test_nano_vm fw89_safefile fw89_path fw89_text
+	Threads::Threads m)
+add_test(NAME java.test_nano
+	COMMAND "${FW89_PYTHON}" -B test_nano.py "$<TARGET_FILE:test_nano>"
+		"${CMAKE_CURRENT_BINARY_DIR}/nano-work"
+	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(java.test_nano PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300
+	ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")

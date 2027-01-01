@@ -25,6 +25,9 @@
 #ifndef FETCH_RESUME_MS
 #define FETCH_RESUME_MS 30000 /* reconnect a stalled, resumable body once before the full timeout */
 #endif
+#ifndef FETCH_RESUME_WAIT_MS
+#define FETCH_RESUME_WAIT_MS 5000 /* before the first reconnect; the next: four times that */
+#endif
 #define RETRY_MS 250 /* one recv wait: cancel and the timeout are checked between them */
 
 struct fetch {
@@ -735,7 +738,9 @@ static int attempt(struct fetch *f, unsigned offset, unsigned total) {
 			if (err < 0)
 				goto out;
 			if (err == 1) {
-				err = 0;
+				err = f->sink.write && !len ? -ECONNRESET : 0;
+				if (err)
+					goto out;
 				break;
 			}
 #ifdef FW89_DIAGNOSTICS
@@ -879,6 +884,41 @@ out:
 	return err;
 }
 
+/* Whether the network ended an attempt with ERR, rather than the server's answer or the sink. */
+static bool connection_lost(int err, const struct fetch_result *res) {
+	if (res->status && !res->len)
+		return false; /* a reconnect's answer without the rest of the file */
+	switch (err) {
+		case -ECONNRESET:
+		case -ETIMEDOUT:
+		case -EPIPE:
+		case -ECONNABORTED:
+		case -ECONNREFUSED:
+		case -ENETUNREACH:
+		case -ENETDOWN:
+		case -EHOSTUNREACH:
+		case -ENOTCONN:
+			return true;
+		case -ENOENT:
+			return !res->status; /* the server's name */
+		default:
+			return false;
+	}
+}
+
+/* Gives the network time to come back. False when cancelled. */
+static bool wait_to_resume(struct fetch *f, unsigned retry) {
+	uint32_t start = now_ms(), wait = retry ? 4 * FETCH_RESUME_WAIT_MS : FETCH_RESUME_WAIT_MS;
+
+	set_state(f, FETCH_CONNECTING);
+	while (!cancelled(f)) {
+		if (now_ms() - start >= wait)
+			return true;
+		usleep(50000);
+	}
+	return false;
+}
+
 static void *run(void *arg) {
 	struct fetch *f = arg;
 	struct fetch_result *res = &f->res;
@@ -886,13 +926,17 @@ static void *run(void *arg) {
 	int err;
 	for (unsigned retry = 0;; retry++) {
 		err = attempt(f, offset, total);
-		if (!f->sink.write || !res->len || res->len >= res->content_length ||
-		        (err != -ECONNRESET && err != -ETIMEDOUT && err != -EPIPE && err != -ECONNABORTED) ||
-		        retry >= 2 || cancelled(f))
+		if (res->len) {
+			offset = (unsigned)res->len;
+			total = res->content_length;
+		}
+		if (!f->sink.write || !offset || retry >= 2 || !connection_lost(err, res))
 			break;
+		if (!wait_to_resume(f, retry)) {
+			err = -ECANCELED;
+			break;
+		}
 		/* Keep the sink, digest and progress. Require an exact byte range on the new socket. */
-		offset = (unsigned)res->len;
-		total = res->content_length;
 #ifdef FW89_DIAGNOSTICS
 		printf("fetch: resuming %u/%u after %d\n", offset, total, err);
 		f->t_answer = f->t_request = f->t_tls = f->t_connect = f->t_dns = 0;
@@ -907,8 +951,7 @@ static void *run(void *arg) {
 	res->err = err;
 #ifdef FW89_DIAGNOSTICS
 	if (err && f->sink.write)
-		printf("fetch: stopped at %u/%u (err %d)\n", (unsigned)res->len,
-		        (unsigned)res->content_length, err);
+		printf("fetch: stopped at %u/%u (err %d)\n", offset, total, err);
 #endif
 	if (err)
 		res->len = 0;

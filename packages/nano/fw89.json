@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "name": "nano",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "title": "Nano J2ME",
   "description": "Run Java ME games and applications with the Nano VM.",
-  "sdk": { "min": "1.1" },
+  "sdk": { "min": "1.2" },
   "license": "MIT",
   "categories": ["Applications"],
   "screenshots": {

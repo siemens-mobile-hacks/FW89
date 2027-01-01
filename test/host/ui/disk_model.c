@@ -8,10 +8,13 @@
  *                     on the phone; note.txt on both
  *   many              Many on both drives: on the card the folder Sub (s1.txt, s2.txt) and a.txt to
  *                     f.txt, d.txt write-protected; on the phone Sub/s1.txt, a.txt and b.txt
- *   lose PATH         another program deletes the file; put PATH TEXT: or writes it
+ *   lose PATH         another program deletes the file or folder; put PATH TEXT: or writes a file
  *   grow PATH KIB     the file's size
+ *   config            the drive Config is there, empty
+ *   favorite N PATH   writes PATH over favorite N (from 0) in the settings Files has saved
  *   space DRIVE KIB   what is free on phone or card; "-" as much as needed
- *   fail WHAT N       the Nth write (or unlink, rename) from now fails, writes with "no room"; 0: none
+ *   fail WHAT N       the Nth write (or unlink, rename, list: an entry of a folder) from now fails,
+ *                     writes with "no room"; 0: none
  *   has PATH TEXT     the file holds TEXT; none PATH: nothing is there (_ is a space in all)
  *   bt on|off         a radio with one paired phone that takes files; bt hold N: its Nth transfer
  *                     stays at 0 % (0: goes on); bt decline N: is refused
@@ -22,6 +25,7 @@
  */
 #include <fw89/system/app.h>
 #include <fw89/system/bluetooth.h>
+#include <fw89/system/fop.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -38,22 +42,25 @@
 #include <fw89/system/jars.h>
 #include <ui/core.h>
 
+#include "../../../apps/files/files.h"
 #include "sdk_port.h"
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static uint64_t room[2]; /* 0: enough */
-static int fail_write, fail_unlink, fail_rename;
+static uint64_t room[3]; /* 0: enough */
+static int fail_write, fail_unlink, fail_rename, fail_list;
 
 static const char *root(void) {
 	const char *env = getenv("DISK_MODEL_DIR");
 	return env ? env : DISK_MODEL_DIR;
 }
 
-/* 0 /data, 1 /card, -1 neither */
+/* 0 /data, 1 /card, 2 /config, -1 none of them */
 static int drive(const char *path) {
-	if (strncmp(path, "/data", 5) && strncmp(path, "/card", 5))
-		return -1;
-	return path[5] && path[5] != '/' ? -1 : path[1] == 'c';
+	static const char *const at[] = {"/data", "/card", "/config"};
+	for (int i = 0; i < 3; i++)
+		if (fw89_path_is_within(path, at[i]))
+			return i;
+	return -1;
 }
 
 static const char *real(char buf[1024], const char *path) {
@@ -195,6 +202,10 @@ struct dirent *__wrap_readdir(DIR *d) {
 	struct listing *l = listing(d);
 	struct dirent *e = !l ? NULL : l->i < l->n ? l->e[l->i++] : NULL;
 	pthread_mutex_unlock(&lock);
+	if (l && countdown(&fail_list)) {
+		errno = EIO;
+		return NULL;
+	}
 	return l ? e : __real_readdir(d);
 }
 
@@ -393,7 +404,8 @@ static void tree(void) {
 	        {"/data/note.txt", "old note"}, {"/data/What?.txt", "x"},
 	        {"/data/Big/old.txt", "old"}};
 	char cmd[3200], p[1024];
-	snprintf(cmd, sizeof(cmd), "rm -rf '%s/data' '%s/card' '%s/own'", root(), root(), root());
+	snprintf(cmd, sizeof(cmd), "rm -rf '%s/data' '%s/card' '%s/config' '%s/own'", root(), root(), root(),
+	        root());
 	if (system(cmd) != 0)
 		return;
 	__real_mkdir(root(), 0755);
@@ -456,12 +468,26 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		tree();
 		return 0;
 	}
+	if (argc == 3 && !strcmp(argv[0], "favorite")) {
+		struct favorite v = {0};
+		snprintf(p, sizeof(p), "%s/own/files/prefs", root());
+		snprintf(v.path, sizeof(v.path), "%s", argv[2]);
+		strcpy(v.name, "bad");
+		long at = (long)(offsetof(struct files_prefs, favorites) + atoi(argv[1]) * sizeof(v));
+		FILE *f = __real_fopen(p, "r+b");
+		int r = f && !fseek(f, at, SEEK_SET) && fwrite(&v, sizeof(v), 1, f) == 1 ? 0 : -1;
+		if (f)
+			fclose(f);
+		return r;
+	}
+	if (!strcmp(argv[0], "config"))
+		return __real_mkdir(real(p, "/config"), 0755);
 	if (!strcmp(argv[0], "many")) {
 		many();
 		return 0;
 	}
 	if (argc == 2 && !strcmp(argv[0], "lose"))
-		return __real_unlink(real(p, argv[1]));
+		return __real_unlink(real(p, argv[1])) ? fop_remove_tree(argv[1]) : 0;
 	if (argc >= 2 && !strcmp(argv[0], "bt")) {
 		int n = argc > 2 ? atoi(argv[2]) : 0;
 		if (!strcmp(argv[1], "hold")) {
@@ -503,7 +529,10 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		return 0;
 	}
 	if (argc == 3 && !strcmp(argv[0], "fail")) {
-		int *n = argv[1][0] == 'w' ? &fail_write : argv[1][0] == 'u' ? &fail_unlink : &fail_rename;
+		int *n = argv[1][0] == 'w'   ? &fail_write
+		         : argv[1][0] == 'u' ? &fail_unlink
+		         : argv[1][0] == 'l' ? &fail_list
+		                             : &fail_rename;
 		pthread_mutex_lock(&lock);
 		*n = atoi(argv[2]);
 		pthread_mutex_unlock(&lock);

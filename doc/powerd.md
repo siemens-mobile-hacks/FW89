@@ -483,12 +483,12 @@ sets it.
   after its last user, as the stock does, and at once when the backlight goes off. Anything that
   needs the DSP wakes it: `dsp_pcm_start()` and every DSP command hold it awake
   (`dsp_power_hold()`), and `dsp_power_down()` refuses (-EBUSY) while a hold or PCM is active. With
-  the screen on powerd looks every 5 s while something holds the DSP. While the screen is off it
-  tries again only after an event it gets (a bus message, a charger event, a policy action), at the
-  earliest 5 s after the last try: whatever woke the DSP reports its change on the bus. That covers
-  playback, a beep, layer 1 (which holds the DSP while the radio is on) or a call that ends after
-  the screen went off. `powerd: dsp busy -16` is logged once per screen-off, and `powerd: dsp gated
-  0` each time it succeeds. To test on a phone, with the radio off and the screen on: 10 s without
+  the screen on powerd looks once a minute while something holds the DSP, and as soon as the
+  backlight goes off. While the screen is off it tries again only after an event it gets (a bus
+  message, a charger event, a policy action), at the earliest 5 s after the last try: whatever woke
+  the DSP reports its change on the bus. That covers playback, a beep, layer 1 (which holds the DSP
+  while the radio is on) or a call that ends after the screen went off. `powerd: dsp busy -16` is
+  logged once per screen-off, and `powerd: dsp gated 0` each time it succeeds. To test on a phone, with the radio off and the screen on: 10 s without
   sound, then a key beep, a song and a ringtone preview each start whole and without a click, on the
   loudspeaker and on a headset.
 - `POWERD_REQ_SCREEN_OFF` turns the screen off after the delay in its `value` (ms), which any

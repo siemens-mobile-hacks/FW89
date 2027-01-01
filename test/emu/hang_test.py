@@ -45,6 +45,11 @@ WAYS = {
     'abort': (r'panic', 'hang-abort', [r'Data abort', r'\nwhere: \S*arm_dataabort\.c:']),
     'assert': (r'panic', 'hang-assert', [r'\nwhere: \S*fw89_hang_test\.c:\d+ ']),
     'nested': (r'panic', 'hang-nested', [r'\[a fault in the threads: pc [0-9a-f]{8} ', r'\ndump:']),
+    # The assertion ends only its task, until its report faults: then that is in EXIT, from its start on, and
+    # each time the section faults it goes on with the next.
+    'task': (r'assertion in a thread', 'hang-task',
+             [r'\nwhere: \S*fw89_hang_test\.c:\d+ ', r'\[a fault in the stack: pc [0-9a-f]{8} [^\n]*\n(.*\n)*'
+              r'kind: (.*\n)*\[a fault in the stack: pc ']),
     'overflow': (r'panic', 'stack-ovf', [r'\nwhere: stack overflow\n']),
     'badsp': (r'panic', 'hang-badsp', [r'sp dead0000 ', r'sp is on no stack']),
     'irq': (r'panic', None, [r', in an interrupt\n']),
@@ -55,11 +60,11 @@ WAYS = {
     # by then, and the PMIC cuts the dump's end off: the hang had the last lease.
     'noexit': (r'panic', 'hang-noexit', [r'hang: gate=0\n', r'crash: stopped radio=\d sim=\d charge=0']),
 }
-PARTS = {'hang': 'loop block starve masked noexit', 'panic': 'abort assert nested overflow badsp irq',
+PARTS = {'hang': 'loop block starve masked noexit', 'panic': 'abort assert nested task overflow badsp irq',
          'flash': 'busy flash', 'sleep': 'sleep', 'off': 'off'}
 # The least a whole report has, in bytes: a panic also has the log and NuttX's dump, unless the
 # report itself faulted.
-SIZE = {'nested': 3000, **{way: 4500 for way in PARTS['hang'].split()}, 'noexit': 3000}
+SIZE = {'nested': 3000, 'task': 3000, **{way: 4500 for way in PARTS['hang'].split()}, 'noexit': 3000}
 SIZE_PANIC = 9000
 OFF_MARK = 0xFE000000  # HAL_RTC_MARK(HAL_RTC_MARK_OFF, 0, 0), hal/rtc.h
 FUNCTION = {'overflow': 'overflow_thread'}
@@ -153,7 +158,7 @@ def check_report(phone, way, n, failures):
     for what in [rf'\nkind: {kind}', rf'\ntask: {task or "[^ ]+"} pid -?\d+', r'\npc [0-9a-f]{8} lr ',
                  r'\nr0  [0-9a-f]{8}', r'\nlast lines:\n' + logs.STAMP, r'\nthreads:\n',
                  *([] if way in ('nested', 'noexit') else [THREAD + 'watchdog\n']),
-                 *([] if way == 'badsp' else [r'\nstack [0-9a-f]{8}-[0-9a-f]{8}, \d+ words from sp']),
+                 *([] if way in ('badsp', 'task') else [r'\nstack [0-9a-f]{8}-[0-9a-f]{8}, \d+ words from sp']),
                  *([] if way in ('badsp', 'nested') else [r'\ncalls: [0-9a-f]{8}']), *wanted]:
         if not re.search(what, text):
             failures.append(f'{way}: crash-{n}.log has no "{what}"')

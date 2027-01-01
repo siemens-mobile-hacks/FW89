@@ -152,7 +152,7 @@ static int probe_png(struct pic_src *s, struct pic_info *info) {
 	return info->w && info->h ? 0 : -EBADMSG;
 }
 
-/* --- GIF: the screen's size; the frames counted through the blocks --------------------------- */
+/* --- GIF: the screen's size; the frames counted through the blocks, to the file's end -------- */
 
 static bool skip_blocks(struct pic_src *s) {
 	int n;
@@ -163,6 +163,7 @@ static bool skip_blocks(struct pic_src *s) {
 }
 
 static int probe_gif(struct pic_src *s, struct pic_info *info) {
+	const bool still = s->o && (s->o->flags & PIC_OPEN_STILL);
 	uint8_t h[13];
 	info->format = PIC_GIF;
 	if (psrc_read(s, h, 13) != 13)
@@ -172,6 +173,7 @@ static int probe_gif(struct pic_src *s, struct pic_info *info) {
 	if (h[10] & 0x80)
 		psrc_skip(s, 3u * (2u << (h[10] & 7)));
 	unsigned frames = 0;
+	s->looking = true;
 	for (;;) {
 		int c = psrc_byte(s);
 		if (c == 0x21) {
@@ -193,6 +195,10 @@ static int probe_gif(struct pic_src *s, struct pic_info *info) {
 				break;
 			if (!frames && (d[8] & 0x40))
 				info->flags |= PIC_F_INTERLACED;
+			if (still) {
+				frames = 1;
+				break;
+			}
 			if (d[8] & 0x80)
 				psrc_skip(s, 3u * (2u << (d[8] & 7)));
 			if (psrc_byte(s) < 0 || !skip_blocks(s))
@@ -203,6 +209,7 @@ static int probe_gif(struct pic_src *s, struct pic_info *info) {
 			break;
 		}
 	}
+	s->looking = false;
 	info->frames = (uint16_t)(frames ? frames : 1);
 	if (frames > 1)
 		info->flags |= PIC_F_ANIMATED;
@@ -410,7 +417,7 @@ static int probe_ico(struct pic_src *s, struct pic_info *info, struct pic_extra 
 		ex->ico_png = true;
 		info->w = pic_be32(d + 16);
 		info->h = pic_be32(d + 20);
-		info->flags |= PIC_F_ALPHA;
+		info->flags |= PIC_F_ALPHA | (d[28] ? PIC_F_INTERLACED : 0);
 	} else {
 		int32_t w = (int32_t)pic_le32(d + 4), hh = (int32_t)pic_le32(d + 8);
 		if (pic_le32(d) < 40 || w <= 0 || hh <= 0 || hh % 2)
@@ -470,12 +477,10 @@ int pic_probe_src(
 	}
 	if (ret != 0 && ret != -EBADMSG)
 		memset(info, 0, sizeof(*info));
-	if (s->failed)
-		return -EIO;
-	return ret;
+	return psrc_error(s, ret);
 }
 
-int pic_probe(const char *path, struct pic_info *info) {
+static int probe(const char *path, struct pic_info *info, const struct pic_opts *o) {
 	struct pic_src *s = malloc(sizeof(*s));
 	struct pic_extra ex;
 	struct stat st;
@@ -489,11 +494,19 @@ int pic_probe(const char *path, struct pic_info *info) {
 	}
 	int ret = -EIO;
 	if (fstat(fd, &st) == 0) {
-		psrc_init(s, fd, 0, (uint64_t)st.st_size, NULL);
+		psrc_init(s, fd, 0, (uint64_t)st.st_size, o);
 		ret = pic_probe_src(s, path, info, &ex);
 	}
 	close(fd);
 	psrc_free(s);
 	free(s);
 	return ret;
+}
+
+int pic_probe(const char *path, struct pic_info *info) {
+	return probe(path, info, NULL);
+}
+
+int pic_probe_still(const char *path, struct pic_info *info) {
+	return probe(path, info, &(struct pic_opts){.flags = PIC_OPEN_STILL});
 }

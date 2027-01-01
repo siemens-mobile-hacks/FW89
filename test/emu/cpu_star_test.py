@@ -6,7 +6,8 @@ On a copy of the board's fullflash with FW89 installed, three boots of the same 
   1. the cap at 208 MHz, the default;
   2. * held from the emulator's start until after the UI is up: "cpu: * held at power-on,
      104 MHz this boot", then the cap at 104 MHz; the held * is no key press until released;
-  3. no key: 208 MHz again.
+  3. no key: 208 MHz again. On the SGOLD with a backlight of 5 s: the trial's 30 s are of 208 MHz,
+     so they don't pass in the dark (doc/hw/sgold-s66-clocks.md).
 
   test/emu/cpu_star_test.py --board s66|s65|el71|s75|s68|c81 --name N [--base FULLFLASH] [--no-build]
 """
@@ -28,6 +29,8 @@ import emu  # noqa: E402
 
 SGOLD = ('s66', 's65')
 STAR_LOG = 'cpu: * held at power-on, 104 MHz this boot'
+KEPT = 'cpu: 208 MHz ran 30 s, kept'
+DARK = r'cpu: run=104 idle=\d+ cap=208 by=dark'
 HOLD_MS = 40000
 
 
@@ -57,6 +60,20 @@ def boot(name, board, flash, star=False):
     return con
 
 
+def trial_in_the_dark(con):
+    wait(con, DARK)
+    emu.phone_sleep(con.name, 40)
+    require(KEPT not in con.text(), 'the trial of 208 MHz passed at 104 MHz')
+    for lit in range(1, 9):
+        mark = len(con.text())
+        monitor(con.name, 'sendkey kp_enter 100')
+        wait(con, r'cpu: run=208 idle=\d+ cap=208 by=light', mark)
+        if wait(con, f'{KEPT}|{DARK}', mark)[0] == KEPT:
+            print(f'the trial passed after {lit} times 5 s of light', flush=True)
+            return
+    require(False, 'the trial of 208 MHz never ended')
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--board', choices=[*SGOLD, 'el71', 's75', 's68', 'c81'], required=True)
@@ -81,11 +98,13 @@ def main():
             con = boot(a.name, a.board, flash)
             cap_line(con, 208)
             if sgold:
-                wait(con, r'cpu: 208 MHz ran 30 s, kept', timeout=180)
-                wait(con, r'cpu: run=104 idle=\d+ cap=208 by=dark', timeout=180)
+                wait(con, KEPT, timeout=180)
+                wait(con, DARK, timeout=180)
                 mark = len(con.text())
                 monitor(a.name, 'sendkey kp_enter 100')
                 wait(con, r'cpu: run=208 idle=\d+ cap=208 by=light', mark)
+                require(con.command('fw89 powerd set backlight 5', 'powerd: set 0'), 'no backlight of 5 s')
+                emu.phone_sleep(a.name, 2)
             print('first boot: cap 208 MHz', flush=True)
             keep(a.name, flash)
 
@@ -105,6 +124,8 @@ def main():
             cap_line(con, 208)
             require(STAR_LOG not in con.text(), '* reported without a key held')
             print('third boot: cap 208 MHz again', flush=True)
+            if sgold:
+                trial_in_the_dark(con)
         finally:
             stop(a.name)
     print(f'PASS {a.board}: * at power-on gives 104 MHz for one boot, the saved 208 MHz stays')

@@ -10,6 +10,7 @@
 #include <platform/pan_net.h>
 
 enum phase { DOWN, SETUP, DISCOVER, REQUEST, BOUND, RENEW };
+enum { REPLIES = 8 };
 
 static struct {
 	enum phase state;
@@ -19,8 +20,10 @@ static struct {
 	uint8_t mac[6], nap[6], frame[PAN_FRAME];
 	uint8_t waiting[2 + PAN_FRAME];
 	size_t waiting_size;
-	uint8_t reply[4];
-	unsigned reply_len, attempts;
+	struct reply {
+		uint8_t len, bytes[4];
+	} reply[REPLIES]; /* to control messages, until the radio has room */
+	unsigned first_reply, replies, attempts;
 	uint32_t xid;
 	uint64_t next, expires;
 	struct pan_lease lease;
@@ -415,6 +418,13 @@ static int dhcp_rx(const uint8_t *ip, size_t n) {
 	return 0;
 }
 
+static int answer(struct reply r) {
+	if (p.replies == REPLIES)
+		return -ENOBUFS;
+	p.reply[(p.first_reply + p.replies++) % REPLIES] = r;
+	return 0;
+}
+
 static int control(const uint8_t *b, size_t n) {
 	if (!n)
 		return -EPROTO;
@@ -429,11 +439,7 @@ static int control(const uint8_t *b, size_t n) {
 			return rc;
 		transition(BOUND);
 		p.next = p.expires = UINT64_MAX;
-		p.reply[0] = 1;
-		p.reply[1] = 2;
-		p.reply[2] = p.reply[3] = 0;
-		p.reply_len = 4;
-		return 0;
+		return answer((struct reply){4, {1, 2}});
 	}
 	if (*b == 2 && !p.host) {
 		if (p.state != SETUP || n < 3 || get16(b + 1))
@@ -443,39 +449,29 @@ static int control(const uint8_t *b, size_t n) {
 	}
 	if (*b == 0 || *b == 4 || *b == 6)
 		return 0;
-	if (p.reply_len)
-		return -ENOBUFS;
-	p.reply[0] = 1;
-	p.reply[1] = 0;
-	p.reply[2] = *b;
-	p.reply_len = 3;
-	if (*b == 3 || *b == 5) {
-		if (n < 3 || get16(b + 1) > n - 3)
-			return -EPROTO;
-		p.reply[1] = *b + 1;
-		p.reply[2] = 0;
-		p.reply[3] = get16(b + 1) ? 1 : 0; /* No filtering, clear is supported. */
-		p.reply_len = 4;
-	}
-	return 0;
+	if (*b != 3 && *b != 5)
+		return answer((struct reply){3, {1, 0, *b}});
+	if (n < 3 || get16(b + 1) > n - 3)
+		return -EPROTO;
+	/* No filtering, clear is supported. */
+	return answer((struct reply){4, {1, *b + 1, 0, get16(b + 1) ? 1 : 0}});
 }
 
 /* A reply of the stack's takes the slot its next frame goes to (-EAGAIN), and the radio may have no
  * room for the reply yet: replies wait in p.waiting, each behind its length. A frame is only dropped
- * once that is full. */
+ * once that is full, or while the stack has no buffers: none is left for a frame's first byte
+ * (-ENOBUFS) or for its rest (-ENOMEM). */
 static int deliver(size_t len) {
 	for (;;) {
 		int rc = pan_net_write(p.frame, len);
-#ifdef FW89_DIAGNOSTICS
 		if (rc == -ENOBUFS || rc == -ENOMEM) {
-			/* ENOMEM can end the link before the periodic report. */
-			if (++trace.no_buf == 1 || rc == -ENOMEM)
+#ifdef FW89_DIAGNOSTICS
+			if (++trace.no_buf == 1)
 				printf("pan: TAP buffer error %d free=%u\n", rc, pan_net_buffers());
 			trace.pending = true;
-		}
 #endif
-		if (rc == -ENOBUFS)
 			return 0;
+		}
 		if (rc != -EAGAIN)
 			return rc;
 		size_t at = p.waiting_size + 2;
@@ -552,11 +548,12 @@ int bt_pan_next(uint8_t *out, size_t capacity) {
 		return -ENOTCONN;
 	if (!out || capacity < PAN_FRAME + 1)
 		return -EMSGSIZE;
-	if (p.reply_len) {
-		unsigned count = p.reply_len;
-		memcpy(out, p.reply, count);
-		p.reply_len = 0;
-		return (int)count;
+	if (p.replies) {
+		const struct reply *r = &p.reply[p.first_reply];
+		memcpy(out, r->bytes, r->len);
+		p.first_reply = (p.first_reply + 1) % REPLIES;
+		p.replies--;
+		return r->len;
 	}
 	if (p.dhcp_len) {
 		memcpy(out, p.dhcp, p.dhcp_len);

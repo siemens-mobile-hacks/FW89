@@ -30,9 +30,9 @@ import emu  # noqa: E402
 
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
-    'drives': '7c41117a953ce968b4d050fe8b55ed7a18daf78b530f10244720c41fd049ff56',
-    'config': '4efbd9821fe1ee53d4f4ac57bfded27359101c692b518127ec2cc5f78143a1f2',
-    'drives-config': '712e2f2604f32ccafbf1e02c430d0155f97288356ada4c6515f6aa11fff9dd0b',
+    'drives': '6189ff135e24cb41b4b0b748cf199e76d8037857e1c8aff8ea70bcf4afea5c58',
+    'config': '2b56c82f4c47d4bf60f35b5f37a5643b00da01b08bf470b89f3c7fb3936b3d65',
+    'drives-config': 'be8c63ce5494081a1e60fb4aa55105a5cf60416b2bfffc9c53e6188e54e54cf4',
 }
 MOUNTS = re.compile(r'sgold: (/\S+) mounted')
 

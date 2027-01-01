@@ -2,6 +2,8 @@
 /* The HAL and the OS below platform/cpu/cpu.c, for one test program each. */
 #pragma once
 
+#include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <hal/bluetooth.h>
@@ -56,7 +58,16 @@ void hal_clock_wait(enum hal_clock_level level, struct hal_clock_wait *out) {
 }
 hal_irqstate_t hal_irq_save(void) { return 0; }
 void hal_irq_restore(hal_irqstate_t state) { (void)state; }
-void hal_log(enum hal_log_level level, const char *fmt, ...) { (void)level, (void)fmt; }
+static char logged[1024]; /* the lines since the test emptied it */
+void hal_log(enum hal_log_level level, const char *fmt, ...) {
+	size_t n = strlen(logged);
+	va_list ap;
+
+	(void)level;
+	va_start(ap, fmt);
+	vsnprintf(logged + n, sizeof(logged) - n, fmt, ap);
+	va_end(ap);
+}
 uint32_t hal_os_sleep_budget_us(void) { return 1000000; }
 void hal_os_sleep_enter(void) {}
 void hal_os_sleep_exit(void) {}

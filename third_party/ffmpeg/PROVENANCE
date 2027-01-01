@@ -127,6 +127,8 @@ Local changes (patches/, applied by the script; the files they touch are marked 
 - 0027-extra-decoders.patch: ff_set_extra_codecs() and ff_set_extra_parsers() add another
   library's decoders and parsers to the built-in lists. codec_list.c and parser_list.c leave out
   those of ffmpeg-extra with FW89_LAVC_SPLIT.
+- 0028-mpegvideo-size-limit.patch: MPEG-4's, H.263's and the other mpegvideo decoders' tables for
+  a picture size are allocated only if the size is within AVCodecContext.max_pixels.
 
 nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, lrint,
 llrintf, llrint, exp2 and hypot. option_enums.c (FW89's, MIT) checks patch 0024 at build time.

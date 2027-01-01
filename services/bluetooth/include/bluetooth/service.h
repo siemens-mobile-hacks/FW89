@@ -65,6 +65,10 @@ unsigned bluetooth_profile(void);
 /* System UI only. A reply is valid for just one incoming connection. */
 #define BT_PAIR_ONLY 8
 unsigned bluetooth_offer(char address[18], bool *paired, bool *enabled);
+/* CHANGED is called, on the worker's thread, when an offer (bluetooth_offer), a paired device
+ * (bluetooth_paired_event) or a file (bluetooth_inbox) has come, a file has ended, and Bluetooth has
+ * stopped. An offer that ends and the bytes of a file are not told. */
+void bluetooth_set_listener(void (*changed)(void));
 int bluetooth_answer(unsigned id, unsigned mode, const char *pin);
 int bluetooth_connect(const char *address, const char *pin);
 int bluetooth_share(const char *address, const char *pin, unsigned mode);

@@ -1090,8 +1090,9 @@ static int scan_list(fop *op) {
 	struct fop_list *l = op->list;
 	int err = op->to[0] ? find_twice(l) : 0;
 	for (unsigned i = 0; i < l->n && !err; i++) {
-		uint32_t files = op->scan.files;
+		uint32_t files = op->scan.files, dirs = op->scan.dirs;
 		uint64_t bytes = op->scan.bytes;
+		struct fop_there was = op->there;
 		err = set_paths(op, i);
 		if (!err)
 			err = look(op->src, op->dst, l->n == 1, &op->scan, &op->there, op);
@@ -1099,6 +1100,11 @@ static int scan_list(fop *op) {
 			err = reachable(l->dir) ? 0 : -errno; /* another program deleted it */
 		l->items[i].files = op->scan.files - files;
 		l->items[i].bytes = op->scan.bytes - bytes;
+		if (l->items[i].stays) {
+			op->there.stay_files += l->items[i].files - (op->there.both - was.both);
+			op->there.stay_bytes += l->items[i].bytes - (op->there.both_bytes - was.both_bytes);
+			op->there.stay_dirs += op->scan.dirs - dirs;
+		}
 	}
 	return err;
 }

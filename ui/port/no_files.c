@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: MIT */
-/* Files, contacts, settings, mediad and Java programs' icons for the SGOLD shell, which has none of them: what would be
- * kept lasts until the restart. */
+/* Files, contacts, settings, mediad and Java programs for the SGOLD shell, which has none of them:
+ * what would be kept lasts until the restart. */
 #include <fw89/system/fs.h>
 #include <errno.h>
 
 #include <fw89/contacts.h>
 #include <fw89/fs.h>
+#include <fw89/system/jars.h>
 #include <platform/cpu.h>
 #include <safefile/safefile.h>
 #include <settings/settings.h>
@@ -102,6 +103,28 @@ struct ui_image *ui_java_icon(const char *path, unsigned max) {
 	(void)path;
 	(void)max;
 	return NULL;
+}
+
+bool jars_get(struct jars *l) {
+	(void)l;
+	return false;
+}
+
+void jars_put(struct jars *l) {
+	(void)l;
+}
+
+const char *jars_path(const struct jars *l, unsigned i) {
+	(void)l;
+	(void)i;
+	return "";
+}
+
+const char *jars_title(const struct jars *l, unsigned i, char name[FW89_JAVA_NAME_MAX + 1]) {
+	(void)l;
+	(void)i;
+	(void)name;
+	return "";
 }
 
 int fw89_file_read_all(const char *path, void *buffer, size_t capacity) {

@@ -10,6 +10,16 @@ void runner_note(const char *text);
 bool inbox_command(int argc, char *argv[]);
 
 static struct bluetooth_inbox inbox;
+static void (*listener)(void);
+
+void bluetooth_set_listener(void (*changed)(void)) {
+	listener = changed;
+}
+
+static void tell(void) {
+	if (listener)
+		listener();
+}
 
 void bluetooth_inbox(struct bluetooth_inbox *out) {
 	*out = inbox;
@@ -34,6 +44,7 @@ bool inbox_command(int argc, char *argv[]) {
 		inbox.got = 0;
 		inbox.length = (uint32_t)strtoul(argv[2], NULL, 10);
 		snprintf(inbox.name, sizeof(inbox.name), "%s", name);
+		tell();
 		return true;
 	}
 	if (!strcmp(argv[1], "at") && argc == 3) {
@@ -44,6 +55,7 @@ bool inbox_command(int argc, char *argv[]) {
 		inbox.active = false;
 		inbox.received++;
 		snprintf(inbox.path, sizeof(inbox.path), "/card/Bluetooth/%s", inbox.name);
+		tell();
 		return true;
 	}
 	for (int i = 0; i < 4; i++) {
@@ -53,6 +65,7 @@ bool inbox_command(int argc, char *argv[]) {
 		inbox.failed++;
 		inbox.why = -1 - i;
 		snprintf(inbox.lost, sizeof(inbox.lost), "%s", name);
+		tell();
 		return true;
 	}
 	return false;

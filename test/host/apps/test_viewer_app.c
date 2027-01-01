@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The viewer (apps/viewer/viewer.c) while the card with its file goes and comes back: the file is
- * closed meanwhile, opens again at the same place, and one that changed or is gone says so.
+ * closed meanwhile, opens again at the same place, and one that changed or is gone says so. And
+ * another file that comes while the text of the one before is in the editor.
  *
  *   test_viewer_app WORKDIR
  */
@@ -77,44 +78,80 @@ void fw89_element_set_text(fw89_screen *s, fw89_element el, const char *text) {
 	(void)el;
 	(void)text;
 }
+static bool (*editor_done)(fw89_screen *s, const char *text, const char **why, void *context);
+static char typing[2048]; /* in the editor in front */
+static void nothing(fw89_screen *s) {
+	(void)s;
+}
+static const struct fw89_screen_definition editor_def = {.id = "editor", .build = nothing};
 fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_definition *def, void *ctx) {
-	(void)app;
-	(void)def;
-	(void)ctx;
-	return NULL;
+	editor_done = def->done;
+	snprintf(typing, sizeof(typing), "%s", def->text ? def->text : "");
+	return fw89_screen_push(app, &editor_def, ctx);
+}
+int fw89_editor_get_text(fw89_screen *s, char *buf, size_t len) {
+	CHECK(s == the_app.top && s->def == &editor_def);
+	if (strlen(typing) >= len)
+		return -ENOSPC;
+	strcpy(buf, typing);
+	return 0;
 }
 fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_definition *def, void *ctx) {
 	return fw89_editor_push(app, def, ctx);
 }
-/* No file of the app's own: nothing is kept between two files. */
+/* Without one there is no file of the app's own: nothing is kept between two files. */
+static const char *own_dir, *large_dir;
 int fw89_app_path_of(const char *id, const char *name, char *out, size_t cap) {
 	(void)id;
-	(void)name;
-	(void)out;
-	(void)cap;
-	return -ENOENT;
+	return own_dir && snprintf(out, cap, "%s/%s", own_dir, name) < (int)cap ? 0 : -ENOENT;
+}
+int fw89_app_large_path_of(const char *id, const char *name, char *out, size_t cap) {
+	(void)id;
+	return large_dir && snprintf(out, cap, "%s/%s", large_dir, name) < (int)cap ? 0 : -ENOENT;
 }
 int fw89_file_open_read(const char *path) {
-	(void)path;
-	return -ENOENT;
+	char ready[520];
+	snprintf(ready, sizeof(ready), "%s.~fw", path);
+	if (access(path, F_OK))
+		rename(ready, path);
+	int fd = open(path, O_RDONLY);
+	return fd < 0 ? -errno : fd;
 }
+struct fw89_file_update {
+	char path[512];
+	FILE *f;
+};
 int fw89_file_update_begin(const char *path, fw89_file_update **out) {
-	(void)path;
-	*out = NULL;
-	return -EROFS;
+	char ready[520];
+	*out = calloc(1, sizeof(**out));
+	snprintf((*out)->path, sizeof((*out)->path), "%s", path);
+	snprintf(ready, sizeof(ready), "%s.~fw", path);
+	(*out)->f = fopen(ready, "wb");
+	CHECK((*out)->f);
+	return 0;
 }
 int fw89_file_update_write(fw89_file_update *u, const void *data, size_t len) {
-	(void)u;
-	(void)data;
-	(void)len;
-	return -EROFS;
+	return fwrite(data, 1, len, u->f) == len ? 0 : -EIO;
+}
+static int end_update(fw89_file_update *u, bool keep) {
+	char ready[520];
+	snprintf(ready, sizeof(ready), "%s.~fw", u->path);
+	int err = fclose(u->f) || (keep ? rename(ready, u->path) : unlink(ready)) ? -EIO : 0;
+	free(u);
+	return err;
 }
 int fw89_file_update_commit(fw89_file_update *u) {
-	(void)u;
-	return -EROFS;
+	return end_update(u, true);
 }
 void fw89_file_update_cancel(fw89_file_update *u) {
-	(void)u;
+	end_update(u, false);
+}
+int fw89_file_replace(const char *path, const void *data, size_t len) {
+	fw89_file_update *u;
+	int err = fw89_file_update_begin(path, &u);
+	if (!err)
+		err = fw89_file_update_write(u, data, len);
+	return err ? err : fw89_file_update_commit(u);
 }
 static bool progress;
 void fw89_progress_dialog_show(
@@ -184,6 +221,137 @@ static void write_lines(const char *path, unsigned lines, time_t when) {
 	CHECK(utimensat(AT_FDCWD, path, t, 0) == 0);
 }
 
+static bool holds(const char *path, const char *want) {
+	char got[2048] = "";
+	FILE *f = fopen(path, "rb");
+	CHECK(f);
+	if (f) {
+		got[fread(got, 1, sizeof(got) - 1, f)] = 0;
+		fclose(f);
+	}
+	return !strcmp(got, want);
+}
+static void write_text(const char *path, const char *text) {
+	FILE *f = fopen(path, "wb");
+	CHECK(f && fputs(text, f) >= 0 && !fclose(f));
+}
+static bool editing(const char *path) {
+	return the_app.top->def == &editor_def && v->field == the_app.top && !strcmp(v->path, path);
+}
+static bool viewing(const char *path) {
+	return the_app.top == v->s && !v->field && !v->next && !strcmp(v->path, path);
+}
+/* Opens path over the editor, whose changed text is asked about. */
+static void open_over(const char *path) {
+	sheet_title[0] = last_error[0] = 0;
+	app->open(&the_app, path);
+	CHECK(!strcmp(sheet_title, "files.tag_save") && the_app.top->def == &editor_def);
+}
+static void edit_text(const char *path, const char *text) {
+	char arg[310];
+	snprintf(arg, sizeof(arg), "edit:%s", path);
+	app->open(&the_app, arg);
+	for (unsigned i = 0; i < 100 && progress; i++)
+		fire_timers();
+	CHECK(editing(path));
+	snprintf(typing, sizeof(typing), "%s", text);
+}
+
+/* Files opens another file while one is edited. */
+static void test_next_file(const char *dir) {
+	char a[300], b[300], arg[310], large[300], undo[310];
+	own_dir = dir;
+	snprintf(large, sizeof(large), "%s/large", dir);
+	mkdir(large, 0777);
+	large_dir = large;
+	snprintf(a, sizeof(a), "%s/next-a.txt", dir);
+	snprintf(b, sizeof(b), "%s/next-b.txt", dir);
+	snprintf(arg, sizeof(arg), "edit:%s", b);
+	write_text(a, "first");
+	write_text(b, "second");
+	CHECK(app->create(&the_app) == 0);
+	v = the_app.data;
+
+	/* Nothing typed: the editor closes, without a question. */
+	edit_text(a, "first");
+	app->open(&the_app, arg);
+	CHECK(!sheet_title[0] && editing(b) && !strcmp(typing, "second"));
+	app->open(&the_app, a);
+	CHECK(!sheet_title[0] && viewing(a));
+
+	/* Stay: the text goes on in its editor and is saved in its file. */
+	edit_text(a, "first, longer");
+	open_over(arg);
+	CHECK(!strcmp(sheet_items, "files.save|contacts.discard_ok|"));
+	sheet_chosen(the_app.top, -1);
+	CHECK(editing(a) && !v->next && !strcmp(typing, "first, longer"));
+	const char *why = NULL;
+	CHECK(editor_done(the_app.top, typing, &why, NULL));
+	fw89_screen_pop(the_app.top);
+	CHECK(viewing(a) && holds(a, "first, longer") && holds(b, "second"));
+	/* What the save replaced is a large file of the app's, until it is undone. */
+	snprintf(undo, sizeof(undo), "%s/undo0", large);
+	CHECK(holds(undo, "first"));
+	undo_edit(v);
+	CHECK(viewing(a) && holds(a, "first") && access(undo, F_OK));
+
+	/* Save, then the other file, to edit or to read. */
+	edit_text(a, "saved");
+	open_over(arg);
+	sheet_chosen(the_app.top, 0);
+	CHECK(editing(b) && !strcmp(typing, "second") && holds(a, "saved") && holds(b, "second"));
+	strcpy(typing, "second, saved");
+	open_over(a);
+	sheet_chosen(the_app.top, 0);
+	CHECK(viewing(a) && holds(a, "saved") && holds(b, "second, saved"));
+
+	/* Discard. */
+	edit_text(a, "dropped");
+	open_over(b);
+	sheet_chosen(the_app.top, 1);
+	CHECK(viewing(b) && holds(a, "saved") && holds(b, "second, saved"));
+
+	/* It can't be saved, as the file changed meanwhile: the text stays until it is dropped. */
+	edit_text(a, "mine");
+	write_text(a, "another's");
+	open_over(b);
+	sheet_chosen(the_app.top, 0);
+	CHECK(!strcmp(last_error, "extras.cant_save") && editing(a) && !v->next && !strcmp(typing, "mine"));
+	CHECK(holds(a, "another's"));
+	open_over(b);
+	sheet_chosen(the_app.top, 1);
+	CHECK(viewing(b) && holds(a, "another's"));
+
+	/* A large file is saved in steps. */
+	char start[32];
+	write_lines(a, 3000, 1000);
+	edit_text(a, "line X\n");
+	open_over(b);
+	sheet_chosen(the_app.top, 0);
+	CHECK(progress && v->next);
+	/* Something else in front stops it: both stay. */
+	app->pause(&the_app);
+	CHECK(!progress && editing(a) && !v->next);
+	app->resume(&the_app);
+	open_over(b);
+	sheet_chosen(the_app.top, 0);
+	for (unsigned i = 0; i < 100 && progress; i++)
+		fire_timers();
+	CHECK(viewing(b) && holds(b, "second, saved"));
+	FILE *f = fopen(a, "rb");
+	CHECK(f && fgets(start, sizeof(start), f) && !strcmp(start, "line X\n"));
+	if (f)
+		fclose(f);
+
+	/* Closed while it asks. */
+	edit_text(b, "gone with the app");
+	open_over(a);
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
+	app->destroy(&the_app);
+	CHECK(holds(b, "second, saved"));
+}
+
 int main(int argc, char **argv) {
 	if (argc < 2)
 		return 2;
@@ -247,6 +415,15 @@ int main(int argc, char **argv) {
 	fire_timers();
 	CHECK(!toast[0]);
 
+	/* A replacement that a power cut interrupted is finished; such a file itself opens too. */
+	char left[310];
+	snprintf(left, sizeof(left), "%s.~fw", other);
+	CHECK(rename(other, left) == 0);
+	app->open(&the_app, left);
+	CHECK(!v->err && v->fd >= 0);
+	app->open(&the_app, other);
+	CHECK(!v->err && v->fd >= 0 && access(left, F_OK));
+
 	/* A file elsewhere stays open. */
 	int fd = v->fd;
 	card(FW89_CARD_NONE);
@@ -276,6 +453,7 @@ int main(int argc, char **argv) {
 
 	fw89_screen_pop(the_app.top);
 	app->destroy(&the_app);
+	test_next_file(argv[1]);
 	printf("test_viewer_app: %s\n", failures ? "FAIL" : "OK");
 	return failures ? 1 : 0;
 }

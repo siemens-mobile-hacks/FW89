@@ -207,5 +207,5 @@ uint32_t ui_receive_tick(void) {
 	bool shown = notices_show();
 	if (rescan && !batch.on)
 		rescan = fw89_media_rescan() == -EBUSY ? rescan - 1 : 0;
-	return batch.on || rescan || !shown ? TICK_MS : UI_TICK_NONE;
+	return batch.on || rescan || (!shown && !ui_power.dark) ? TICK_MS : UI_TICK_NONE;
 }

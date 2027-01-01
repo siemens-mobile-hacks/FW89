@@ -166,6 +166,10 @@ cluster chains, stages the changed files, then applies renames and deletions:
   and for a file or folder the volume can't take: a name over 126 UTF-16 units, a path over 511 bytes,
   folders more than 32 deep. Nothing is saved if such a file holds data of one the PC renamed or
   deleted, or if two files share clusters.
+- If the refused write was to a folder, the part of it from there on can't be read. What the volume
+  has in that folder stays, and so does a file the PC moved and that no other folder has, as it may be
+  in there. All other files are saved, and the error is reported in the same way. Once the PC writes
+  the folder again, the next save takes it as it is.
 - A folder can take the name of a file, and a file that of a folder, in one save. What the phone put
   into that folder meanwhile stays, in `name (phone)`.
 - What the PC deletes frees room only at the next synchronize or eject. If a deletion fails, the

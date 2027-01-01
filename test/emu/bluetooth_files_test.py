@@ -1917,6 +1917,7 @@ def main():
             image = 'sgold' if args.board in SGOLD else image_for(args.board)
             packages = ROOT / f'build/{image}/packages'
             shutil.copy(packages / 'ssh.pkg89', data / 'ssh.pkg89')
+            (data / 'big.bin').write_bytes(os.urandom(1 << 20))
         make_flash(args.board, os.environ['FW89_FULLFLASH_' + args.board.upper()], flash,
                    data if data.exists() else None,
                    apps=([p for p in (packages / 'packages.txt').read_text().split() if p != 'agave.pkg89']

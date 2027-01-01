@@ -12,6 +12,8 @@
 #include <mbedtls/psa_util.h>
 #include <sys/random.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
+#include <unistd.h>
 
 #include <pthread.h>
 #include <stdatomic.h>
@@ -30,6 +32,17 @@ bool fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *
 		*unit = 4096;
 	return true;
 }
+/* The phone's disk has no room: for anything, or for a file of this length. */
+static bool disk_full;
+static size_t too_long;
+ssize_t write(int fd, const void *buf, size_t n) {
+	struct iovec v = {.iov_base = (void *)buf, .iov_len = n};
+	if (fd > 2 && (disk_full || n == too_long)) {
+		errno = ENOSPC;
+		return -1;
+	}
+	return writev(fd, &v, 1);
+}
 static void received(unsigned bytes) {
 	verified += bytes;
 }
@@ -47,17 +60,21 @@ static char *load(const char *name, size_t *len) {
 struct fetch {
 	pthread_t thread;
 	struct fetch_sink sink;
-	atomic_bool finished;
+	atomic_bool finished, cancelled;
 	int err;
 };
+static int answer = 200;
+static bool pull_card;           /* before the next package */
+static atomic_bool *stop_during; /* set after a package's first bytes, whose rest never comes */
 static void *send_package(void *ctx) {
 	fetch *f = ctx;
 	FILE *file = fopen(path, "rb");
 	assert(file);
+	assert(!pull_card || !rename("card", "pulled"));
 	unsigned at = 0;
 	char bytes[733];
 	size_t n;
-	while ((n = fread(bytes, 1, sizeof(bytes), file))) {
+	while (answer == 200 && (n = fread(bytes, 1, sizeof(bytes), file))) {
 		if (truncate_at && at + n > truncate_at)
 			n = truncate_at - at;
 		if (!n)
@@ -68,6 +85,13 @@ static void *send_package(void *ctx) {
 		if (f->err)
 			break;
 		at += (unsigned)n;
+		if (stop_during) {
+			atomic_store(stop_during, true);
+			for (unsigned i = 0; i < 1000 && !atomic_load(&f->cancelled); i++)
+				nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+			f->err = atomic_load(&f->cancelled) ? -ECANCELED : -ETIMEDOUT;
+			break;
+		}
 	}
 	fclose(file);
 	atomic_store(&f->finished, true);
@@ -86,18 +110,22 @@ fetch *fetch_stream(const struct url *u, int prio, int *err, const struct fetch_
 	return f;
 }
 void fetch_cancel(fetch *f) {
-	(void)f;
+	atomic_store(&f->cancelled, true);
 }
 void fetch_get(fetch *f, struct fetch_progress *p) {
 	p->finished = atomic_load(&f->finished);
 }
 int fetch_finish(fetch *f, struct fetch_result *res) {
 	assert(!pthread_join(f->thread, NULL));
-	*res = (struct fetch_result){.status = 200, .err = f->err};
+	*res = (struct fetch_result){.status = answer, .err = f->err};
 	free(f);
 	return res->err;
 }
+static const char *blocked_by = "";
 int sdk_release_check(struct fw89_release *u, unsigned mode) {
+	strcpy(u->r.blocked, blocked_by);
+	if (*blocked_by)
+		return -EPROTO;
 	int ret = sdk_state_load(&u->r.state);
 	return ret ? ret : release_plan(&u->r, &store, u->commit, mode);
 }
@@ -221,6 +249,8 @@ static void staged_retry(struct fw89_release *u) {
 static void staged(struct fw89_release *u) {
 	assert(!mkdir("card", 0700));
 	struct fw89_offer offer;
+	char digest[65], channel[8];
+	unsigned mode;
 	for (unsigned with_card = 0; with_card < 2; with_card++) {
 		unsigned prior = requests;
 		memset(flash, 255, sizeof(flash));
@@ -236,7 +266,9 @@ static void staged(struct fw89_release *u) {
 		corrupt = requests + 1;
 		assert(sdk_release_apply(&store, u) == -EBADMSG && !store.writes);
 		assert(!sdk_state_load(&u->r.state) && !u->r.state.pending[0]);
+		assert(access("updates/release.json", F_OK));
 		corrupt = 0;
+		assert(!fw89_release_prepare(u, true, with_card, &card) && card == with_card);
 		assert(!sdk_release_apply(&store, u) && !store.writes && requests == prior + 2);
 		char *body = NULL;
 		size_t len;
@@ -252,6 +284,14 @@ static void staged(struct fw89_release *u) {
 		assert(!fw89_release_check(again, FW89_UPDATE_SYSTEM, &offer) && offer.resume &&
 		        !offer.core_bytes);
 		assert(again->r.storage == (with_card ? CARD_DISK : PHONE_DISK));
+		assert(sdk_state_approval(digest, channel, &mode) == 2);
+		/* It needs no connection: for its packages, or as the card with them is out. */
+		assert(fw89_release_offline(again));
+		assert(!rename(with_card ? "card" : "updates/packages", "away"));
+		assert(fw89_release_offline(again) == with_card);
+		assert(!with_card || sdk_release_apply(&store, again) == -ENODEV);
+		assert(!rename("away", with_card ? "card" : "updates/packages"));
+		assert(requests == prior + 2 && !store.writes);
 		assert(!sdk_release_apply(&store, again) && requests == prior + 2);
 		assert(fw89_release_cached(&body, &len) == -ENOENT);
 		mount_store(sizeof(flash));
@@ -260,6 +300,124 @@ static void staged(struct fw89_release *u) {
 	}
 	strcpy(u->commit, "abc1234");
 	u->r.storage = DIRECT;
+}
+
+static bool leftovers(void) {
+	return !access("updates/release.json", F_OK) || !access("updates/pending", F_OK);
+}
+
+/* The phone's disk is full, which is not the same as a full apps area. */
+static void full_disk(struct fw89_release *u) {
+	struct fw89_offer offer;
+	bool card;
+	memset(flash, 255, sizeof(flash));
+	mount_store(sizeof(flash));
+	strcpy(u->commit, "abc1233");
+	assert(!fw89_release_check(u, FW89_UPDATE_SYSTEM, &offer) && offer.core_bytes);
+	disk_full = true;
+	assert(sdk_pending(&u->r, true) == -EDQUOT && sdk_cache_manifest(u) == -EDQUOT);
+	for (unsigned way = 0; way < 3; way++) /* directly, downloaded to the phone, to the card */
+		assert(fw89_release_prepare(u, way > 0, way == 2, &card) == -EDQUOT && !leftovers());
+	/* There is room for the approval, but not for the plan. */
+	disk_full = false;
+	too_long = u->len;
+	assert(!fw89_release_prepare(u, false, false, &card) && !leftovers());
+	assert(!fw89_release_prepare(u, true, true, &card) && card && !leftovers());
+	assert(fw89_release_prepare(u, true, false, &card) == -EDQUOT && !leftovers());
+	too_long = 0;
+	available = 1;
+	assert(fw89_release_prepare(u, true, true, &card) == -ENOSPC && !leftovers());
+	available = 1 << 24;
+	strcpy(u->commit, "abc1234");
+	u->r.storage = DIRECT;
+}
+
+static unsigned writings;
+static int writing_ret;
+static int writing(void) {
+	writings++;
+	assert(!store.writes);
+	return writing_ret;
+}
+
+/* Apps are closed for the first change of the flash, not for what fails before it. */
+static void before_writing(struct fw89_release *u) {
+	struct fw89_offer offer;
+	bool card;
+	u->writing = writing;
+	for (unsigned saved = 0; saved < 2; saved++) {
+		unsigned prior = requests;
+		writings = 0;
+		memset(flash, 255, sizeof(flash));
+		mount_store(sizeof(flash));
+		assert(!fw89_release_check(u, FW89_UPDATE_APPS, &offer) && offer.bytes);
+		if (saved)
+			assert(!fw89_release_prepare(u, true, true, &card) && card);
+		answer = 404;
+		u->fault = (struct fetch_result){0};
+		assert(sdk_release_apply(&store, u) == -EIO && !writings && !store.writes);
+		assert(u->fault.status == 404 && !u->fault.body && requests == prior + 1);
+		answer = 200;
+		assert(!fw89_release_check(u, FW89_UPDATE_APPS, &offer) && offer.resume);
+		assert(!fw89_release_offline(u));
+		if (saved) {
+			pull_card = true;
+			assert(sdk_release_apply(&store, u) == -ENODEV && !writings);
+			pull_card = false;
+			assert(!rename("pulled", "card"));
+		}
+		writing_ret = -EBUSY;
+		u->fault = (struct fetch_result){0};
+		assert(sdk_release_apply(&store, u) == -EBUSY && writings == 1 && !store.writes);
+		assert(!u->fault.status && !u->fault.err);
+		writing_ret = 0;
+		assert(!sdk_release_apply(&store, u) && writings == 2 && store.writes);
+		mount_store(sizeof(flash));
+		verify_resources();
+	}
+	u->writing = NULL;
+	u->r.storage = DIRECT;
+}
+
+/* Its packages aren't wanted any more: before the first, and in the middle of one. */
+static void given_up(struct fw89_release *u) {
+	struct fw89_offer offer;
+	atomic_bool stop = true;
+	bool card;
+	unsigned prior = requests;
+	memset(flash, 255, sizeof(flash));
+	mount_store(sizeof(flash));
+	strcpy(u->commit, "abc1233");
+	u->stop = &stop;
+	for (unsigned during = 0; during < 2; during++) {
+		assert(!fw89_release_check(u, FW89_UPDATE_SYSTEM, &offer) && offer.core_bytes);
+		assert(!fw89_release_prepare(u, true, false, &card));
+		stop_during = during ? &stop : NULL;
+		assert(sdk_release_apply(&store, u) == -ECANCELED && !store.writes);
+		assert(atomic_load(&stop) && requests == prior + during);
+		assert(!sdk_state_load(&u->r.state) && !u->r.state.pending[0]);
+		atomic_store(&stop, false);
+	}
+	stop_during = NULL;
+	u->stop = NULL;
+	strcpy(u->commit, "abc1234");
+	u->r.storage = DIRECT;
+}
+
+/* No approval is not the same as one that can't be read. */
+static void approval(struct fw89_release *u) {
+	char digest[65] = "", channel[8] = "";
+	unsigned mode = 9;
+	assert(!sdk_state_approval(digest, channel, &mode) && !digest[0] && mode == 9);
+	u->r.mode = RELEASE_APPS;
+	assert(!sdk_pending(&u->r, false));
+	assert(sdk_state_approval(digest, channel, &mode) == 1);
+	assert(!strcmp(digest, u->r.digest) && !strcmp(channel, "stable") && mode == RELEASE_APPS);
+	assert(!rename("updates/pending", "updates/kept") && !mkdir("updates/pending", 0700));
+	assert(sdk_state_approval(digest, channel, &mode) < 0);
+	assert(!rmdir("updates/pending") && !rename("updates/kept", "updates/pending"));
+	assert(sdk_state_approval(digest, channel, &mode) == 1);
+	assert(!sdk_pending(NULL, false) && !sdk_state_approval(digest, channel, &mode));
 }
 
 static void interrupted(struct fw89_release *u) {
@@ -426,6 +584,52 @@ static void ownership(struct fw89_release *u) {
 	assert(!offer.bytes && !offer.changes && !offer.removed[0] && !offer.resume);
 }
 
+/* The user has removed "lib". An update leaves out what isn't there and needs it, directly or
+ * through others, its package whole. What is there must not lose its update without a word. */
+static void removed_dependency(struct fw89_release *u) {
+	static const char *const parts[][3] = {{"lib", "lib", "-"}, {"tool", "mid", "-"},
+	        {"mid", "mid", "other>=2,lib>=1"}, {"top", "top", "mid"}, {"library", "library", "-"}};
+	struct release *r = &u->r;
+	const unsigned own = r->count, n = sizeof(parts) / sizeof(parts[0]);
+	struct fw89_offer offer;
+	memset(flash, 255, sizeof(flash));
+	mount_store(sizeof(flash));
+	for (unsigned i = 0; i < n; i++) {
+		struct release_item *item = &r->items[r->count++];
+		*item = (struct release_item){.low = "0",
+		        .high = "-",
+		        .deps = (char *)parts[i][2],
+		        .root = (char *)parts[i][1],
+		        .index = "",
+		        .bytes = 100};
+		item->part = (struct appstore_part){
+		        .managed = true, .kind = APPSTORE_LIBRARY, .size = 4096, .meta = 1024};
+		strcpy(item->part.name, parts[i][0]);
+		strcpy(item->part.bundle, parts[i][1]);
+		strcpy(item->part.version, "1");
+	}
+	assert(!sdk_preference("lib", true));
+	assert(!fw89_release_check(u, FW89_UPDATE_APPS, &offer));
+	assert(r->items[0].install && r->items[own + n - 1].install && r->changes == 2);
+	/* Once there, an update that needs "lib" stops the plan. So does one that replaces another. */
+	put_resource("top", true);
+	assert(fw89_release_check(u, FW89_UPDATE_APPS, &offer) == -ENOENT);
+	assert(!appstore_install_resources(&store, "top", 0, NULL, NULL, NULL, NULL, 0));
+	char *deps = r->items[0].deps;
+	r->items[0].deps = "lib";
+	assert(!fw89_release_check(u, FW89_UPDATE_APPS, &offer) && r->changes == 1);
+	put_resource("old", true);
+	assert(fw89_release_check(u, FW89_UPDATE_APPS, &offer) == -ENOENT);
+	r->items[0].deps = deps;
+	/* Installed by hand again: nothing is left out. "other" isn't in this release at all. */
+	assert(!sdk_preference("lib", false));
+	assert(fw89_release_check(u, FW89_UPDATE_APPS, &offer) == -ENOENT);
+	r->items[own + 2].deps = "lib>=1";
+	assert(!appstore_install_resources(&store, "old", 0, NULL, NULL, NULL, NULL, 0));
+	assert(!fw89_release_check(u, FW89_UPDATE_APPS, &offer) && r->changes == own + n);
+	r->count = own;
+}
+
 /* A 92 KiB default shares an erase block with a user-installed resource.
  * The replacement fits only after reclaiming the old default. */
 static void migration(struct fw89_release *u) {
@@ -518,6 +722,15 @@ int main(int argc, char **argv) {
 	assert(!requests && !store.writes);
 	assert(!release_plan(&u->r, &store, "abc1233", RELEASE_CORE));
 	assert(u->r.firmware && u->r.bytes == 9000 && !requests && !store.writes);
+	/* A build of an older SDK, which isn't the same as apps that can't follow. */
+	u->r.sdk = "0.103";
+	assert(release_plan(&u->r, &store, "abc1233", RELEASE_SYSTEM) == -ESTALE);
+	assert(release_plan(&u->r, &store, "abc1233", RELEASE_CORE) == -ESTALE);
+	u->r.sdk = "0.104";
+	blocked_by = "Game";
+	assert(fw89_release_check(u, FW89_UPDATE_SYSTEM, &offer) == -EPROTO);
+	assert(!strcmp(offer.blocked, "Game"));
+	blocked_by = "";
 	mount_store(sizeof(flash));
 	assert(!release_plan(&u->r, &store, "abc1233", RELEASE_SYSTEM));
 	assert(!sdk_release_apply(&store, u) && requests == 0);
@@ -553,9 +766,14 @@ int main(int argc, char **argv) {
 	u->r.items[0].low = "0.105";
 	assert(fw89_release_check(u, FW89_UPDATE_APPS, &offer) == -ENOSYS);
 	u->r.items[0].low = "0";
+	removed_dependency(u);
 	deferred_records(u);
 	staged_retry(u);
 	staged(u);
+	given_up(u);
+	full_disk(u);
+	before_writing(u);
+	approval(u);
 	migration(u);
 	interrupted(u);
 	ownership(u);

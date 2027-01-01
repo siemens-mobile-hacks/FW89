@@ -12,6 +12,7 @@
 #define FW89_AUDIOD_AUDIOD_H
 
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "bus/bus.h"
@@ -147,6 +148,7 @@ enum audiod_ring_tone {
 #define AUDIOD_FLAG_CALL_SPEAKER    0x08 /* the call is on the loudspeaker */
 #define AUDIOD_FLAG_CALL_MUTED      0x10 /* the call's microphone is off */
 #define AUDIOD_FLAG_BUSY            0x20 /* OPEN and PLAY get -EBUSY: a call, a ringtone or a recording */
+#define AUDIOD_FLAG_NO_MIDI         0x40 /* OPEN of a MIDI file gets -EBUSY: any recording */
 
 /* Who wants the output. The player and beeps share it (beeps duck the player); a call will take
  * it from both. */
@@ -296,6 +298,9 @@ extern const uint16_t audiod_eq_freqs[AUDIOD_EQ_BANDS];
 /* The presets' band gains in dB (AUDIOD_EQ_CUSTOM's entry is the default custom set). */
 extern const int8_t audiod_eq_presets[AUDIOD_EQ_PRESETS][AUDIOD_EQ_BANDS];
 const char *audiod_eq_name(unsigned int preset);
+
+/* Whether OPEN takes the file for MIDI, by its name. */
+bool audiod_is_midi(const char *path);
 
 /* Client helpers: send the path in parts, then AUDIOD_REQ_OPEN; wait up to timeout_ms for each
  * reply. Returns the reply's status or a bus error. */

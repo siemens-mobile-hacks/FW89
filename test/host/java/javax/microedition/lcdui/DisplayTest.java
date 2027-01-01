@@ -649,6 +649,43 @@ public final class DisplayTest {
 		d.runWork();
 		d.handleEvent(1, Canvas.KEY_NUM5);
 		check("an open menu keeps its commands", ran[0] == all[1], "" + ran[0]);
+
+		fresh();
+		c = new Canvas() {
+			protected void paint(Graphics g) {
+			}
+
+			protected void keyPressed(int key) {
+				log.addElement("press " + key);
+			}
+
+			protected void keyRepeated(int key) {
+				log.addElement("repeat " + key);
+			}
+
+			protected void keyReleased(int key) {
+				log.addElement("release " + key);
+			}
+		};
+		c.addCommand(all[0]);
+		c.addCommand(all[1]);
+		d.setCurrent(c);
+		d.runWork();
+		d.handleEvent(1, Keys.softLeft());
+		d.handleEvent(2, Keys.softLeft());
+		/* The choice comes before the thumb has left the key that moved there. */
+		d.handleEvent(1, Canvas.KEY_NUM8);
+		d.handleEvent(1, Canvas.KEY_NUM5);
+		d.handleEvent(2, Canvas.KEY_NUM8);
+		for (int i = 0; i < 7; i++) {
+			loop(100);
+			d.handleEvent(3, Canvas.KEY_NUM5);
+		}
+		d.handleEvent(2, Canvas.KEY_NUM5);
+		check("the key of a menu's choice isn't the canvas's until it is pressed again", log.isEmpty(), "" + log);
+		d.handleEvent(1, Canvas.KEY_NUM5);
+		d.handleEvent(2, Canvas.KEY_NUM5);
+		check("then it is", log.toString().equals("[press 53, release 53]"), "" + log);
 	}
 
 	private static void pixels() {
@@ -689,7 +726,7 @@ public final class DisplayTest {
 				ran.append('b');
 			}
 		};
-		long now = System.currentTimeMillis();
+		long now = Native.monotonicMs();
 		d.schedule(a, now + 5);
 		d.schedule(b, now + 2);
 		d.schedule(a, now + 3);
@@ -698,6 +735,9 @@ public final class DisplayTest {
 			d.runWork();
 		check("timers do not drop each other", ran.toString().equals("ba") && d.waitTime() == -1,
 		        ran.toString());
+		d.schedule(a, Native.monotonicMs() + 5000);
+		check("a delay doesn't follow the clock the user sets", !d.hasWork() && d.waitTime() > 1000 &&
+		        d.waitTime() <= 5000, "" + d.waitTime());
 	}
 
 	public static int run() throws Exception {

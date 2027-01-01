@@ -30,7 +30,7 @@ compare FW89 builds with each other; none is a phone's speed.
 It runs independently of `j2me.pkg89`. Installing it leaves Files, the Java library and their
 JAR associations with phoneME. The normal image and kit builds do not download or install Nano.
 
-Nano requires a core with SDK 0.103 or newer. Upgrade older firmware once before
+Nano requires a core with SDK 1.2 or newer. Upgrade older firmware once before
 installing this package. Later compatible cores can run the same package if they
 retain its imports and accept its structure versions.
 
@@ -48,8 +48,8 @@ make -C packages/nano -j4
 Copy `build/nano/nano.pkg89` to the phone or card and open it in Files to install it.
 With an existing SDK, skip the firmware build and pass
 `FW89_SDK=/absolute/path/to/image/sdk` to make. Nano uses only public package imports.
-It streams sound with `fw89_pcm_*` and `fw89_audio_tone` and publishes generated ARM
-code with `fw89_code_sync`. The SDK handles the audio service connection.
+It streams sound with `fw89_audio_stream_*` and `fw89_audio_play_tone` and publishes generated ARM
+code with `fw89_instruction_cache_sync`. The SDK handles the audio service connection.
 
 In **Nano J2ME**, select **Choose JAR**, pick a file and press **Start**. From the terminal use
 `nano /data/Java/game.jar` for a new launch or `open nano /data/Java/game.jar` when the
@@ -67,10 +67,29 @@ firmware address space. It has no separate process sandbox.
 - The joystick, softkeys, numbers, star and hash go to the game. Hold End to leave.
   Press Send for **Nano tools**. Save and load happen between frames. **Restore state**
   in the launcher starts from the same slot. Use the same heap and geometry when restoring.
-- Each JAR gets the folder `<eight hex digits>/` in Nano's own (`fw89_app_get_path`), keyed by the FNV-1a 32-bit hash of its
-  bytes. The debug log names the directory on the `nano: started` line. It holds record
-  stores, a `files/` root for FileConnection and the snapshot `state`. Replacing the JAR
-  with a different build changes this directory. Nano and phoneME keep separate saves.
+- Each JAR gets the folder `<eight hex digits>/` in Nano's own (`fw89_app_get_path`), keyed by the
+  FNV-1a 32-bit hash of its bytes. The debug log names the directory on the `nano: started` line.
+  It holds the record stores and `cheats.txt` and is always in the phone's memory. Replacing
+  the JAR with a different build changes this directory. Nano and phoneME keep separate saves.
+- Large files are beside it, on the memory card while there is one (`fw89_app_get_large_path`): the
+  files a game writes itself (FileConnection) in `files-<eight hex digits>/`, and the snapshot
+  `state-<eight hex digits>`, which can be as large as the Java heap. What a game has in the phone
+  already stays there, for the folder and the snapshot each; the other games don't follow it. Without
+  its card a snapshot can't be restored. One saved meanwhile stays in the phone, and with the card
+  back the card's comes first.
+- Savegames in Nano's folder on a card move to the phone when their game starts. The newer of two
+  stays, and an older one on the card is renamed to `<name>.old`. If one can't be moved, the game
+  doesn't start and a dialog says why; on a full phone: "No room for the saved games. Free some
+  space in the phone." A `files/` folder and a `state` among the savegames get the names above on their
+  own drive and are never copied to the other.
+- A snapshot is written as `state-….tmp` and is `state-….new` once it is whole, until it has the old
+  one's place. The next start finishes what a power cut left.
+- A record store too is written beside the old file, which the whole new one then
+  replaces: a full drive or a power cut leaves the save before. The game gets a
+  `RecordStoreException` for a change that couldn't be saved. Each change writes its whole store;
+  closing an unchanged one writes nothing.
+- An HTTP address may have up to 2047 bytes, another connection's name 255. `Connector.open()`
+  refuses a longer one with `ConnectionNotFoundException`.
 - **Cheats** enables the upstream `cheats.txt` format in that directory and adds debugging
   tools to Send. Search for a signed 32-bit integer, play, then narrow by value. Or record
   a baseline and compare changed, equal, increased or decreased values. Cycle through the
@@ -82,7 +101,7 @@ firmware address space. It has no separate process sandbox.
 
 ### How Nano compares with phoneME
 
-| Area | Nano 0.6.4 | FW89 phoneME |
+| Area | Nano 0.6.6 | FW89 phoneME |
 |---|---|---|
 | Execution | Threaded C interpreter with an ARM926 compiler for small integer loops | CLDC HotSpot, ARM compilation and FW89's Java service |
 | Class library | Upstream C implementations of CLDC, MIDP, M3G, Mascot, M2G, vendor APIs and codecs | ROMized CLDC and FW89's Java MIDP with native methods |
@@ -308,10 +327,15 @@ wait: unblocking a thread twice corrupts the VM's list.
   Down scroll it), the timeout doesn't count. More lenient than MIDP: every negative timeout is
   `FOREVER`, and 0 is allowed.
 - **A text box** moves its caret by lines with Up and Down. `UNEDITABLE` text starts at its first line
-  and scrolls. A password shows stars, but for the letter being chosen.
-- **A form's text field** is edited in a text box of its own: OK (left) returns to the form, Clear
-  (right) deletes the letter before the caret.
+  and scrolls. A password shows stars, but for the letter being chosen. `#` changes between small
+  letters, capitals and digits; while it isn't small letters, a line above the soft keys says "Abc"
+  or "123", for a password too.
+- **A form's text field** is a framed line with the end of its text. It is edited in a text box of
+  its own: OK (left) returns to the form, Clear (right) deletes the letter before the caret.
+- **The library's own soft keys** ("Menu", "OK", "Clear") follow the phone's language.
 - **A ticker** wider than the screen runs, four steps a second.
+- **Timeouts, tickers and the players' time** don't follow the clock the user sets
+  (`Native.monotonicMs()`). `System.currentTimeMillis()` does.
 - The left soft key opens the menu of all commands when there are two or more, the right one runs the
   command that leaves; in the menu the right one closes it. A canvas without commands gets the soft
   keys' presses, repeats and releases. A soft key whose hold is set in Settings → Keyboard → Keys
@@ -359,9 +383,11 @@ has ended.
 By default a minimized run (END, or another app chosen in the switcher) continues without drawing
 on screen. In Apps, the suite's **When minimized** option can instead pause it immediately or
 after five seconds. The choice applies on the next launch. The console command is
-`fw89 j2me background NAME run|delay|pause`. A paused VM waits between time slices with its tick
-thread parked. Returning to the app resumes both threads. A stop or exit request wakes the VM
-even while it is minimized.
+`fw89 j2me background NAME run|delay|pause`. The pause waits until the MIDlet has heard of it: its
+`hideNotify()` has returned, or has taken two seconds. A paused VM waits between time slices with
+its tick thread parked, and the music the MIDlet plays is paused with it. Returning to the app
+resumes the threads and that music; a game that stopped its music in `hideNotify()` starts it
+itself. A stop or exit request wakes the VM even while it is minimized.
 Java's pause and resume call `fw89_java_shown()`, and javad drops its 52 MHz idle floor while the run
 is hidden ([sleep.md](sleep.md)). A call screen or the open switcher in front of Java doesn't count as
 minimized.
@@ -369,10 +395,11 @@ minimized.
 **The MIDlet is told when something covers it**, so that a game can pause: its canvas gets
 `hideNotify()`, and `showNotify()` and a whole repaint when it is seen again. Minimized, a call, the
 switcher, a menu or dialog of the phone and an alarm count; a toast and the volume bar don't. The app
-manager decides it at each tick (`java_front()`) and sends `JAVA_REQ_FRONT`; `Display.front()` does the
-rest. While it is covered `isShown()` is false, `paint()` isn't called, a held key counts as released,
-and a screen set meanwhile is shown on return. Its threads, timers and `callSerially()` continue until the VM parks.
-The phone does not call `pauseApp()`.
+manager decides it at each tick (`java_front()`) and sends `JAVA_REQ_FRONT`. javad joins it with
+`JAVA_REQ_SHOWN` (minimized or not) into one event each time the answer changes, and `Display.front()`
+does the rest. While it is covered `isShown()` is false, `paint()` isn't called, a held key counts as
+released, and a screen set meanwhile is shown on return. Its threads, timers and `callSerially()`
+continue until the VM parks. The phone does not call `pauseApp()`.
 
 ## What does not run, and why
 
@@ -483,8 +510,8 @@ bundled at build time. `fw89.midp.MidiSound` is the one engine behind every API:
   - `device://tone`, `audio/x-tone-seq` data and `.jts` files play tone sequences
     (`midi_from_tones` in `lib/midi`).
   - `setLoopCount`, `VolumeControl`, `setMediaTime`, `getMediaTime` and `getDuration` work.
-    Listeners hear `STARTED`, `END_OF_MEDIA` at the end of each loop, and `STOPPED`, on the event
-    loop's thread.
+    Listeners hear `STARTED`, `END_OF_MEDIA` at the end of each loop, `STOPPED`, and
+    `VOLUME_CHANGED` when the level or the mute changes, on the event loop's thread.
 - **`createPlayer(DataSource)`** connects the source and treats its first `SourceStream` as a stream
   above, read whole, then stops and disconnects the source, also after an error. An empty type falls
   back to the stream's `ContentDescriptor`. There is no live streaming or track selection.
@@ -497,7 +524,8 @@ bundled at build time. `fw89.midp.MidiSound` is the one engine behind every API:
 - **Samsung** `AudioClip` and **Nokia** `Sound(byte[], type)` play data that is an SMF. A Nokia
   `play(0)` loops for ever.
 - **Single tones** (`playTone`, Nokia's `Sound(freq, ms)`) go to audiod's tone request
-  (`AUDIOD_REQ_TONE`).
+  (`AUDIOD_REQ_TONE`). Only another tone ends one there, so Nokia's `stop()` and `release()` send an
+  inaudible one of 1 ms.
 - **Everything else is silent** but behaves: the player goes through its states and reports
   `END_OF_MEDIA` after about a second, or after the sound's length for MIDI that couldn't start. A
   game that repeats its music from the listener thus doesn't keep the CPU busy. A locator of a
@@ -537,8 +565,9 @@ length and the record's bytes, all big-endian.
   Files with a plain mixed-case name (`Save.db`) are renamed at a run's first use of the stores; one
   that can't be renamed stays in use under its name.
 - A store closes with as many `closeRecordStore()` calls as it had openers; one more, or
-  another call on the closed store, throws `RecordStoreNotOpenException`. `getSizeAvailable()` is what
-  `/data` has free, at most 1 MiB.
+  another call on the closed store, throws `RecordStoreNotOpenException`. `deleteRecordStore()` of a
+  store that is still open throws `RecordStoreException`. `getSizeAvailable()` is what `/data` has
+  free, at most 1 MiB.
 - **A suite is known by its jar's file name**, without `.jar`: suites with different names share no
   stores, two jars of the same name in different folders share their stores and options. A jar whose
   ending has capitals (`GAME.JAR`) once had it in the directory's name; such a directory stays in use.
@@ -1232,11 +1261,12 @@ screen back. The switcher shows the running suite's `MIDlet-Name`.
 | ctest `apps.jars` | the list: there at once after a start, every kind of change, damaged files, cards that change or go, folders that can't be read |
 | ctest `apps.jar_icons` | the kept icons: there after a start without a jar being read, one write for many, changed jars and `.jad`s, every byte of the table damaged, cut files, an old version, no room, a read-only drive, the oldest of 97 going, uninstalled programs, cards |
 | ctest `ui.apps.*` | the list with FW89's apps, options, information, uninstalling, the card pulled |
-| ctest `ui.j2me_output.*` | the output screen of a CLDC program while it runs and after its end, with javad and a model of the VM |
+| ctest `ui.j2me_output.*` | the output screen of a CLDC program while it runs and after its end, and the question before another one starts, with javad and a model of the VM |
+| ctest `java.test_nano` | the Nano package's port on the PC: record stores and snapshots with cuts and a full drive, what goes to the phone and to the card, long addresses |
 | `test/emu/java_test.py` | a CLDC program and MIDlets on the phone, failures and stops, opening from Files, key sets, scaling, a flood of frames that END still leaves, how a form and a menu open; `--nojit` for the interpreter alone |
 | `test/emu/java_kill_test.py` | a MIDlet that never yields, closed from the switcher again and again: each stop takes about 1.1 s, the free heap comes back, a stuck run is reported; Uninstall of such a program, cancelled and not |
 | `test/emu/files_install_test.py` | Install in Files on the phone: onto the card, a new version with the saved data kept, the card pulled during the copy, several onto the phone |
-| `test/emu/java_hidden_test.py` | a minimized MIDlet |
+| `test/emu/java_hidden_test.py` | a minimized MIDlet, running on or paused |
 | `test/emu/java_icons_test.py` | the kept icons in Apps and the main menu: no jar is read at the second opening or after a restart, a replaced jar, deleted programs; the list's icons against goldens |
 | `test/emu/apps_list_test.py` | Apps' first frame after a start, changes with Apps open, the card out and in, damaged list files; `--bench` times the opening, also the first after a restart |
 | `java_bench.py`, `java_m3g.py`, `java_math.py`, `midi_test.py` | "Speed", "M3G", "Doubles", "Sound" |

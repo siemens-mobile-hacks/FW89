@@ -65,3 +65,12 @@ target_compile_options(test_bluetooth_bluemoon PRIVATE -Wall -Wextra -Werror -UN
 target_link_options(test_bluetooth_bluemoon PRIVATE -fsanitize=address,undefined
 	-Wl,--wrap=clock_gettime -Wl,--wrap=nanosleep)
 add_test(NAME bluetooth.bluemoon COMMAND test_bluetooth_bluemoon)
+
+add_executable(test_bluetooth_ssh_library test_ssh_library.c
+	"${FW89_ROOT}/services/bluetooth/src/ssh_library.c")
+target_include_directories(test_bluetooth_ssh_library PRIVATE "${FW89_ROOT}/services/bluetooth/include"
+	"${FW89_ROOT}/platform/include")
+target_compile_options(test_bluetooth_ssh_library PRIVATE -Wall -Wextra -Werror -UNDEBUG
+	-fsanitize=address,undefined -fno-sanitize-recover=all)
+target_link_options(test_bluetooth_ssh_library PRIVATE -fsanitize=address,undefined)
+add_test(NAME bluetooth.ssh_library COMMAND test_bluetooth_ssh_library)

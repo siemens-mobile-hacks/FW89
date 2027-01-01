@@ -21,7 +21,13 @@ static ssize_t calendar_read(int fd, void *buf, size_t size) {
 	return read(fd, buf, size);
 }
 
-#define read calendar_read
+static bool full; /* /data refuses the next save */
+static int replace(const char *path, const void *data, size_t len) {
+	return full ? -ENOSPC : fw89_file_replace(path, data, len);
+}
+
+#define read              calendar_read
+#define fw89_file_replace replace
 #include "calendar.c"
 #undef read
 
@@ -209,8 +215,16 @@ int main(int argc, char **argv) {
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);
 
-	/* One bad event of three. */
+	/* One bad event of three. With no room for the good ones the file stays as it is, and so do
+	   the reminders. */
 	ev[1].minute = 5000;
+	full = true;
+	reminders_n = 7;
+	last_error[0] = 0;
+	CHECK(open_with(ev, 3 * sizeof(*ev), &told) == -EIO && !told && !the_app.top);
+	CHECK(!strcmp(last_error, "files.err_phone_full") && reminders_n == 7);
+	CHECK(read_all(file, got, sizeof(got)) == 3 * sizeof(*ev) && !memcmp(got, ev, 3 * sizeof(*ev)));
+	full = false;
 	CHECK(open_with(ev, 3 * sizeof(*ev), &told) == 2 && told);
 	snprintf(old, sizeof(old), "%s.damaged1", file);
 	CHECK(read_all(old, got, sizeof(got)) == 3 * sizeof(*ev) && !memcmp(got, ev, 3 * sizeof(*ev)));

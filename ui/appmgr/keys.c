@@ -10,13 +10,12 @@
 #include <string.h>
 #include <unistd.h>
 
-#include <fw89/fs.h>
+#include <fw89/system/fs.h>
 #include <platform/board.h>
 
 #include "ui/core.h"
 #include "ui/keys.h"
 #include "../sdk/target_file.h"
-#include "sdk_port.h"
 
 #ifdef FW89_SGOLD_SHELL
 #define NO_FILES 1
@@ -176,7 +175,7 @@ static void load(void) {
 		return;
 	loaded = true;
 	unread = 0;
-	int no_memory = 0, err = sdk_app_path_to_read("keys", "layout", path, sizeof(path));
+	int no_memory = 0, err = fw89_app_path_to_read_of("keys", "layout", path, sizeof(path));
 	if (!err)
 		err = target_file_read(path, loaded_one, &no_memory);
 	if (!err)

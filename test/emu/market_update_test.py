@@ -214,6 +214,33 @@ def progress(phone, step, update):
         raise RuntimeError(f'{step}: {result.message}')
 
 
+def online(phone):
+    """Waits for the start, sets the phone up for screenshots and the test's CA, and for mobile data."""
+    name = phone.name
+
+    def command(cmd, answer):
+        at = phone.size()
+        emu.serial_send(name, f'fw89 {cmd}\r'.encode())
+        require(phone.wait(re.compile(answer), at), f'no response to {cmd}')
+
+    boot = 'fw89_main: ui 0' if IMAGES[phone.board] == 'sgold' else 'fw89_main: bus OK'
+    require(emu_ok('wait', name, '--serial', boot, '--timeout', 120)
+            and boot_screen_gone(name), 'boot failed')
+    error = phone.command('test-cfg trace=1 noanim=1 hold=1 clock=14:41 lang=en theme=dark')
+    require(not error, error)
+    command(f'time set {int(time.time()) + 60}', rb'time: set \d+ 0')
+    # The debug phone's TLS self-test loads its CA in memory for this boot.
+    command('httpd start --tls 8443', rb'httpd: listening 127\.0\.0\.1:8443 tls')
+    command('httpd stop', rb'httpd: stopped')
+    for _ in range(20):
+        command('net status', rb'net: OK')
+        if re.search(rb'net: if fw89tun0 (?!0\.0\.0\.0)\S+ RUNNING', phone.log.read_bytes()):
+            break
+        emu.phone_sleep(name, 3)
+    else:
+        raise RuntimeError('no mobile data connection')
+
+
 def walk(phone, update, queries):
     name = phone.name
     out = phone.log.parent
@@ -248,22 +275,7 @@ def walk(phone, update, queries):
         error = shot_below_bar(name, result, emu_golden(phone.board, result.name), update)
         require(not error, error)
 
-    boot = 'fw89_main: ui 0' if IMAGES[phone.board] == 'sgold' else 'fw89_main: bus OK'
-    require(emu_ok('wait', name, '--serial', boot, '--timeout', 120)
-            and boot_screen_gone(name), 'boot failed')
-    error = phone.command('test-cfg trace=1 noanim=1 hold=1 clock=14:41 lang=en theme=dark')
-    require(not error, error)
-    command(f'time set {int(time.time()) + 60}', rb'time: set \d+ 0')
-    # The debug phone's TLS self-test loads its CA in memory for this boot.
-    command('httpd start --tls 8443', rb'httpd: listening 127\.0\.0\.1:8443 tls')
-    command('httpd stop', rb'httpd: stopped')
-    for _ in range(20):
-        command('net status', rb'net: OK')
-        if re.search(rb'net: if fw89tun0 (?!0\.0\.0\.0)\S+ RUNNING', phone.log.read_bytes()):
-            break
-        emu.phone_sleep(name, 3)
-    else:
-        raise RuntimeError('no mobile data connection')
+    online(phone)
     error = phone.command('app-open market')
     require(not error, error)
     key('center', '-list')

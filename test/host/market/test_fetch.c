@@ -89,7 +89,7 @@ enum answer {
 	A_SHORT_CHUNKS, /* closed before the last chunk */
 	A_KEPT_EMPTY,  /* whole, with no body, but the connection stays open */
 	A_KEPT_CHUNKS, /* the same with chunks, which come in pieces */
-	A_RESUME, A_WRONG_RANGE, A_STALL,
+	A_RESUME, A_WRONG_RANGE, A_STALL, A_LOST_TWICE, A_WHOLE_AGAIN, A_NOTHING,
 	A_COUNT
 };
 
@@ -231,6 +231,20 @@ static void answer(int fd) {
 				        "Content-Range: bytes 98-99/100\r\n\r\naa");
 			}
 			break;
+		case A_LOST_TWICE: /* the second connection ends before its answer */
+		case A_WHOLE_AGAIN:
+			if (!strstr(req, "Range:") || a == A_WHOLE_AGAIN) {
+				say(fd, "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n");
+				memset(head, 'a', 97);
+				send_all(fd, head, 97);
+			} else if (served > 2) {
+				CHECK(strstr(req, "Range: bytes=97-\r\n"));
+				say(fd, "HTTP/1.1 206 Partial Content\r\nContent-Length: 3\r\n"
+				        "Content-Range: bytes 97-99/100\r\n\r\naaa");
+			}
+			break;
+		case A_NOTHING:
+			break;
 		case A_SHORT:
 			say(fd, "HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\nhello");
 			break;
@@ -347,6 +361,29 @@ static int stream_discarded(void *ctx, const char *data, size_t len) {
 	return 0;
 }
 
+/* Cancel in the long wait before the second reconnect doesn't wait for its end. */
+static void test_cancelled_wait(const struct url *u) {
+	size_t bytes = 0;
+	struct fetch_sink sink = {.ctx = &bytes, .write = stream_check, .size = 100};
+	struct fetch_progress p;
+	struct timespec start, end;
+	int err;
+	answer_for = A_LOST_TWICE;
+	served = 0;
+	fetch *f = fetch_stream(u, 0, &err, &sink);
+	CHECK(f);
+	do {
+		usleep(5000);
+		fetch_get(f, &p);
+	} while (!p.finished && (served < 2 || p.state != FETCH_CONNECTING));
+	CHECK(p.bytes == 97 && !p.finished);
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	fetch_cancel(f);
+	CHECK(fetch_finish(f, &res) == -ECANCELED && served == 2);
+	clock_gettime(CLOCK_MONOTONIC, &end);
+	CHECK((end.tv_sec - start.tv_sec) * 1000 + (end.tv_nsec - start.tv_nsec) / 1000000 < 1000);
+}
+
 static void test_stream(unsigned port) {
 	struct url u;
 	char url[80];
@@ -378,6 +415,20 @@ static void test_stream(unsigned port) {
 			CHECK(!err && served == 3 && bytes == 100 && result.len == 100 &&
 			        result.content_length == 100 && result.status == 200);
 	}
+	static const struct {
+		int answer, err, served;
+	} lost[] = {{A_LOST_TWICE, 0, 3}, {A_WHOLE_AGAIN, -ECONNRESET, 2}, {A_NOTHING, -ECONNRESET, 1}};
+	for (unsigned i = 0; i < sizeof(lost) / sizeof(lost[0]); i++) {
+		answer_for = lost[i].answer;
+		bytes = served = 0;
+		struct fetch_sink whole = {.ctx = &bytes, .write = stream_check, .size = 100};
+		f = fetch_stream(&u, 0, &err, &whole);
+		CHECK(f);
+		err = fetch_finish(f, &result);
+		CHECK(err == lost[i].err && served == lost[i].served);
+		CHECK(bytes == (!err ? 100 : lost[i].answer == A_NOTHING ? 0 : 97));
+	}
+	test_cancelled_wait(&u);
 	answer_for = A_BIG;
 
 	/* Dropped, the sink is the caller's again at once: no write after discard. */

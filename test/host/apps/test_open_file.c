@@ -80,9 +80,9 @@ int fw89_video_probe(const char *path) {
 	return strcmp(looks_like, "video") ? -ENOEXEC : 0;
 }
 
-int fw89_picture_get_info(const char *path, struct fw89_picture_info *out) {
+int pic_probe_still(const char *path, struct pic_info *info) {
 	(void)path;
-	(void)out;
+	(void)info;
 	return strcmp(looks_like, "picture") ? -EINVAL : 0;
 }
 

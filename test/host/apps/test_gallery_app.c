@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * What Gallery (apps/gallery/gallery.c, included) shows without a picture: that no card is in, or
- * that there is none; and what it gives Pictures: the album, in its order.
+ * that there is none; what it gives Pictures: the album, in its order; and that the UI never waits
+ * for the worker while that reads a file.
  *
  *   test_gallery_app WORKDIR
  */
@@ -10,6 +11,8 @@
 #include <fw89/system/fs.h>
 #include "sdk_stand_in_files.h"
 
+#include <pthread.h>
+#include <stdatomic.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -43,16 +46,18 @@ uint16_t fw89_theme_color(enum fw89_color color) {
 bool fw89_picture_name(const char *name) {
 	return strstr(name, ".jpg") != NULL;
 }
+/* A read that takes as long as the test wants: opens wait while stuck is set. */
+static atomic_bool stuck, cancelled;
+static atomic_int reading;
 int fw89_picture_open(
         const char *path, const struct fw89_picture_options *o, struct fw89_picture **out) {
 	(void)path;
-	(void)o;
 	*out = NULL;
-	return -EINVAL;
-}
-int fw89_picture_get_info(const char *path, struct fw89_picture_info *out) {
-	(void)path;
-	(void)out;
+	atomic_fetch_add(&reading, 1);
+	while (atomic_load(&stuck))
+		usleep(1000);
+	atomic_store(&cancelled, !o->progress(0, o->context));
+	atomic_fetch_sub(&reading, 1);
 	return -EINVAL;
 }
 void fw89_picture_close(struct fw89_picture *p) {
@@ -106,11 +111,43 @@ int fw89_event_subscribe(fw89_app *a, unsigned mask, fw89_event_callback fn, voi
 #include "../../../apps/gallery/gallery.c"
 
 static void scanned(void) {
-	for (int i = 0; i < 5000 && g.busy; i++) {
+	for (int i = 0; i < 5000 && g->busy; i++) {
 		usleep(1000);
 		fire_timers();
 	}
-	CHECK(!g.busy);
+	CHECK(!g->busy);
+}
+
+/* A worker in a read, and something that ends the read should the UI wait for it. */
+static atomic_bool waited, over;
+static void *rescue(void *arg) {
+	for (int i = 0; i < 2000 && !atomic_load(&over); i++)
+		usleep(1000);
+	if (!atomic_load(&over))
+		atomic_store(&waited, true);
+	atomic_store(&stuck, false);
+	return arg;
+}
+static pthread_t get_stuck(void) {
+	pthread_t t;
+	atomic_store(&stuck, true);
+	atomic_store(&waited, false);
+	atomic_store(&over, false);
+	for (int i = 0; i < 5000 && !atomic_load(&reading); i++) {
+		usleep(1000);
+		fire_timers();
+	}
+	CHECK(atomic_load(&reading) == 1);
+	CHECK(pthread_create(&t, NULL, rescue, NULL) == 0);
+	return t;
+}
+static void unstick(pthread_t t) {
+	CHECK(!atomic_load(&waited));
+	atomic_store(&over, true);
+	pthread_join(t, NULL);
+	for (int i = 0; i < 5000 && atomic_load(&reading); i++)
+		usleep(1000);
+	CHECK(atomic_load(&cancelled));
 }
 
 static void card(uint8_t state) {
@@ -139,7 +176,7 @@ int main(int argc, char **argv) {
 	CHECK(system("touch data/Pictures/a.jpg") == 0);
 	card(FW89_CARD_MOUNTED);
 	card(FW89_CARD_NONE);
-	CHECK(!the_app.top->empty && g.count == 1);
+	CHECK(!the_app.top->empty && g->count == 1);
 
 	/* The newest first, whatever their names. */
 	CHECK(system("touch -d 2020-01-02 data/Pictures/a.jpg; touch -d 2020-01-03 data/Pictures/b.jpg;"
@@ -152,8 +189,33 @@ int main(int argc, char **argv) {
 	CHECK(!strcmp(started, "pictures list:1\ndata/Pictures/b.jpg\ndata/Pictures/a.jpg\n"
 	                       "data/Pictures/c.jpg"));
 
+	/* Another album, then out of Gallery, while a file is being read. */
+	CHECK(system("mkdir data/Screenshots && touch data/Screenshots/s.jpg") == 0);
+	atomic_store(&stuck, true);
+	choose(the_app.top, ALL);
+	pthread_t t = get_stuck();
+	choose(the_app.top, SHOTS);
+	CHECK(the_app.top->empty && !strcmp(empty_line, "gallery.scan"));
+	unstick(t);
+	scanned();
+	CHECK(!the_app.top->empty && g->count == 1);
+
+	atomic_store(&stuck, true);
+	choose(the_app.top, ALL);
+	t = get_stuck();
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);
 	fw89_app_gallery.destroy(&the_app);
+	CHECK(!g);
+	/* Opened again before that worker has ended. */
+	CHECK(fw89_app_gallery.create(&the_app) == 0);
+	fire_timers();
+	unstick(t);
+	scanned();
+	CHECK(g->count == 4);
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
+	fw89_app_gallery.destroy(&the_app);
+	usleep(20000); /* the worker's last put */
 	return failures ? 1 : 0;
 }
