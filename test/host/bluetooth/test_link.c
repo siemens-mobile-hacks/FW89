@@ -845,6 +845,33 @@ static void test_speaker_opens(void) {
 	remote_closed();
 }
 
+/* The sender accepts the remote control's channel and closes it before its configuration. Both may
+ * try again, and the sender's Command Reject to the late configuration leaves the sound alone. */
+static void test_remote_closed_early(void) {
+	struct link *l = online(BT_SPEAKER);
+	uint8_t gone[6] = {2, 0, 0x53, 0, CID + 3, 0};
+	open_channel(l, 0x19, 0x50, 1);
+	assert(speaker_command((uint8_t[]){0, 3, 4, 12, 1, 0, 7, 6, 0, 0, 0x22, 0x15, 2, 53}, 14, l->control_reply, false) == 2);
+	assert(speaker_command((uint8_t[]){0, 6, 4}, 3, l->control_reply, false) == 2);
+	open_channel(l, 0x19, 0x51, 2);
+	for (int i = 0; i < 2; i++) {
+		l->remote_at = tick() | 1;
+		usleep(2000);
+		assert(!open_remote(l) && l->opening == 3);
+		assert(!signalling(l, 3, 23, (uint8_t[8]){0x53, 0, CID + 3, 0}, 8));
+		if (!i)
+			close_channel(l, 0x53, 3);
+		assert(!signalling(l, 1, 13, gone, 6));
+		assert(!l->opening && !l->channels[3].remote && l->remote_at && speaker_open());
+		flush(l);
+	}
+	assert(!signalling(l, 1, 13, gone, 6) && signalling(l, 1, 12, gone, 6) == -EPROTONOSUPPORT);
+	open_channel(l, 0x17, 0x60, 3);
+	free(l);
+	speaker_reset();
+	remote_closed();
+}
+
 /* Joined bands carry (L+R)/2 and (L-R)/2. Inspect the actual scale-factor
  * nibbles, independently of the decoder and of the bit allocation. */
 static void test_joint_levels(void) {
@@ -1299,6 +1326,7 @@ int main(void) {
 	test_speaker_volume();
 	test_speaker_plain();
 	test_speaker_opens();
+	test_remote_closed_early();
 	test_speaker_records();
 	test_joint_levels();
 	test_half_rate();
