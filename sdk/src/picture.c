@@ -77,9 +77,12 @@ static int wrap_open(const char *path, const void *data, size_t len,
 	if (!out)
 		return -EINVAL;
 	*out = NULL;
-	if (!o || (!path && !data) || o->mode > FW89_PICTURE_MODE_FAST ||
+	if (!o || (!path && !data) || o->mode > FW89_PICTURE_MODE_THUMBNAIL ||
 	        (o->crop_enabled && (!o->crop.width || !o->crop.height)))
 		return -EINVAL;
+	static const uint32_t flags[] = {[FW89_PICTURE_MODE_PREVIEW] = PIC_OPEN_PREVIEW,
+	        [FW89_PICTURE_MODE_FAST] = PIC_OPEN_NATIVE,
+	        [FW89_PICTURE_MODE_THUMBNAIL] = PIC_OPEN_THUMB | PIC_OPEN_STILL};
 	struct wrap *w = calloc(1, sizeof(*w));
 	if (!w)
 		return -ENOMEM;
@@ -87,8 +90,7 @@ static int wrap_open(const char *path, const void *data, size_t len,
 	w->context = o->context;
 	struct pic_opts po = {.max_w = o->max_width, .max_h = o->max_height,
 	        .bg = o->background_rgb, .progress = o->progress ? report_progress : NULL,
-	        .ctx = w, .flags = o->mode == FW89_PICTURE_MODE_FAST ? PIC_OPEN_NATIVE
-	                         : o->mode == FW89_PICTURE_MODE_PREVIEW ? PIC_OPEN_PREVIEW : 0};
+	        .ctx = w, .flags = flags[o->mode]};
 	if (o->crop_enabled) {
 		po.crop.x = o->crop.x;
 		po.crop.y = o->crop.y;

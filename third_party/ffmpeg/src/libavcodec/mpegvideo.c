@@ -366,8 +366,9 @@ av_cold int ff_mpv_common_init(MpegEncContext *s)
         return AVERROR(EINVAL);
     }
 
+    /* FW89: max_pixels holds before the tables for this size are allocated. */
     if ((s->width || s->height) &&
-        av_image_check_size(s->width, s->height, 0, s->avctx))
+        av_image_check_size2(s->width, s->height, s->avctx->max_pixels, AV_PIX_FMT_NONE, 0, s->avctx))
         return AVERROR(EINVAL);
 
     dsp_init(s);

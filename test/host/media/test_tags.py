@@ -85,6 +85,46 @@ class TagFixtures(unittest.TestCase):
         path.write_bytes(header + b"((r2@0)@0)\r\nEND:IMELODY\r\n")
         self.assertNotEqual(self.dump(path.name, {})[0], 0)
 
+    def test_imelody_name(self):
+        path = self.dir / "name.imy"
+
+        def title(name, legacy):
+            path.write_bytes(
+                b"BEGIN:IMELODY\r\nVERSION:1.2\r\nFORMAT:CLASS1.0\r\nNAME:" + name
+                + b"\r\nBEAT:120\r\nMELODY:c2\r\nEND:IMELODY\r\n")
+            return self.dump(path.name, {"legacy": legacy})[1]["title"]
+
+        self.assertEqual(title("Мелодия".encode("cp1251"), "cp1251"), "Мелодия")
+        self.assertEqual(title("Müller".encode("latin1"), "latin1"), "Müller")
+        self.assertEqual(title("Мелодия".encode(), "latin1"), "Мелодия")
+        # Cut at 63 bytes, inside a letter.
+        for legacy in ("latin1", "cp1251"):
+            self.assertEqual(title(("Щ" * 80).encode(), legacy), "Щ" * 31)
+            self.assertEqual(title(("x" + "語" * 40).encode(), legacy), "x" + "語" * 20)
+        self.assertEqual(title(("Щ" * 80).encode("cp1251"), "cp1251"), "Щ" * 63)
+
+    def test_cut_titles(self):
+        """Fields of a fixed size, as programs fill them: cut at a byte, also inside a letter."""
+        path = self.dir / "cut.mp3"
+
+        def title(tag, legacy="cp1251"):
+            path.write_bytes((self.dir / "id3v23-cp1251.mp3").read_bytes()[-2000:] + tag)
+            return self.dump(path.name, {"legacy": legacy})[1]["title"]
+
+        def v1(text):
+            return b"TAG" + text[:30].ljust(125, b"\0")
+
+        self.assertEqual(title(v1(("x" + "Щ" * 30).encode())), "x" + "Щ" * 14)
+        self.assertEqual(title(v1(("語" * 9 + "😀").encode())), "語" * 9)
+        self.assertEqual(title(v1("Её Я".encode("cp1251"))), "Её Я")
+        self.assertEqual(title(v1(("Щ" * 30).encode("cp1251"))), "Щ" * 30)
+        self.assertEqual(title(v1(("e" * 29 + "é").encode("latin1")), "latin1"), "e" * 29 + "é")
+        midi = self.dir / "cut.mid"
+        name = ("x" + "Щ" * 40).encode()
+        track = b"\0\xff\x03" + bytes([len(name)]) + name + b"\0\x90\x40\x40\x60\x80\x40\0\0\xff\x2f\0"
+        midi.write_bytes(b"MThd\0\0\0\6\0\0\0\1\0\x60MTrk" + len(track).to_bytes(4, "big") + track)
+        self.assertEqual(self.dump(midi.name, {"legacy": "cp1251"})[1]["title"], "x" + "Щ" * 31)
+
     def test_fixtures(self):
         for e in self.entries:
             if e["hostile"]:

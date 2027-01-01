@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* The worker owns a snapshot. It never reads a live directory listing or draws on the UI. */
+/* The worker owns a snapshot. It never reads a live directory listing or draws on the UI. What it
+ * works on is freed by whoever is last, the folder or the worker: a read can take long. */
 #include <fw89/system/video.h>
 #include <errno.h>
 #include <pthread.h>
@@ -31,7 +32,7 @@ struct grid {
 	int cell_w, cell_h; /* of the narrowest column */
 	bool busy, valid;
 	pthread_t thread;
-	int timer;
+	atomic_int refs, timer;
 	atomic_uint ready;
 	atomic_bool cancel, done;
 	struct metadata *meta;
@@ -66,31 +67,41 @@ static void video(struct grid *g, struct tile *t, int box_w, int box_h) {
 	fw89_video_close(v);
 }
 static void picture(struct grid *g, struct tile *t, int box_w, int box_h) {
-	struct fw89_picture_info info;
-	bool sideways = !fw89_picture_get_info(t->path, &info) && info.quarter_turns % 2;
-	struct fw89_picture_options o = {.max_width = sideways ? box_h : box_w,
-	        .max_height = sideways ? box_w : box_h,
+	struct fw89_picture_options o = {.max_width = box_w,
+	        .max_height = box_h,
 	        .background_rgb = 0xffffff,
 	        .progress = progress,
 	        .context = g,
-	        .mode = FW89_PICTURE_MODE_PREVIEW};
+	        .mode = FW89_PICTURE_MODE_THUMBNAIL};
 	struct fw89_picture *p = NULL;
-	if (fw89_picture_open(t->path, &o, &p) && !atomic_load(&g->cancel)) {
-		o.mode = 0;
-		fw89_picture_open(t->path, &o, &p);
-	}
-	if (!p)
+	if (fw89_picture_open(t->path, &o, &p))
 		return;
-	if (p->width <= o.max_width && p->height <= o.max_height) {
-		size_t bytes = p->width * p->height * 2;
-		t->w = p->width;
-		t->h = p->height;
-		t->turn = p->info.quarter_turns & 3;
-		t->pixels = malloc(bytes);
-		if (t->pixels)
-			memcpy(t->pixels, p->pixels, bytes);
-	}
+	size_t bytes = p->width * p->height * 2;
+	t->w = p->width;
+	t->h = p->height;
+	t->turn = p->info.quarter_turns & 3;
+	t->pixels = malloc(bytes);
+	if (t->pixels)
+		memcpy(t->pixels, p->pixels, bytes);
 	fw89_picture_close(p);
+}
+static void clear(struct grid *g) {
+	for (unsigned i = 0; i < PAGE; i++)
+		free(g->tiles[i].pixels);
+	memset(g->tiles, 0, sizeof(g->tiles));
+	if (g->meta)
+		for (unsigned i = 0; i < g->count; i++)
+			free(g->meta[i].name);
+	free(g->meta);
+	g->meta = NULL;
+	g->valid = false;
+	g->shown = 0;
+}
+static void put(struct grid *g) {
+	if (atomic_fetch_sub(&g->refs, 1) == 1) {
+		clear(g);
+		free(g);
+	}
 }
 static void *worker(void *ctx) {
 	struct grid *g = ctx;
@@ -118,19 +129,8 @@ static void *worker(void *ctx) {
 		}
 	atomic_store(&g->done, true);
 	fw89_app_post(g->timer);
+	put(g);
 	return NULL;
-}
-static void clear(struct grid *g) {
-	for (unsigned i = 0; i < PAGE; i++)
-		free(g->tiles[i].pixels);
-	memset(g->tiles, 0, sizeof(g->tiles));
-	if (g->meta)
-		for (unsigned i = 0; i < g->count; i++)
-			free(g->meta[i].name);
-	free(g->meta);
-	g->meta = NULL;
-	g->valid = false;
-	g->shown = 0;
 }
 static void tick(void *ctx) {
 	struct grid *g = ctx;
@@ -184,6 +184,7 @@ static void start(struct grid *g) {
 	pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
 	pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
 	pthread_attr_setschedparam(&attr, &sp);
+	atomic_fetch_add(&g->refs, 1);
 	int err = pthread_create(&g->thread, &attr, worker, g);
 	if (err == EPERM) {
 		pthread_attr_setinheritsched(&attr, PTHREAD_INHERIT_SCHED);
@@ -192,6 +193,7 @@ static void start(struct grid *g) {
 	pthread_attr_destroy(&attr);
 	g->busy = !err;
 	if (err) {
+		atomic_fetch_sub(&g->refs, 1);
 		fw89_timer_stop(g->timer);
 		g->timer = 0;
 		clear(g);
@@ -211,18 +213,26 @@ void files_grid_stop(struct files_folder *d) {
 	if (!g)
 		return;
 	if (g->busy) {
+		struct files *f = d->screen ? files_of(d->screen) : NULL;
 		atomic_store(&g->cancel, true);
-		pthread_join(g->thread, NULL);
+		/* While the folder stays in front a video is about to open, which needs the memory. */
+		if (f && f->front == d->screen)
+			pthread_join(g->thread, NULL);
+		else
+			pthread_detach(g->thread);
 		fw89_timer_stop(g->timer);
+		g->timer = 0;
 	}
-	clear(g);
 	fw89_surface_destroy(g->surface);
-	free(g);
+	put(g);
 	d->grid = NULL;
 }
 static struct grid *get(struct files_folder *d) {
-	if (!d->grid)
+	if (!d->grid) {
 		d->grid = calloc(1, sizeof(*d->grid));
+		if (d->grid)
+			d->grid->refs = 1;
+	}
 	if (d->grid)
 		d->grid->folder = d;
 	return d->grid;

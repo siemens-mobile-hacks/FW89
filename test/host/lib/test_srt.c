@@ -662,6 +662,26 @@ static void test_render(void) {
 	CHECK(ms >= SRT_ENDLESS_MS && ms <= SRT_ENDLESS_MS + 6996 && ms % 6996 == 0);
 	CHECK_INT(srt_render_length((const uint8_t *)empty, 2), 0);
 
+	/* Passes of commands alone, as many as an event may follow, before each of the shortest notes. */
+	static uint16_t loop[16384];
+	size_t at = 0;
+	loop[at++] = SRT_MARKER;
+	loop[at++] = 0;
+	while (at < 16380) {
+		loop[at++] = SRT_DROP_LOOP;
+		loop[at++] = 0;
+	}
+	loop[at++] = 1000;
+	loop[at++] = 1;
+	loop[at++] = SRT_REPEAT;
+	loop[at++] = 0xFFFF;
+	ms = srt_render_length((const uint8_t *)loop, at);
+	CHECK(ms >= 4 * 100 && ms <= 4 * 200);
+	srt_render_init(&r, (const uint8_t *)loop, at, 8000);
+	CHECK_INT(srt_render_seek(&r, SRT_RENDER_MAX_MS), ms);
+	CHECK(r.reader.commands <= SRT_RENDER_MAX_COMMANDS + at);
+	CHECK_INT(srt_render(&r, pcm, 64), 0);
+
 	/* Whatever the words are, it ends within its limit and stays inside the buffer. */
 	unsigned int seed = 1;
 	for (int round = 0; round < 300; round++) {

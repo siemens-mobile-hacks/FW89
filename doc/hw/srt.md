@@ -170,7 +170,8 @@ CX75's commands are the same with either). Differences, all deliberate:
 from subtitles by the magic `SRTF`), open and play in Music and Files like other music, from the library as well, and can be a
 ringtone. `lib/srt/render.c` makes PCM of it: each voice a square wave as the ringer makes it,
 without the overtones above half the rate, the notes with fact 14's lengths. A tone without an end
-plays for 20 s to the end of a pass. So it has the volume, the equalizer, the headset and Bluetooth
+plays for 20 s to the end of a pass. Any tone ends after a million commands: a damaged file can loop
+over thousands of them for each note. So it has the volume, the equalizer, the headset and Bluetooth
 of any track; only `AUDIOD_REQ_SRT` and the call tones use the generator and the ringer. The 42
 tones of the phone's own table are offered where a ringtone is chosen; their path is `stock:N`
 (`AUDIOD_STOCK_TONE`, [audiod.md](../audiod.md)).

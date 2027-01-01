@@ -129,10 +129,11 @@ and the file is read once.
 - **Another client that takes audiod**, or a call, leaves the video playing silently on the system
   clock. The next Play or seek starts the sound again with a new feed, Play from the key frame at or
   before the position, unless another app's track is playing or audiod refuses it (a call).
-- **A new sample rate or profile** in the middle of a transport stream's AAC or MP3: audiod plays one
-  format a track, so the feed plays out and a new one starts. Three packets in a row must agree; a
-  single different one is damage and is left out. If audiod stops for another reason, the picture
-  plays on without sound.
+- **A new sample rate, profile or number of channels** in the middle of a file, as in joined
+  transport and program streams: audiod plays one format a track, so the feed plays out and a new one
+  starts. Three packets in a row must agree, or three decoded blocks where the player decodes the
+  sound; a single different one is damage and is left out. If audiod stops for another reason, the
+  picture plays on without sound, on the system clock from where it is.
 - **A video that fails** pauses its track, so the sound doesn't play on.
 - **Reserves:** a feed keeps 600 ms of PCM ahead before audiod lowers its decoder's priority (a
   music file 300 ms). Sound the engine decodes itself runs 150 ms ahead of the picture, or 300 ms at
@@ -264,6 +265,11 @@ rest of the phone, in blocks of any size. Otherwise the clip is refused, and the
 
 - **Not enough memory** (`-ENOMEM`, on the console `no room now`): it would play with the other apps
   closed. The centre key tries again.
+- **A stream larger than its container says** is held to a limit, because the estimate is made from the
+  container's size (for H.264 the SPS's as well). The decoder's `max_pixels` (`pixel_limit()` in
+  `engine.c`) is that size, or two or four times as much if there is room for it. Larger pictures
+  aren't decoded. FFmpeg patch 0028 checks it for MPEG-1, MPEG-2, MPEG-4 and H.263 before their
+  tables are allocated.
 - **Video too large** (`-EFBIG`, `too large`): it needs more than the phone ever has, which is the whole
   heap less what is in use when a clip opens and no other app runs (`vmem_ever_fits()`):
 

@@ -11,6 +11,7 @@
 
 #include <fw89/fw89.h>
 #include <fw89/system/store.h>
+#include <mediad/picture.h>
 #include <tags/tags.h>
 
 /* The 8 MiB S66 RAM image has no video app and fewer codecs. */
@@ -79,7 +80,7 @@ int fw89_file_open_in_app(const char *path) {
 	/* A name that says nothing: the file's first bytes may. */
 	if (kind == FW89_FILE_OTHER && FULL_MEDIA && !fw89_video_probe(path))
 		kind = FW89_FILE_VIDEO;
-	if (kind == FW89_FILE_OTHER && !fw89_picture_get_info(path, &(struct fw89_picture_info){0}))
+	if (kind == FW89_FILE_OTHER && !pic_probe_still(path, &(struct pic_info){0}))
 		kind = FW89_FILE_PICTURE;
 	if (kind == FW89_FILE_VIDEO && tags_sound_only(path))
 		kind = FW89_FILE_AUDIO;

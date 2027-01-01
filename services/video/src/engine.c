@@ -670,7 +670,8 @@ static bool asc_fields(const uint8_t *asc, int len, unsigned *aot, unsigned *sfi
 	if (*aot == 5 || *aot == 29) /* explicit SBR: the core's object type follows; the decoder
 	                                finds SBR in the stream itself */
 		*aot = 2;
-	return *sfi != 15 && *aot >= 1 && *aot <= 4 && *ch >= 1 && *ch <= 2;
+	return *sfi < sizeof(adts_rates) / sizeof(adts_rates[0]) && *aot >= 1 && *aot <= 4 &&
+	       *ch >= 1 && *ch <= 2;
 }
 
 /* The ADTS header's fixed part from the AudioSpecificConfig. */
@@ -910,7 +911,11 @@ static uint8_t feed_format(enum akind k) {
 	}
 }
 
-static void audio_fail(struct video *v) {
+/* The sound ends here. The picture goes on by the system's clock from AT, media ms; -1 when no
+   clock ran yet. */
+static void audio_fail(struct video *v, int64_t at) {
+	if (at >= 0)
+		clock_set_system(v, at);
 	v->a.failed = true;
 	pthread_mutex_lock(&v->mu);
 	v->info.sound = false;
@@ -926,12 +931,20 @@ static bool feed_open(struct video *v) {
 
 	v->a.feed = audiod_feed_create(FEED_CAP, &fi);
 	if (!v->a.feed || (hl && audiod_feed_put(v->a.feed, h, hl, NULL, 0) < 0)) {
-		audio_fail(v);
+		audio_fail(v, clock_now(v));
 		return false;
 	}
 	v->aclk_ms = v->a.start_ms;
 	v->aclk_valid = false;
 	return true;
+}
+
+/* A packet or block of another FORMAT than the feed's: true once so many came in a row that the
+   stream has changed. Fewer are damage. */
+static bool new_format(struct video *v, uint32_t format) {
+	v->a.new_n = format == v->a.new_format ? v->a.new_n + 1 : 1;
+	v->a.new_format = format;
+	return v->a.new_n >= NEW_FORMAT_N;
 }
 
 /* Write each decoded block while its samples are still available. Stage
@@ -940,6 +953,8 @@ static void pcm_block(void *ctx, const int16_t *pcm, int frames, uint32_t rate, 
 	struct video *v = ctx;
 	int channels = vpcm_channels(v->a.dec);
 
+	if (v->a.failed || v->a.changing)
+		return;
 	if (!v->a.have_start) {
 		v->a.ch = (uint8_t)channels;
 		int64_t ms = ts_ms(v, v->as, pts);
@@ -949,12 +964,11 @@ static void pcm_block(void *ctx, const int16_t *pcm, int frames, uint32_t rate, 
 	}
 	/* The WAV header already describes the feed. Never read a mono block as stereo. */
 	if (rate != v->a.rate || channels != v->a.ch) {
-		if (v->a.feed)
-			audiod_feed_end(v->a.feed);
-		audio_fail(v);
+		v->a.changing = new_format(v, rate << 8 | (uint32_t)channels);
 		return;
 	}
-	if (v->a.failed || (!v->a.feed && !feed_open(v)))
+	v->a.new_n = 0;
+	if (!v->a.feed && !feed_open(v))
 		return;
 	size_t bytes = (size_t)frames * channels * 2;
 	v->a.pcm_frames += frames;
@@ -1008,7 +1022,7 @@ static bool audio_accept(struct video *v, const AVPacket *p) {
 	}
 	if (v->a.kind == A_PCM) {
 		vpcm_decode(v->a.dec, p, pcm_block, v);
-		return true;
+		return !v->a.changing;
 	}
 
 	uint8_t h[7];
@@ -1035,14 +1049,8 @@ static bool audio_accept(struct video *v, const AVPacket *p) {
 		if (!feed_open(v))
 			return false;
 	} else if (format && v->a.format && format != v->a.format) {
-		/* One such packet is damage. */
-		v->a.new_n = format == v->a.new_format ? v->a.new_n + 1 : 1;
-		v->a.new_format = format;
-		if (v->a.new_n < NEW_FORMAT_N)
-			return true;
-		audiod_feed_end(v->a.feed);
-		v->a.changing = true;
-		return false;
+		v->a.changing = new_format(v, format);
+		return !v->a.changing;
 	}
 	if (format) {
 		v->a.format = format;
@@ -1080,10 +1088,17 @@ static void audio_flush(struct video *v) {
 			if (r < 0)
 				return;
 		}
-		if (!v->aq.n || !audio_accept(v, v->aq.p[v->aq.head]))
+		if (v->a.changing) {
+			audiod_feed_end(v->a.feed);
 			return;
-		AVPacket *p = q_pop(&v->aq);
-		av_packet_free(&p);
+		}
+		if (!v->aq.n)
+			return;
+		if (audio_accept(v, v->aq.p[v->aq.head])) {
+			AVPacket *p = q_pop(&v->aq);
+			av_packet_free(&p);
+		} else if (!v->a.changing)
+			return;
 	}
 }
 
@@ -1133,7 +1148,7 @@ static void audio_start(struct video *v) {
 	int err = audiod_call(v, AUDIOD_REQ_FEED, &m, sizeof(m.u.feed), &st);
 	if (err) {
 		v->a.lost = err == -EBUSY; /* a call or a recording */
-		audio_fail(v);
+		audio_fail(v, clock_now(v));
 		return;
 	}
 	v->a.started = true;
@@ -1206,9 +1221,8 @@ static void audio_poll(struct video *v) {
 		/* Someone else's track took audiod: go on without sound, from where the picture was
 		 * when we asked. audiod opening that track can keep the answer for a while, and the
 		 * picture would skip that long. */
-		clock_set_system(v, asked_at);
 		v->a.lost = true;
-		audio_fail(v);
+		audio_fail(v, asked_at);
 		return;
 	}
 	if (st.underruns != v->a.underruns) {
@@ -1239,7 +1253,7 @@ static void audio_poll(struct video *v) {
 			v->a.done = true;
 		} else {
 			/* audiod found nothing more to decode. A full feed must not hold the picture. */
-			audio_fail(v);
+			audio_fail(v, clock_now(v));
 		}
 		return;
 	}
@@ -2285,9 +2299,8 @@ static void rung_poll(struct video *v) {
 
 static void do_play(struct video *v, bool play) {
 	if (v->a.started && !v->a.failed && !v->a.done && !audio_ours(v)) {
-		clock_to_system(v);
 		v->a.lost = true;
-		audio_fail(v);
+		audio_fail(v, clock_now(v));
 	}
 	/* The feed's sound went with its track: a new feed, from the key frame before. */
 	if (play && v->a.failed && v->a.lost && audio_free(v))
@@ -2734,6 +2747,30 @@ static bool open_extra(struct video *v) {
 	return !v->extra_err;
 }
 
+/* The largest picture the decoder may take. A container can say less than its stream has: up to
+   four times as much plays if there is room for it. */
+static int64_t pixel_limit(const struct vmem_stream *es) {
+	int64_t most = (int64_t)((es->w + 63) & ~63) * ((es->h + 63) & ~63);
+
+	if (es->sps) {
+		int64_t coded = (int64_t)es->sps->mb_w * es->sps->mb_h * 256;
+		return coded > most ? coded : most;
+	}
+	for (int more = 4; more > 1; more /= 2) {
+		struct vmem_stream larger = *es;
+		struct vmem m;
+		larger.h *= more;
+		vmem_estimate(&larger, FEED_CAP, &m);
+		if (room_for(&m, HELD_AT_CHECK)) {
+			most *= more;
+			break;
+		}
+	}
+	/* FFmpeg holds the buffer for a picture's edges, 280 lines, to the limit as well. */
+	int64_t least = (int64_t)(es->w + 256) * 280;
+	return most > least ? most : least;
+}
+
 static int open_streams(struct video *v, const char *path) {
 	const AVCodec *vcodec = NULL;
 	bool probed;
@@ -2870,6 +2907,7 @@ static int open_streams(struct video *v, const char *path) {
 		v->vc->pkt_timebase = v->ic->streams[v->vs]->time_base;
 		v->vc->lowres = lowres;
 		v->vc->thread_count = 1;
+		v->vc->max_pixels = pixel_limit(&es);
 		if (vp->codec_id == AV_CODEC_ID_MSVIDEO1 && vp->width <= 320 && vp->height <= 320)
 			v->changes = malloc(2 * sizeof(*v->changes));
 		v->vc->flags2 |= AV_CODEC_FLAG2_FAST;

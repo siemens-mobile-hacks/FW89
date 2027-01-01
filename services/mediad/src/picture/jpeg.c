@@ -264,34 +264,47 @@ out:
 	return ret;
 }
 
-int pic_jpeg(struct pic_job *j) {
-	size_t peak = 0;
-	int ret = -EFBIG;
-	j->src->want_ahead = !(j->o->flags & PIC_OPEN_PREVIEW);
-	if (!(j->o->flags & PIC_OPEN_PREVIEW)) {
-		ret = decode(j, false, &peak);
-		j->p->mem_peak = (uint32_t)(peak + (size_t)j->p->w * j->p->h * 2);
-		if (ret != -EFBIG || j->crop)
-			return ret;
-	}
-	if (!j->ex.thumb_len)
-		return j->o->flags & PIC_OPEN_PREVIEW ? -ENOENT : ret;
-	/* Too large, or asked for: the Exif thumbnail, into a copy no larger than itself. */
+/* The Exif thumbnail, into a copy no larger than itself; bad if there is none that decodes. */
+static int exif_thumb(struct pic_job *j, int bad) {
 	struct pic_src *s = j->src;
+	const uint64_t base = s->base, size = s->size;
+	const uint32_t w = j->p->w, h = j->p->h;
+	size_t peak = 0;
+	if (!j->ex.thumb_len)
+		return bad;
 	s->base = j->ex.thumb_off;
 	s->size = j->ex.thumb_len;
 	s->pos = s->len = s->at = 0;
-	uint32_t w = j->p->w, h = j->p->h;
-	ret = decode(j, true, &peak);
+	int ret = decode(j, true, &peak);
 	if (peak + (size_t)j->tw * j->th * 2 > j->p->mem_peak)
 		j->p->mem_peak = (uint32_t)(peak + (size_t)j->tw * j->th * 2);
-	if (ret != 0) {
-		j->p->w = w;
-		j->p->h = h;
-		if (j->o->flags & PIC_OPEN_PREVIEW)
-			return ret == -ECANCELED || ret == -EIO ? ret : -ENOENT;
-		return ret == -ECANCELED || ret == -EIO ? ret : -EFBIG;
+	if (ret == 0) {
+		j->p->info.flags |= PIC_F_PREVIEW;
+		return 0;
 	}
-	j->p->info.flags |= PIC_F_PREVIEW;
-	return 0;
+	j->p->w = w;
+	j->p->h = h;
+	s->base = base;
+	s->size = size;
+	s->pos = s->len = s->at = 0;
+	return ret == -ECANCELED || ret == -EIO ? ret : bad;
+}
+
+int pic_jpeg(struct pic_job *j) {
+	const uint32_t flags = j->o->flags;
+	size_t peak = 0;
+	int ret;
+	if (flags & PIC_OPEN_PREVIEW)
+		return exif_thumb(j, -ENOENT);
+	if ((flags & PIC_OPEN_THUMB) && !j->crop) {
+		ret = exif_thumb(j, -ENOENT);
+		if (ret != -ENOENT)
+			return ret;
+	}
+	j->src->want_ahead = true;
+	ret = decode(j, false, &peak);
+	j->p->mem_peak = (uint32_t)(peak + (size_t)j->p->w * j->p->h * 2);
+	if (ret != -EFBIG || j->crop)
+		return ret;
+	return exif_thumb(j, ret); /* too large */
 }

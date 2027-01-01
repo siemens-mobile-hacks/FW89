@@ -883,6 +883,21 @@ class Engine(unittest.TestCase):
         self.assertGreaterEqual(frames[-1][1], 1900)
         self.assertGreater(frames[-1][0], 1500)
 
+    def test_reserved_aac_rate_plays_silent(self):
+        whole = make_clip('mp4-h264-baseline-aac', seconds=1, size='176x144').read_bytes()
+        # The AudioSpecificConfig: 5 bits of object type, 4 of the rate's index.
+        at = whole.index(b'\x05\x80\x80\x80', whole.index(b'esds')) + 5
+        for index in (13, 14):
+            with self.subTest(index):
+                bad = bytearray(whole)
+                bad[at] = (bad[at] & 0xF8) | index >> 1
+                bad[at + 1] = (bad[at + 1] & 0x7F) | (index & 1) << 7
+                path = WORK / 'rate-index.mp4'
+                path.write_bytes(bad)
+                kv, _, frames = self.play(path, '--limit', '10000', name='rate-index')
+                self.assertEqual((kv['sound'], kv['state']), ('0', '2'))
+                self.assertGreaterEqual(len(frames), 20)
+
     def test_pause_during_unsupported_audio_tail(self):
         path = WORK / 'audio-tail.mkv'
         ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=25:duration=0.12',
@@ -1219,8 +1234,8 @@ class Engine(unittest.TestCase):
         self.assertAlmostEqual(int(kv['out_frames']) / 44100, 3, delta=0.05)
 
     def test_sound_gains_channels(self):
-        # H7: mono FLAC blocks, then 7.1 ones of the same length. The feed was opened for mono:
-        # the picture goes on without sound.
+        # Mono FLAC blocks, then 7.1 ones of the same length. The feed was opened for mono: a
+        # new one takes the rest, mixed down.
         parts = []
         for ch, layout in ((1, 'mono'), (8, '7.1')):
             parts.append(WORK / f'gain{ch}.mka')
@@ -1233,9 +1248,43 @@ class Engine(unittest.TestCase):
                '-f', 'concat', '-i', str(WORK / 'gain.txt'), '-map', '0:v', '-map', '1:a',
                '-c:v', 'mpeg4', '-c:a', 'copy', str(path))
         kv, _, frames = self.play(path, '--limit', '10000')
-        self.assertEqual(kv['sound'], '1')
-        self.assertEqual(kv['sound_at_end'], '0')
+        self.assertEqual((kv['sound'], kv['sound_at_end'], kv['state']), ('1', '1', '2'))
         self.assertGreaterEqual(len(frames), 18)
+        self.assertAlmostEqual(int(kv['out_frames']) / int(kv['out_rate']), 2, delta=0.4)
+
+    def test_sound_changes_channels(self):
+        # A broadcast's AC-3 goes from stereo to mono and back: each part has its sound.
+        for a, b in ((2, 1), (1, 2)):
+            with self.subTest(f'{a} to {b}'):
+                parts = [self.part(f'ch-{ch}-{at}', 4, 48000, at, 'ac3', channels=ch)
+                         for ch, at in ((a, 0), (b, 4))]
+                self.check_joined(f'channels-{a}{b}', self.joined(f'channels-{a}{b}', *parts), 8,
+                                  shown=0.8)
+
+    def test_one_damaged_sound_block(self):
+        # One AC-3 frame whose header says mono in a stereo track: only its sound is missing.
+        # The picture starts after the sound here, on the sound's clock.
+        whole = WORK / 'ac3-whole.vob'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=25:duration=4',
+               '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=4',
+               '-c:v', 'mpeg2video', '-bf', '2', '-c:a', 'ac3', '-ac', '2', '-f', 'vob', str(whole))
+        data = whole.read_bytes()
+        at = [i for i in range(len(data) - 8) if data[i:i + 2] == b'\x0b\x77']
+        at = [i for i in at if data[i + 4:i + 6] == data[at[0] + 4:at[0] + 6]]
+        self.assertGreater(len(at), 100)
+        good = self.play(whole, '--limit', '15000')[2]
+        for part in (0.02, 0.2, 0.6):
+            with self.subTest(part):
+                bad, i = bytearray(data), at[int(len(at) * part)] + 6
+                self.assertEqual(bad[i] >> 5, 2)
+                bad[i] = (bad[i] & 0x1F) | 1 << 5
+                path = WORK / 'ac3-bad.vob'
+                path.write_bytes(bad)
+                kv, _, frames = self.play(path, '--limit', '15000', name='ac3-bad')
+                self.assertEqual((kv['sound_at_end'], kv['state']), ('1', '2'))
+                self.assertGreater(len(frames), len(good) * 0.8)
+                self.assertAlmostEqual(frames[-1][1], good[-1][1], delta=100)
+                self.assertAlmostEqual(int(kv['out_frames']) / 48000, 4, delta=0.15)
 
     def late_picture(self, name, start, codec):
         """A clip whose picture starts `start` s after its sound and lasts 1 s."""
@@ -1363,7 +1412,7 @@ class Engine(unittest.TestCase):
         self.assertEqual((kv['sound_at_end'], kv['state']), ('1', '2'))
         self.assertGreaterEqual(frames[-1][1], 5900)
 
-    def part(self, name, seconds, rate, offset, codec='aac', gop=25, ext='ts'):
+    def part(self, name, seconds, rate, offset, codec='aac', gop=25, ext='ts', channels=1):
         """A part of a joined MPEG stream, flashing and beeping, its times from offset s."""
         path = WORK / f'{name}.{ext}'
         ffmpeg('-f', 'lavfi', '-i',
@@ -1372,7 +1421,8 @@ class Engine(unittest.TestCase):
                '-f', 'lavfi', '-i',
                "aevalsrc='if(between(mod(t\\,1)\\,0.5\\,0.55)\\,0.8*sin(2*PI*1000*t)\\,0)'"
                f':s={rate}:d={seconds}', '-c:v', 'libx264' if ext == 'ts' else 'mpeg2video',
-               '-g', str(gop), '-sc_threshold', '0', '-c:a', codec, '-ar', str(rate), '-output_ts_offset', str(offset), str(path))
+               '-g', str(gop), '-sc_threshold', '0', '-c:a', codec, '-ar', str(rate), '-ac', str(channels),
+               '-output_ts_offset', str(offset), str(path))
         return path
 
     def joined(self, name, *parts):
@@ -1380,11 +1430,11 @@ class Engine(unittest.TestCase):
         path.write_bytes(b''.join(p.read_bytes() for p in parts))
         return path
 
-    def check_joined(self, name, path, seconds):
+    def check_joined(self, name, path, seconds, shown=0.9):
         """Every flash of the clip is shown with its beep, and the picture plays to the end."""
         kv, wav, frames = self.play(path, '--limit', str(seconds * 2000 + 10000), name=name)
         self.assertEqual((kv['sound_at_end'], kv['state']), ('1', '2'))
-        self.assertGreaterEqual(len(frames), seconds * 25 * 0.9)
+        self.assertGreaterEqual(len(frames), seconds * 25 * shown)
         self.assertAlmostEqual(frames[-1][1], seconds * 1000, delta=400)
         rate, beeps = beep_onsets(wav)
         self.assertEqual(len(beeps), seconds)

@@ -22,6 +22,7 @@ struct pic_src {
 	const struct pic_opts *o;
 	unsigned shown; /* the last progress passed on, per mille */
 	bool by_bytes;  /* progress follows the position (decoders without rows of their own) */
+	bool looking;   /* ahead of the decode: only asks whether it is cancelled */
 	uint8_t *buf;   /* head, or big once a second piece is read */
 	uint8_t *big;
 	bool want_ahead;         /* set by a decoder that reads its file through once */
