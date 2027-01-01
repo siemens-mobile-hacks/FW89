@@ -118,9 +118,9 @@ int main(int argc, char **argv) {
 		return 2;
 	work = argv[1];
 	char cmd[300];
-	snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir -p '%s'", work, work);
+	snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir -p '%s/calendar'", work, work);
 	CHECK(system(cmd) == 0);
-	snprintf(file, sizeof(file), "%s/calendar.events-v2", work);
+	snprintf(file, sizeof(file), "%s/calendar/events-v2", work);
 
 	static struct event ev[LIMIT + 1], got[LIMIT + 1];
 	for (unsigned i = 0; i <= LIMIT; i++) {
@@ -142,7 +142,7 @@ int main(int argc, char **argv) {
 
 	/* The file of an FW89 without reminders: its events get a new one's, and it stays. */
 	char v1[220], three[3 * EVENT_V1];
-	snprintf(v1, sizeof(v1), "%s/calendar.events-v1", work);
+	snprintf(v1, sizeof(v1), "%s/calendar/events-v1", work);
 	for (int i = 0; i < 3; i++)
 		memcpy(three + i * EVENT_V1, &ev[i], EVENT_V1);
 	unlink(file);

@@ -79,6 +79,8 @@ foreach(t notes calendar_app calculator_app cellmon archives_app pdfviewer_app f
 	add_executable(test_${t} test_${t}.c "${FW89_ROOT}/sdk/src/fs.c"
 		"${FW89_ROOT}/lib/safefile/src/safefile.c" "${FW89_ROOT}/lib/path/src/path.c")
 	set_target_properties(test_${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	string(REPLACE "_app" "" id ${t})
+	target_compile_definitions(test_${t} PRIVATE FW89_BUILTIN_APP="${id}")
 	target_include_directories(test_${t} PRIVATE "${FW89_ROOT}/apps/notes"
 		"${FW89_ROOT}/apps/settings" "${FW89_ROOT}/apps/organizer" "${FW89_ROOT}/apps/pdfviewer" "${FW89_ROOT}/apps/cellmon"
 		"${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src"
@@ -114,7 +116,7 @@ set_tests_properties(apps.test_tv PROPERTIES ENVIRONMENT
 add_executable(test_viewer_app test_viewer_app.c "${FW89_ROOT}/apps/viewer/tv.c")
 set_target_properties(test_viewer_app PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_viewer_app PRIVATE "${FW89_ROOT}/apps/viewer" "${FW89_ROOT}/sdk/include")
-target_compile_definitions(test_viewer_app PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_definitions(test_viewer_app PRIVATE FW89_BUILTIN_APP="viewer" _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 target_compile_options(test_viewer_app PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
 target_link_options(test_viewer_app PRIVATE ${APPS_SANITIZE})
 add_test(NAME apps.test_viewer_app COMMAND test_viewer_app "${CMAKE_CURRENT_BINARY_DIR}/work-viewer")

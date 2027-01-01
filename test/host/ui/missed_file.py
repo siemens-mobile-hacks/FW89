@@ -13,4 +13,6 @@ body = struct.pack("<II33s3xII", 0, 0, b"", MORE, 0)
 check = 2166136261
 for byte in body:
     check = (check ^ byte) * 16777619 & 0xFFFFFFFF
-pathlib.Path(sys.argv[1]).write_bytes(struct.pack("<II", 0x3153494D, check) + body)
+path = pathlib.Path(sys.argv[1])
+path.parent.mkdir(exist_ok=True)
+path.write_bytes(struct.pack("<II", 0x3153494D, check) + body)

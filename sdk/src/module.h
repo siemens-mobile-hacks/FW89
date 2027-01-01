@@ -7,6 +7,7 @@
 #pragma once
 
 #include <pthread.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -36,6 +37,12 @@ void module_thread_exit(void *value);
 /* The start address of a running module thread that started in [start, end); 0 for none. */
 uintptr_t module_thread_in(uintptr_t start, uintptr_t end);
 
+#define MODULE_ID_SIZE 64
+/* Whose code is at ADDR: the running console program's name whatever library of it calls, else the
+ * name of the module there, or a library's package. False for the firmware's own code. ADDR's
+ * module must be running; any thread, without waiting for a store job. */
+bool module_id_at(uintptr_t addr, char id[MODULE_ID_SIZE]);
+
 /* Its entry point's address (main, or the UI app's struct fw89_app_definition). */
 uintptr_t module_entry(const struct module *m);
 
@@ -53,7 +60,6 @@ void module_say(char *why, size_t len, const char *key, const char *name, long n
 uint8_t *module_read_file(const char *path, size_t max, size_t *len, int *err);
 
 #ifdef __NuttX__
-#include <stdbool.h>
 
 struct elfload_symbol;
 struct elfload_abi;
@@ -98,3 +104,5 @@ int store_relink_test(struct store_mount_times *t);
  * a new image: the modules to relink, or -EBUSY. */
 int store_relink_prepare(void);
 void store_close(const void *handle);
+/* module_id_at for the modules the store opened. */
+bool store_id_at(uintptr_t addr, char id[MODULE_ID_SIZE]);

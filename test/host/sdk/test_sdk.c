@@ -41,6 +41,7 @@
 #include "check.h"
 #include "internal.h"
 #include "jar_icons.h"
+#include "module.h"
 #include "sdk_port.h"
 
 /* The icons have a test of their own (test/host/apps/test_jar_icons.c). */
@@ -169,6 +170,169 @@ static void read_file(
 	}
 }
 
+static const char *caller; /* whose code calls, for fw89_app_get_path */
+bool module_id_at(uintptr_t addr, char id[MODULE_ID_SIZE]) {
+	CHECK(addr != 0);
+	snprintf(id, MODULE_ID_SIZE, "%s", caller ? caller : "");
+	return caller != NULL;
+}
+
+static void put(const char *path, const char *text) {
+	FILE *f = fopen(path, "w");
+	CHECK(f && fputs(text, f) >= 0);
+	if (f)
+		fclose(f);
+}
+
+static void holds(const char *path, const char *text) {
+	char buf[64] = "";
+	CHECK(fw89_file_read_all(path, buf, sizeof(buf) - 1) == (int)strlen(text));
+	CHECK_STR(buf, text);
+}
+
+/* Each app's own folder, and what SDK 1.0 kept beside the others' files. */
+static enum fw89_card_state card_state;
+enum fw89_card_state fw89_card_get_state(void) {
+	return card_state;
+}
+
+static void test_app_folders(void) {
+	char path[600], old[600], want[600];
+	struct stat sb;
+#define OWN(name) fw89_app_path_of("own", name, path, sizeof(path))
+#define AT(tail)  (snprintf(want, sizeof(want), "%s/own%s", apps_dir, tail), !strcmp(path, want))
+	CHECK(OWN("") == 0 && AT("") && !stat(path, &sb) && S_ISDIR(sb.st_mode));
+	CHECK(OWN("a/b/c.txt") == 0 && AT("/a/b/c.txt") && stat(path, &sb) != 0);
+	CHECK_INT(fw89_file_replace(path, "deep", 4), 0);
+	holds(path, "deep");
+	CHECK(OWN("x/y/") == 0 && AT("/x/y") && !stat(path, &sb) && S_ISDIR(sb.st_mode));
+	static const char *const bad[] = {"/", "/a", "a//b", "a//", ".", "..", "../b", "a/../b", "a/.",
+	        "a\\b"};
+	for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+		CHECK(OWN(bad[i]) == -EINVAL && !path[0]);
+	CHECK_INT(OWN(NULL), -EINVAL);
+	CHECK_INT(fw89_app_path_of("../own", "a", path, sizeof(path)), -EINVAL);
+	CHECK_INT(fw89_app_path_of("..", "a", path, sizeof(path)), -EINVAL);
+	CHECK_INT(fw89_app_path_of("own", "a", path, 0), -EINVAL);
+	CHECK_INT(OWN("a/b/c.txt/d"), -ENOTDIR);
+
+	/* The caller's folder; the firmware's own code has none. */
+	CHECK(fw89_app_get_path("a", path, sizeof(path)) == -ENOTSUP && !path[0]);
+	caller = "own";
+	CHECK(fw89_app_get_path("a/b/", path, sizeof(path)) == 0 && AT("/a/b"));
+	CHECK(fw89_app_get_path("../other/a", path, sizeof(path)) == -EINVAL && !path[0]);
+	caller = NULL;
+
+	/* A file, a folder and a replacement cut between its two steps move; a second look and a
+	   newer file leave what is there. */
+	snprintf(old, sizeof(old), "%s/own.state", apps_dir);
+	put(old, "old");
+	CHECK(OWN("state") == 0 && AT("/state") && access(old, F_OK));
+	holds(path, "old");
+	put(old, "stray");
+	CHECK(OWN("state") == 0 && !access(old, F_OK));
+	holds(path, "old");
+	unlink(old);
+	snprintf(old, sizeof(old), "%s/own.cache", apps_dir);
+	CHECK_INT(mkdir(old, 0777), 0);
+	snprintf(old, sizeof(old), "%s/own.cache/1", apps_dir);
+	put(old, "one");
+	CHECK(OWN("cache/1") == 0 && AT("/cache/1"));
+	holds(path, "one");
+	snprintf(old, sizeof(old), "%s/own.cut.~fw", apps_dir);
+	put(old, "whole");
+	CHECK(OWN("cut") == 0 && AT("/cut") && access(old, F_OK));
+	holds(path, "whole");
+	snprintf(old, sizeof(old), "%s/own.both.~fw", apps_dir);
+	put(old, "new");
+	snprintf(old, sizeof(old), "%s/own.both", apps_dir);
+	put(old, "kept");
+	CHECK(OWN("both") == 0 && access(old, F_OK));
+	holds(path, "kept");
+
+	/* All of them as the folder is made, and as it is asked for after a cut. */
+	snprintf(old, sizeof(old), "%s/many.1", apps_dir);
+	put(old, "1");
+	snprintf(old, sizeof(old), "%s/many.2.txt", apps_dir);
+	put(old, "2");
+	CHECK_INT(fw89_app_path_of("many", "other", path, sizeof(path)), 0);
+	snprintf(path, sizeof(path), "%s/many/1", apps_dir);
+	holds(path, "1");
+	snprintf(path, sizeof(path), "%s/many/2.txt", apps_dir);
+	holds(path, "2");
+	snprintf(old, sizeof(old), "%s/many.3", apps_dir);
+	put(old, "3");
+	CHECK_INT(fw89_app_path_of("many", "", path, sizeof(path)), 0);
+	snprintf(path, sizeof(path), "%s/many/3", apps_dir);
+	holds(path, "3");
+
+	/* With a card: a new app is there, one with files in the phone stays, and without it all
+	   are in the phone. An empty folder on either settles nothing. */
+	static char card[530];
+	snprintf(card, sizeof(card), "%s/card-apps", apps_dir);
+	sdk_port_set_card_dir(card);
+	card_state = FW89_CARD_MOUNTED;
+	CHECK_INT(fw89_app_path_of("fresh", "sub/a", path, sizeof(path)), 0);
+	snprintf(want, sizeof(want), "%s/fresh/sub/a", card);
+	CHECK(!strcmp(path, want));
+	CHECK_INT(fw89_file_replace(path, "card", 4), 0);
+	CHECK_INT(fw89_app_path_of("many", "1", path, sizeof(path)), 0);
+	holds(path, "1");
+	snprintf(want, sizeof(want), "%s/many/1", apps_dir);
+	CHECK(!strcmp(path, want));
+	snprintf(old, sizeof(old), "%s/flat.a", apps_dir);
+	put(old, "flat");
+	CHECK_INT(fw89_app_path_of("flat", "a", path, sizeof(path)), 0);
+	holds(path, "flat");
+	CHECK_INT(fw89_app_get_file_path("fresh", "a", path, sizeof(path)), 0);
+	snprintf(want, sizeof(want), "%s/fresh/a", apps_dir);
+	CHECK(!strcmp(path, want));
+	card_state = FW89_CARD_NONE;
+	CHECK_INT(fw89_app_path_of("fresh", "a", path, sizeof(path)), 0);
+	CHECK(!strcmp(path, want));
+	card_state = FW89_CARD_MOUNTED;
+	CHECK_INT(fw89_app_path_of("fresh", "sub/a", path, sizeof(path)), 0);
+	holds(path, "card");
+	if (geteuid()) {
+		CHECK_INT(chmod(card, 0500), 0);
+		CHECK_INT(fw89_app_path_of("locked", "a", path, sizeof(path)), 0);
+		snprintf(want, sizeof(want), "%s/locked/a", apps_dir);
+		CHECK(!strcmp(path, want));
+		CHECK_INT(chmod(card, 0700), 0);
+	}
+	card_state = FW89_CARD_NONE;
+	sdk_port_set_card_dir(NULL);
+
+	/* What is only read makes no folder, and still finds the old file. */
+	CHECK_INT(sdk_app_path_to_read("reads", "a", path, sizeof(path)), 0);
+	snprintf(want, sizeof(want), "%s/reads", apps_dir);
+	CHECK(access(want, F_OK));
+	snprintf(old, sizeof(old), "%s/reads.a", apps_dir);
+	put(old, "a");
+	CHECK_INT(sdk_app_path_to_read("reads", "a", path, sizeof(path)), 0);
+	holds(path, "a");
+
+	/* A drive that can't be written: the old file is read where it is. The folder's absence is
+	   the error of a write, not of the path. */
+	if (geteuid()) {
+		snprintf(old, sizeof(old), "%s/fixed.a", apps_dir);
+		put(old, "fixed");
+		CHECK_INT(chmod(apps_dir, 0500), 0);
+		CHECK(fw89_app_path_of("fixed", "a", path, sizeof(path)) != 0 || !strcmp(path, old));
+		CHECK_INT(chmod(apps_dir, 0700), 0);
+		CHECK_INT(fw89_app_path_of("fixed", "a", path, sizeof(path)), 0);
+		holds(path, "fixed");
+	}
+	/* The folder went while the app ran. */
+	CHECK_INT(fw89_app_path_of("gone", "sub/a", path, sizeof(path)), 0);
+	snprintf(old, sizeof(old), "%s/gone/sub", apps_dir);
+	CHECK_INT(rmdir(old), 0);
+	CHECK_INT(fw89_file_replace(path, "back", 4), 0);
+	holds(path, "back");
+#undef OWN
+#undef AT
+}
+
 static void test_files(void) {
 	char path[600], buf[64];
 	/* D113: the apps see the firmware's own root. */
@@ -185,16 +349,16 @@ static void test_files(void) {
 	CHECK_INT(FW89_DRIVE_COUNT, PLATFORM_DRIVES);
 	CHECK_INT(fw89_app_get_file_path("music", "queue.m3u8", path, sizeof(path)), 0);
 	snprintf(buf, sizeof(buf), "%s", path + strlen(apps_dir));
-	CHECK_STR(buf, "/music.queue.m3u8");
+	CHECK_STR(buf, "/music/queue.m3u8");
 	struct stat sb;
 	CHECK(stat(apps_dir, &sb) == 0 && S_ISDIR(sb.st_mode));
 	char longname[FW89_FILE_NAME_MAX_UTF16_UNITS + 1];
 	memset(longname, 'n', sizeof(longname) - 1);
-	longname[sizeof(longname) - 1 - 6] = '\0'; /* "music." and this: exactly the limit */
+	longname[sizeof(longname) - 1] = '\0'; /* exactly the limit */
 	CHECK_INT(fw89_app_get_file_path("music", longname, path, sizeof(path)), 0);
-	longname[sizeof(longname) - 1 - 6] = 'n';
-	longname[sizeof(longname) - 1 - 5] = '\0';
-	CHECK_INT(fw89_app_get_file_path("music", longname, path, sizeof(path)), -ENAMETOOLONG);
+	char toolong[sizeof(longname) + 1];
+	snprintf(toolong, sizeof(toolong), "%sn", longname);
+	CHECK_INT(fw89_app_get_file_path("music", toolong, path, sizeof(path)), -ENAMETOOLONG);
 	CHECK_INT(fw89_app_get_file_path("music", "sub/x", path, sizeof(path)), -EINVAL);
 	CHECK_INT(fw89_app_get_file_path("", "x", path, sizeof(path)), -EINVAL);
 	CHECK_INT(fw89_app_get_file_path("music", "x", path, 8), -ENAMETOOLONG);
@@ -341,8 +505,8 @@ static void test_audio(void) {
 	CHECK_INT(pb.volume, 4);
 	CHECK_INT(fw89_audio_play_file("/card/a.mp3", 0), -ENOSYS);
 	CHECK_INT(fw89_audio_set_equalizer(FW89_EQUALIZER_COUNT), -ERANGE);
-	CHECK_INT(fw89_sdk_version(), 0x10000);
-	CHECK_INT(FW89_SDK_VERSION, (1u << 16));
+	CHECK_INT(fw89_sdk_version(), 0x10001);
+	CHECK_INT(FW89_SDK_VERSION, (1u << 16) + 1);
 	fw89_microphone *cap = NULL;
 	CHECK_INT(fw89_microphone_start(FW89_MICROPHONE_RATE_8K, 1000, &cap), -ENOSYS);
 	CHECK_INT(fw89_microphone_start(FW89_MICROPHONE_RATE_16K, 1000, &cap), -ENOSYS);
@@ -718,6 +882,7 @@ int main(int argc, char *argv[]) {
 	sdk_port_init(NULL);
 	test_settings();
 	test_files();
+	test_app_folders();
 	test_surface();
 	test_audio();
 	test_sms_without_service();

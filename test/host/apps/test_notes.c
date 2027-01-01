@@ -31,6 +31,17 @@ int main(int argc, char **argv) {
 	snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir -p '%s'", work, work);
 	CHECK(system(cmd) == 0);
 	const struct fw89_app_definition *app = &fw89_app_notes;
+	/* Notes of firmware before SDK 1.1, one of them cut in its save, are in the list. */
+	char old[300];
+	snprintf(old, sizeof(old), "%s/notes.0.txt", work);
+	write_all(old, "older", 5);
+	snprintf(old, sizeof(old), "%s/notes.7.txt.tmp", work);
+	write_all(old, "cut", 3);
+	CHECK(app->create(&the_app) == 0 && count == 2 && is(0, "older"));
+	CHECK(read_note(7, text, sizeof(text)) == 0 && !strcmp(text, "cut"));
+	fw89_screen_pop(the_app.top);
+	for (unsigned id = 0; id < 8; id += 7)
+		CHECK(path(old, id) == 0 && unlink(old) == 0);
 	CHECK(app->create(&the_app) == 0);
 
 	/* OK on the empty list writes a note; a full memory is named, and the text stays. */

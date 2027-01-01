@@ -69,11 +69,14 @@ def main():
     package = ROOT / 'build/nano/nano.pkg89'
     with ZipFile(package) as archive:
         manifest = fw89pkg.binary_info(archive.read('modules/nano.bin'), 'nano')[0]
-        assert ('core', '0.103') in manifest['requires']
+        assert ('core', '1.1') in manifest['requires']
         assert 'firmware' not in manifest, 'Nano needs public SDK imports only'
     shutil.copy(package, data)
     for jar in ('hello.jar', 'rms.jar', 'bench.jar'):
         shutil.copy(ROOT / 'test/java' / jar, data)
+    # A game of Nano before 0.6.5
+    (data / 'nano/0123abcd').mkdir(parents=True, exist_ok=True)
+    (data / 'nano/0123abcd/state').write_bytes(b'old')
     run('tools/fw89.py', 'flash', '--board', 'el71', '--data-dir', data,
         '--no-samples', '--out', flash)
     try:
@@ -82,14 +85,15 @@ def main():
         phone_sleep(name, 3)
         send('fw89 terminal mirror', 'terminal: OK')
         send('fw89 terminal type install /data/nano.pkg89', r'terminal[|] nano installed', 90)
-        send('fw89 terminal type nano', 'terminal: OK')
+        send('fw89 terminal type open nano', 'terminal: OK')
         send('fw89 ui-state', 'ui-state: nano/main')
         shot('launcher')
         emu('key', 'f2')
         phone_sleep(name, 1)
-        send('fw89 terminal type nano /data/hello.jar', 'nano: started HelloMIDlet', 30)
+        send('fw89 terminal type open nano /data/hello.jar', 'nano: started HelloMIDlet', 30)
         send('fw89 ui-state', 'ui-state: nano/game')
         before = shot('hello')
+        send('fw89 fs ls /data/fw89var/apps/nano/0123abcd', 'state')
         emu('key', 'f3')
         phone_sleep(name, 1)
         send('fw89 ui-state', 'ui-state: nano/tools')

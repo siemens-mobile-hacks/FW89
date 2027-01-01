@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <pthread.h>
+#include <dirent.h>
 #include <strings.h>
 #include <unistd.h>
 #include <errno.h>
@@ -92,23 +93,214 @@ static int recover(fw89_file_update *u) {
 	return rename(u->ready, u->path) ? -errno : 0;
 }
 
-int fw89_app_get_file_path(const char *app_id, const char *name, char *buf, size_t len) {
-	if (!app_id || !*app_id || !name || !*name || !buf || strpbrk(name, "/\\") ||
-	        !strcmp(name, ".") || !strcmp(name, "..") || !strcmp(app_id, ".") ||
-	        !strcmp(app_id, "..") || strspn(app_id, "abcdefghijklmnopqrstuvwxyz"
-	                "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") != strlen(app_id))
+static int make_folder(const char *path) {
+	struct stat st;
+	return !stat(path, &st) && S_ISDIR(st.st_mode) ? 0 : safefile_mkdirs(path);
+}
+
+/* A full or read-only drive can still be read. */
+static bool unwritable(int err) {
+	return err == -EROFS || err == -ENOSPC;
+}
+
+static bool valid_id(const char *id) {
+	return id && *id && strcmp(id, ".") && strcmp(id, "..") &&
+	       strspn(id, "abcdefghijklmnopqrstuvwxyz"
+	                  "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") == strlen(id);
+}
+
+/* Each part of NAME, which may end in "/". */
+/* On the heap: a thread may have only the default 4 KiB of stack. */
+struct work {
+	char old[SAFEFILE_PATH_MAX], now[SAFEFILE_PATH_MAX];
+};
+
+static int check_name(const char *name, struct work *w) {
+	if (strchr(name, '\\'))
 		return -EINVAL;
-	if (fw89_file_name_utf16_units(app_id) + 1 + fw89_file_name_utf16_units(name) >
-	        FW89_FILE_NAME_MAX_UTF16_UNITS)
-		return -ENAMETOOLONG;
-	const char *dir = sdk_port_apps_dir();
-	int n = snprintf(buf, len, "%s/%s.%s", dir, app_id, name);
-	if (n < 0 || (size_t)n >= len) {
-		if (len)
-			buf[0] = 0;
+	while (*name) {
+		char *part = w->old;
+		size_t n = strcspn(name, "/");
+		if (!n || (n == 1 && name[0] == '.') || (n == 2 && name[0] == '.' && name[1] == '.'))
+			return -EINVAL;
+		if (n >= sizeof(w->old))
+			return -ENAMETOOLONG;
+		memcpy(part, name, n);
+		part[n] = 0;
+		if (fw89_file_name_utf16_units(part) > FW89_FILE_NAME_MAX_UTF16_UNITS)
+			return -ENAMETOOLONG;
+		name += n + (name[n] == '/');
+	}
+	return 0;
+}
+
+/*
+ * SDK 1.0 kept an app's files as "<apps>/<id>.<name>". PATH has the new form with the "/" after
+ * the ID at SLASH: what is there under the old name moves, with what an interrupted replacement
+ * left beside it. If it can't, PATH becomes the old one.
+ */
+static void adopt(char *path, size_t slash, struct work *w) {
+	static const char *const left[] = {".~fw", ".tmp"};
+	char *old = w->old, *now = w->now;
+	struct stat st;
+	size_t n = slash + 1 + strcspn(path + slash + 1, "/");
+	if (n == slash + 1 || n + sizeof(".~fw") > sizeof(w->old))
+		return;
+	memcpy(now, path, n);
+	now[n] = 0;
+	memcpy(old, now, n + 1);
+	old[slash] = '.';
+	if (!stat(now, &st))
+		return;
+	bool whole = !stat(old, &st);
+	for (unsigned i = 0; i < 2; i++) {
+		strcpy(old + n, left[i]);
+		strcpy(now + n, left[i]);
+		if (stat(old, &st))
+			continue;
+		if (whole) {
+			unlink(old);
+			continue;
+		}
+		now[slash] = 0;
+		int err = make_folder(now);
+		now[slash] = '/';
+		if (err || rename(old, now))
+			path[slash] = '.';
+	}
+	if (!whole)
+		return;
+	old[n] = now[n] = 0;
+	now[slash] = 0;
+	int err = make_folder(now);
+	now[slash] = '/';
+	/* Another thread may have moved it meanwhile. */
+	if ((err || rename(old, now)) && stat(now, &st))
+		path[slash] = '.';
+}
+
+/* Moves all of ID's old files, for apps that list their folder FOLDER. */
+static void adopt_all(const char *id, const char *folder, struct work *w) {
+	char *old = w->old, *now = w->now;
+	size_t n = strlen(id);
+	struct stat st;
+	bool moved = true;
+	/* A directory that changes while it is read may hide an entry: again until none is left. */
+	for (unsigned pass = 0; moved && pass < 8; pass++) {
+		moved = false;
+		DIR *dir = opendir(sdk_port_apps_dir());
+		const struct dirent *e;
+		while (dir && (e = readdir(dir))) {
+			if (strncmp(e->d_name, id, n) || e->d_name[n] != '.' || !e->d_name[n + 1])
+				continue;
+			int a = snprintf(old, sizeof(w->old), "%s/%s", sdk_port_apps_dir(), e->d_name);
+			int b = snprintf(now, sizeof(w->now), "%s/%s", folder, e->d_name + n + 1);
+			if (a < (int)sizeof(w->old) && b < (int)sizeof(w->now) && stat(now, &st))
+				moved |= !rename(old, now);
+		}
+		if (dir)
+			closedir(dir);
+	}
+}
+
+/* Whether DIR has an entry, or with ID one of its old files. */
+static bool holds_files(const char *dir, const char *id) {
+	size_t n = id ? strlen(id) : 0;
+	bool found = false;
+	DIR *d = opendir(dir);
+	const struct dirent *e;
+	while (d && !found && (e = readdir(d)))
+		found = id ? !strncmp(e->d_name, id, n) && e->d_name[n] == '.' && e->d_name[n + 1]
+		           : strcmp(e->d_name, ".") && strcmp(e->d_name, "..");
+	if (d)
+		closedir(d);
+	return found;
+}
+
+/* The card for an app that has files there or none at all, else the phone's memory. */
+static const char *home_of(const char *id, struct work *w) {
+	const char *phone = sdk_port_apps_dir(), *card = sdk_port_card_apps_dir();
+	if (!card || snprintf(w->now, sizeof(w->now), "%s/%s", card, id) >= (int)sizeof(w->now))
+		return phone;
+	if (holds_files(w->now, NULL))
+		return card;
+	snprintf(w->old, sizeof(w->old), "%s/%s", phone, id);
+	if (holds_files(w->old, NULL) || holds_files(phone, id))
+		return phone;
+	return make_folder(w->now) ? phone : card;
+}
+
+enum place { PHONE, PHONE_TO_READ, HOME };
+
+static int path_with(struct work *w, const char *id, const char *name, char *buf, size_t len,
+        enum place place) {
+	int err = fw89_file_name_utf16_units(id) > FW89_FILE_NAME_MAX_UTF16_UNITS ? -ENAMETOOLONG
+	                                                                          : check_name(name, w);
+	if (err)
+		return err;
+	const char *root = place == HOME ? home_of(id, w) : sdk_port_apps_dir();
+	bool make = place != PHONE_TO_READ, on_phone = root == sdk_port_apps_dir();
+	size_t slash = strlen(root) + 1 + strlen(id);
+	int n = snprintf(buf, len, "%s/%s%s%s", root, id, *name ? "/" : "", name);
+	if (n < 0 || (size_t)n >= len || n >= SAFEFILE_PATH_MAX) {
+		buf[0] = 0;
 		return -ENAMETOOLONG;
 	}
-	return safefile_mkdirs(dir);
+	bool folder = !*name || buf[n - 1] == '/';
+	if (buf[n - 1] == '/')
+		buf[n - 1] = 0;
+	if (make && on_phone) {
+		struct stat st;
+		char c = buf[slash];
+		buf[slash] = 0;
+		bool made = stat(buf, &st) && !make_folder(buf);
+		if (made || !*name)
+			adopt_all(id, buf, w);
+		buf[slash] = c;
+	}
+	if (*name && on_phone)
+		adopt(buf, slash, w);
+	if (!make)
+		return 0;
+	char *end = folder ? NULL : strrchr(buf, '/');
+	if (end)
+		*end = 0;
+	err = make_folder(buf);
+	if (end)
+		*end = '/';
+	if (!err || unwritable(err))
+		return 0;
+	buf[0] = 0;
+	return err;
+}
+
+static int app_path(const char *id, const char *name, char *buf, size_t len,
+        enum place place) {
+	if (!buf || !len)
+		return -EINVAL;
+	buf[0] = 0;
+	if (!valid_id(id) || !name)
+		return -EINVAL;
+	struct work *w = malloc(sizeof(*w));
+	if (!w)
+		return -ENOMEM;
+	int err = path_with(w, id, name, buf, len, place);
+	free(w);
+	return err;
+}
+
+int fw89_app_path_of(const char *app_id, const char *name, char *buf, size_t len) {
+	return app_path(app_id, name, buf, len, HOME);
+}
+
+int sdk_app_path_to_read(const char *app_id, const char *name, char *buf, size_t len) {
+	return app_path(app_id, name, buf, len, PHONE_TO_READ);
+}
+
+int fw89_app_get_file_path(const char *app_id, const char *name, char *buf, size_t len) {
+	if (!name || !*name || strchr(name, '/'))
+		return -EINVAL;
+	return app_path(app_id, name, buf, len, PHONE);
 }
 
 int fw89_file_update_begin(const char *path, fw89_file_update **out) {
@@ -119,6 +311,18 @@ int fw89_file_update_begin(const char *path, fw89_file_update **out) {
 	err = recover(u);
 	if (!err)
 		err = safefile_begin(&u->f, u->ready);
+	const char *card = sdk_port_card_apps_dir();
+	if (err == -ENOENT && (path_is_within(u->path, sdk_port_apps_dir()) ||
+	                              (card && path_is_within(u->path, card)))) {
+		/* fw89_app_get_path could not make the folder: this says why, or makes it now. */
+		size_t n = path_dirname_len(u->path);
+		char c = u->path[n];
+		u->path[n] = 0;
+		err = safefile_mkdirs(u->path);
+		u->path[n] = c;
+		if (!err)
+			err = safefile_begin(&u->f, u->ready);
+	}
 	if (err) {
 		release_update(u);
 		*out = NULL;

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "viewer",
-  "version": "1.0",
+  "version": "1.0.1",
   "title": {
     "en": "Viewer",
     "ru": "Просмотр"

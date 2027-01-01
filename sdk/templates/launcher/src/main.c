@@ -39,7 +39,7 @@ _Static_assert(FW89_LAUNCHABLE_NAME_SIZE == NAME_SIZE, "Migrate labels first");
 
 static int favorite_path(unsigned index, char *path, size_t size) {
     static const char *const names[FAVORITES] = {"slot1", "slot2", "slot3", "slot4"};
-    return fw89_app_get_file_path(APP_ID, names[index], path, size);
+    return fw89_app_get_path(names[index], path, size);
 }
 
 static int load_favorite(unsigned index) {

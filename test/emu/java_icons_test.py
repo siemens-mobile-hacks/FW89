@@ -213,7 +213,7 @@ def main():
         side = 16 if kind == 'ring' else 40 + n
         small_jar(data / f'0kept-{n}.jar', f'Kept {n}', build_midlets.icon_png(kind, side, side))
     small_jar(work / 'data/other.jar', 'Kept 1', build_midlets.icon_png('tile', 32, 32))
-    menu_layout(work / 'data/fw89var/apps/mainmenu.layout', 3, f'java:{JAVA}/icon-jad.jar', 'Icon')
+    menu_layout(work / 'data/fw89var/apps/mainmenu/layout', 3, f'java:{JAVA}/icon-jad.jar', 'Icon')
     flash = work / 'flash.bin'
     uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
                 '--data-dir', work / 'data', '--no-samples', '--base', Path(base).resolve(),

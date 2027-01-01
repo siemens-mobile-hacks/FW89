@@ -2251,6 +2251,21 @@ an installed launcher after installation or in Settings. The shell retains the b
 and lock screen. It records a pending launch before starting the replacement so that
 an interrupted start can fall back without repeating the same launch on every boot.
 
+### D225. Each app has a folder of its own, which FW89 finds from the caller
+
+An app's files are in `/card/fw89var/apps/<ID>/` while a card is mounted, else in
+`/data/fw89var/apps/<ID>/`, with any subfolders. Where it has files already decides first: the card's, then the
+phone's, so a card put in later hides nothing, and nothing is copied between the drives. What FW89
+itself reads (contacts, alarms, the menu, calls) is always in the phone, and so is Calendar, whose
+reminders ring without the card. `fw89_app_get_path` takes no
+ID: the return address says which module calls, so it works on every thread and an app can't name
+another's folder by mistake. It is no protection, since packages run with full rights. A console
+program is known by its task, a library stands for its package, and an app linked into the image has
+its ID from the build. The lookup doesn't take the store's lock, which a job can hold for long. SDK
+1.0's `fw89_app_get_file_path` stays for old packages and FW89's own data: always the phone's folder. A file under the
+old name `<ID>.<name>` moves when its app first asks for a path, so nothing has to run at an update. Older
+firmware doesn't find the files that have moved.
+
 ### D224. App visibility controls display timers
 
 The UI thread owns screens, input and app callbacks. Bounded SDK jobs run one priority

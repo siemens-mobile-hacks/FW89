@@ -171,7 +171,7 @@ Check the 1.0 headers for types, ownership and return values even where a name s
 | `fw89_format_size` | Change | `fw89_format_file_size` |
 | `fw89_format_when` | Change | `fw89_format_date_time`, `fw89_format_date_time_short` |
 | `fw89_fs_abort` | Rename | `fw89_file_update_cancel` |
-| `fw89_fs_app_path` | Rename | `fw89_app_get_file_path` |
+| `fw89_fs_app_path` | Change | `fw89_app_get_path` (SDK 1.1), without the app ID |
 | `fw89_fs_begin` | Change | `fw89_file_update_begin` |
 | `fw89_fs_commit` | Rename | `fw89_file_update_commit` |
 | `fw89_fs_open` | Change | `fw89_file_open_read` |

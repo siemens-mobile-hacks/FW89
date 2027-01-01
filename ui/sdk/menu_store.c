@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Only the places the user changed are in the file, FW89_FOLDER_APPS/mainmenu.layout, so an update
+ * Only the places the user changed are in the file, FW89_FOLDER_APPS/mainmenu/layout, so an update
  * that gives a place a new default reaches everyone who left it alone. Firmware that doesn't know
  * the softkeys' places skips them.
  */
@@ -85,9 +85,9 @@ static void load(void) {
 		return;
 	loaded = true;
 	unread = 0;
-	/* Not file(), which makes the folder: the idle screen reads this at every start. */
-	snprintf(path, sizeof(path), "%s/mainmenu.layout", sdk_port_apps_dir());
-	int no_memory = 0, err = target_file_read(path, loaded_one, &no_memory);
+	int no_memory = 0, err = sdk_app_path_to_read("mainmenu", "layout", path, sizeof(path));
+	if (!err)
+		err = target_file_read(path, loaded_one, &no_memory);
 	if (!err)
 		err = no_memory;
 	if (err && err != -ENOENT)

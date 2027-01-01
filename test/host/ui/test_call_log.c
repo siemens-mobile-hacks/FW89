@@ -16,11 +16,15 @@ static const char *work;
 const char *sdk_port_apps_dir(void) {
 	return work;
 }
+const char *sdk_port_card_apps_dir(void);
+const char *sdk_port_card_apps_dir(void) {
+	return NULL;
+}
 
 static struct calls_entry e[CALLS_MAX];
 
 static void file(char *buf, size_t len, const char *tail) {
-	snprintf(buf, len, "%s/calls.1%s", work, tail);
+	snprintf(buf, len, "%s/calls/1%s", work, tail);
 }
 
 int main(int argc, char *argv[]) {
@@ -30,7 +34,7 @@ int main(int argc, char *argv[]) {
 	work = argv[1];
 	mkdir(work, 0777);
 	for (int i = 0; i < CALLS_LISTS; i++) {
-		snprintf(path, sizeof(path), "%s/calls.%d", work, i);
+		snprintf(path, sizeof(path), "%s/calls/%d", work, i);
 		unlink(path);
 	}
 	assert(calls_read(CALLS_MISSED, e) == 0);

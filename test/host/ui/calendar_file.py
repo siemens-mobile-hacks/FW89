@@ -21,5 +21,5 @@ events = [record(today - datetime.timedelta(days=1 + i), 0, f"Past {i}") for i i
 events.append(record(today - datetime.timedelta(days=400), YEARLY, "Every year"))
 events += [record(today + datetime.timedelta(days=i), 0, f"To come {i}") for i in range(LIMIT - 21)]
 path = pathlib.Path(sys.argv[1])
-path.parent.mkdir(exist_ok=True)
+path.parent.mkdir(parents=True, exist_ok=True)
 path.write_bytes(b"".join(events))

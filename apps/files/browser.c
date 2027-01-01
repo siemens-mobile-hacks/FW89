@@ -78,8 +78,9 @@ static bool complete(const char *path, void *ctx) {
 }
 void files_prefs_load(struct files *f) {
 	struct files_prefs *p = &f->prefs;
-	{
-		int fd = fw89_file_open_legacy(FW89_FOLDER_APPS "/files.prefs", complete, NULL);
+	char path[128];
+	if (!fw89_app_get_path("prefs", path, sizeof(path))) {
+		int fd = fw89_file_open_legacy(path, complete, NULL);
 		if (fd >= 0) {
 			bool ok = read(fd, p, sizeof(*p)) == sizeof(*p) &&
 			          (p->version == VERSION || p->version == 2) && p->active < 2;
@@ -130,7 +131,7 @@ void files_prefs_save(struct files *f) {
 		}
 	uint32_t now = stamp(p);
 	if (now != f->prefs_stamp && p->version == VERSION &&
-	        !fw89_app_get_file_path("files", "prefs", path, sizeof(path)) &&
+	        !fw89_app_get_path("prefs", path, sizeof(path)) &&
 	        !fw89_file_replace(path, p, sizeof(*p)))
 		f->prefs_stamp = now;
 	free(p);
@@ -247,7 +248,7 @@ static void apply_form(fw89_screen *s, bool yes) {
 		memcpy(next->bindings, a->bindings, sizeof(next->bindings));
 	}
 	char path[128];
-	int err = fw89_app_get_file_path("files", "prefs", path, sizeof(path));
+	int err = fw89_app_get_path("prefs", path, sizeof(path));
 	if (!err)
 		err = fw89_file_replace(path, next, sizeof(*next));
 	if (err) {

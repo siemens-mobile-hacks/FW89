@@ -33,12 +33,13 @@ def run(board, app, work):
     else:
         out = walk(board, app, work, app)
         if app == 'menu':
-            assert (out / 'model/mainmenu.widget').read_bytes() == bytes([5, 1])
+            assert (out / 'model/mainmenu/widget').read_bytes() == bytes([5, 1])
             assert (out / 'slots.png').read_bytes() != (out / 'selected.png').read_bytes()
             saved = work / f'widgets-{board}'
             saved.mkdir()
-            choices = saved / 'mainmenu.widget'
-            choices.write_bytes(bytes([1]))  # Single-widget format, Next alarm
+            # The single-widget format, Next alarm, where firmware before SDK 1.1 kept it
+            (saved / 'mainmenu.widget').write_bytes(bytes([1]))
+            choices = saved / 'mainmenu/widget'
             walk(board, app, work, 'widgets', kept=saved)
             assert choices.read_bytes() == bytes([5, 1])
             swapped = (saved / 'after.png').read_bytes()
@@ -48,13 +49,13 @@ def run(board, app, work):
         if app == 'contacts':
             photos = walk(board, app, work, 'photo')
             data = photos / 'contacts'
-            thumb, = data.glob('contacts.photo*')
+            thumb, = data.glob('contacts/photo*')
             assert thumb.stat().st_size > 4
             thumb.write_bytes(b'bad')
             walk(board, app, work, 'fallback', kept=data)
             assert (photos / 'incoming-photo.png').read_bytes() != (data / 'fallback.png').read_bytes()
         if app == 'organizer':
-            assert (out / 'notes.pin').read_bytes() == bytes([0])
+            assert (out / 'notes/pin').read_bytes() == bytes([0])
 
 
 def edit(board, work, codec):
@@ -77,13 +78,13 @@ def stream(board, work, sample):
     sample.write_bytes(original)
     # Records that a power loss left behind don't stop a save.
     kept = work / f'stream-{board}'
-    kept.mkdir()
+    (kept / 'viewer').mkdir(parents=True)
     for i in range(2):
-        (kept / f'viewer.undo{i}').write_bytes(b'left behind')
+        (kept / f'viewer/undo{i}').write_bytes(b'left behind')
     out = walk(board, 'viewer', work, 'stream', kept=kept)
     at = len(block) * 192
     assert sample.read_bytes() == original[:at] + b'a' + original[at:]
-    assert not (out / 'viewer.undo0').exists()
+    assert not (out / 'viewer/undo0').exists()
     assert not (work / 'edit.txt.tmp').exists()
     for codec in ('utf-8', 'utf-16', 'cp1251'):
         # Split a CRLF at the first block boundary, then jump beyond 64 KiB.
@@ -95,7 +96,7 @@ def stream(board, work, sample):
         out = walk(board, 'viewer', work, 'stream-undo', codec)
         assert (out / 'saved.png').read_bytes() != (out / 'undone.png').read_bytes()
         assert sample.read_bytes() == original
-        assert not list(out.glob('viewer.undo*'))
+        assert not list(out.glob('viewer/undo*'))
         assert not (work / 'edit.txt.tmp').exists()
 
 

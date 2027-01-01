@@ -3677,6 +3677,23 @@ void store_close(const void *handle) {
 	unlock();
 }
 
+static bool id_in(const struct appstore *s, uint32_t addr, char id[MODULE_ID_SIZE]) {
+	for (unsigned i = 0; i < s->n; i++) {
+		const struct appstore_module *m = &s->rec[i];
+		if (m->opened <= 0 ||
+		        (addr - m->code >= m->code_size && addr - m->hot_va >= m->hot_size))
+			continue;
+		snprintf(id, MODULE_ID_SIZE, "%s", m->kind == APPSTORE_LIBRARY ? m->bundle : m->name);
+		return true;
+	}
+	return false;
+}
+
+/* Not under the lock, which a job may hold for long: an open module's record stays as it is. */
+bool store_id_at(uintptr_t addr, char id[MODULE_ID_SIZE]) {
+	return (g_ok && id_in(&g_s, addr, id)) || (g_ram && id_in(g_ram, addr, id));
+}
+
 #else /* host builds: no apps area */
 void sdk_store_make_room(const char *keep, bool (*enough)(void *ctx), void *ctx) {
 	(void)keep;

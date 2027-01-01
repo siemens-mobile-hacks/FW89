@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
+#include <dirent.h>
 #include "port.h"
+#include <fw89/fs.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -156,6 +158,36 @@ static int save_state(nj_vm *vm, const char *path) {
 	unlink(tmp);
 	return NJ_ERR;
 }
+/* Nano before 0.6.5 kept its games in /data/nano. All of them go to its folder in the phone's memory,
+   and with files there FW89 doesn't choose the card. */
+static void adopt_games(void) {
+	char old[48], now[96];
+	const struct dirent *e;
+	bool moved = true;
+	while (moved) {
+		moved = false;
+		DIR *dir = opendir("/data/nano");
+		while (dir && !moved && (e = readdir(dir)))
+			if (strlen(e->d_name) == 8) {
+				snprintf(old, sizeof(old), "/data/nano/%.8s", e->d_name);
+				moved = !fw89_app_get_file_path("nano", e->d_name, now, sizeof(now)) &&
+				        !rename(old, now);
+			}
+		if (dir)
+			closedir(dir);
+	}
+	rmdir("/data/nano");
+}
+
+static bool game_folder(struct game *g, unsigned hash, char *files, size_t len) {
+	char name[24];
+	adopt_games();
+	snprintf(name, sizeof(name), "%08x", hash);
+	if (fw89_app_get_path(name, g->root, sizeof(g->root)))
+		return false;
+	strcat(name, "/files/");
+	return !fw89_app_get_path(name, files, len);
+}
 static const char *run(struct game *g) {
 	nj_u4 size = 0, jad_size = 0;
 	void *jar = read_blob(g->path, &size);
@@ -164,12 +196,11 @@ static const char *run(struct game *g) {
 	unsigned hash = 2166136261u;
 	for (unsigned i = 0; i < size; i++)
 		hash = (hash ^ ((unsigned char *)jar)[i]) * 16777619u;
-	snprintf(g->root, sizeof(g->root), "/data/nano/%08x", hash);
-	mkdir("/data/nano", 0777);
-	mkdir(g->root, 0777);
 	char files[96], state[96], codes[96], jad_path[sizeof(g->path)];
-	snprintf(files, sizeof(files), "%s/files", g->root);
-	mkdir(files, 0777);
+	if (!game_folder(g, hash, files, sizeof(files))) {
+		free(jar);
+		return "Cannot open the game's folder";
+	}
 	snprintf(state, sizeof(state), "%s/state", g->root);
 	snprintf(codes, sizeof(codes), "%s/cheats.txt", g->root);
 	nj_port port = {.ud = g,

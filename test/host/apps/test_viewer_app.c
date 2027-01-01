@@ -87,7 +87,7 @@ fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_definition 
 	return fw89_editor_push(app, def, ctx);
 }
 /* No file of the app's own: nothing is kept between two files. */
-int fw89_app_get_file_path(const char *id, const char *name, char *out, size_t cap) {
+int fw89_app_path_of(const char *id, const char *name, char *out, size_t cap) {
 	(void)id;
 	(void)name;
 	(void)out;

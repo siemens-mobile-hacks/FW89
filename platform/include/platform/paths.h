@@ -11,7 +11,7 @@
 #define FW89_VAR           "/data/fw89var"
 #define FW89_VAR_LOGS      FW89_VAR "/logs"      /* dmesg, crash reports, powerd's charging log */
 #define FW89_VAR_SETTINGS  FW89_VAR "/settings"  /* lib/settings' files, the wallpaper, PAN bonds */
-#define FW89_VAR_APPS      FW89_VAR "/apps"      /* the SDK's per-app files (FW89_FOLDER_APPS) */
+#define FW89_VAR_APPS      FW89_VAR "/apps"      /* a folder for each app (FW89_FOLDER_APPS) */
 #define FW89_VAR_JAVA      FW89_VAR "/java"      /* record stores, suite options, VM switches */
 #define FW89_VAR_CACHE     FW89_VAR "/cache"     /* mediad's files, the Java list and its icons */
 #define FW89_VAR_TELEPHONY FW89_VAR "/telephony" /* the GSM stack's configuration */
@@ -21,6 +21,7 @@
 /* The system log while /data is not a mounted sieffs but the card is (D113): dmesg.log goes to the
    card, and back to FW89_VAR_LOGS when /data mounts. */
 #define FW89_CARD_VAR      "/card/fw89var"
+#define FW89_CARD_APPS     FW89_CARD_VAR "/apps"
 #define FW89_CARD_LOGS     FW89_CARD_VAR "/logs"
 
 /* The drives in the order in which every list has them: the USB disks and the OBEX folders here, the

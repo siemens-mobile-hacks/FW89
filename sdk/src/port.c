@@ -18,6 +18,7 @@
 static struct bus *ui_bus;
 static const char *settings_dir = FW89_VAR_SETTINGS;
 static const char *apps_dir = FW89_FOLDER_APPS;
+static const char *card_apps_dir = FW89_CARD_APPS;
 
 void sdk_port_init(struct bus *bus) {
 	ui_bus = bus;
@@ -30,6 +31,15 @@ struct bus *sdk_port_bus(void) {
 void sdk_port_set_dirs(const char *settings, const char *apps) {
 	settings_dir = settings;
 	apps_dir = apps;
+	card_apps_dir = NULL;
+}
+
+void sdk_port_set_card_dir(const char *apps) {
+	card_apps_dir = apps;
+}
+
+const char *sdk_port_card_apps_dir(void) {
+	return fw89_card_get_state() == FW89_CARD_MOUNTED ? card_apps_dir : NULL;
 }
 
 const char *sdk_port_settings_dir(void) {

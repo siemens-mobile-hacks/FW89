@@ -23,6 +23,10 @@ static int failures;
 const char *sdk_port_apps_dir(void) {
 	return "/data/fw89var/apps";
 }
+const char *sdk_port_card_apps_dir(void);
+const char *sdk_port_card_apps_dir(void) {
+	return NULL;
+}
 
 bool fw89_store_handler(const char *ext, char *name, size_t len) {
 	if (strcasecmp(ext, "md") && strcasecmp(ext, "elf") && strcasecmp(ext, "ogg"))

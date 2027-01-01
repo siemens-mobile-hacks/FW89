@@ -26,7 +26,7 @@ static char text[NOTE_BYTES];
 static int path(char out[128], unsigned id) {
 	char name[20];
 	snprintf(name, sizeof(name), "%u.txt", id);
-	return fw89_app_get_file_path("notes", name, out, 128);
+	return fw89_app_get_path(name, out, 128);
 }
 /* A note has no end mark. Its .tmp is all there is of it when this is asked, so what it holds is
    kept, whole or not. */
@@ -92,17 +92,14 @@ static void build(fw89_screen *s) {
 	bool used[MAX_NOTES] = {0};
 	count = 0;
 	char directory[128];
-	char *leaf = path(directory, 0) ? NULL : strrchr(directory, '/');
-	if (leaf)
-		*leaf = 0;
-	DIR *dir = leaf ? opendir(directory) : NULL;
+	DIR *dir = fw89_app_get_path("", directory, sizeof(directory)) ? NULL : opendir(directory);
 	if (dir) {
 		struct dirent *entry;
 		while ((entry = readdir(dir))) {
 			unsigned id;
-			if (sscanf(entry->d_name, "notes.%u.", &id) == 1 && id < MAX_NOTES) {
+			if (sscanf(entry->d_name, "%u.", &id) == 1 && id < MAX_NOTES) {
 				char expected[40];
-				int n = snprintf(expected, sizeof(expected), "notes.%u.txt", id);
+				int n = snprintf(expected, sizeof(expected), "%u.txt", id);
 				/* A power cut in a save can leave only the .tmp: read_note() takes it. */
 				if (!strncmp(expected, entry->d_name, n) &&
 				        (!entry->d_name[n] || !strcmp(entry->d_name + n, ".tmp")))
@@ -226,7 +223,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 }
 static void unpin(unsigned id) {
 	char name[128];
-	if (fw89_app_get_file_path("notes", "pin", name, sizeof(name)))
+	if (fw89_app_get_path("pin", name, sizeof(name)))
 		return;
 	int fd = fw89_file_open_read(name);
 	if (fd < 0)
@@ -256,7 +253,7 @@ static void choose(fw89_screen *s, int which) {
 	if (which == 2) {
 		char name[128];
 		unsigned char value = slot;
-		if (fw89_app_get_file_path("notes", "pin", name, sizeof(name)) ||
+		if (fw89_app_get_path("pin", name, sizeof(name)) ||
 		        fw89_file_replace(name, &value, 1))
 			fw89_error_show(fw89_tr("tools.failed"));
 		else

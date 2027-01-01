@@ -95,12 +95,16 @@ struct module {
 	pthread_mutex_t lock;
 	struct block blocks;
 	struct module *next;
+	struct module *next_loaded;
 };
 
 /* The UI thread adds and frees entries while programs search it (self): sched_lock around both. */
 static struct module *programs;
 /* Closed modules in RAM that a thread still runs in (UI thread). */
 static struct module *closing;
+
+/* Every module in RAM that isn't the store's, under sched_lock as programs. */
+static struct module *loaded;
 
 static char core_version[16];
 
@@ -518,6 +522,10 @@ struct module *module_load(const char *path, int kind, char *why, size_t len, in
 	free(file);
 	mod->blocks.next = mod->blocks.prev = &mod->blocks;
 	pthread_mutex_init(&mod->lock, NULL);
+	sched_lock();
+	mod->next_loaded = loaded;
+	loaded = mod;
+	sched_unlock();
 	syslog(LOG_INFO, "program: %s loaded at %08lx, code %u bytes\n", mod->name,
 	        (unsigned long)mod->base[ELFLOAD_CODE], (unsigned)mod->code_size);
 	return mod;
@@ -547,6 +555,13 @@ static void release(struct module *m) {
 	if (m->installed) {
 		store_close(m->installed);
 	} else {
+		sched_lock();
+		for (struct module **p = &loaded; *p; p = &(*p)->next_loaded)
+			if (*p == m) {
+				*p = m->next_loaded;
+				break;
+			}
+		sched_unlock();
 		memprot_set(m->code, m->code_size, MEMPROT_RW);
 		free(m->code);
 		free(m->data);
@@ -559,6 +574,21 @@ static void release(struct module *m) {
 	pthread_mutex_destroy(&m->lock);
 	syslog(LOG_INFO, "program: %s unloaded\n", m->name);
 	free(m);
+}
+
+bool module_id_at(uintptr_t addr, char id[MODULE_ID_SIZE]) {
+	struct module *m = self();
+	if (!m) {
+		sched_lock();
+		for (m = loaded; m; m = m->next_loaded)
+			if (addr - (uintptr_t)m->code < m->code_size)
+				break;
+		sched_unlock();
+	}
+	if (!m)
+		return store_id_at(addr, id);
+	snprintf(id, MODULE_ID_SIZE, "%s", m->name);
+	return true;
 }
 
 uintptr_t module_entry(const struct module *m) {
@@ -685,6 +715,12 @@ struct module *module_load(const char *path, int kind, char *why, size_t len, in
 
 void module_unload(struct module *m) {
 	(void)m;
+}
+
+bool module_id_at(uintptr_t addr, char id[MODULE_ID_SIZE]) {
+	(void)addr;
+	(void)id;
+	return false;
 }
 
 uintptr_t module_entry(const struct module *m) {

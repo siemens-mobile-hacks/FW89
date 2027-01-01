@@ -11,6 +11,9 @@ extern "C" {
 /* A format-specific validator may promote an old .tmp when the destination is missing. */
 int fw89_file_open_legacy(const char *path, bool (*valid)(const char *, void *), void *ctx);
 
+/* fw89_app_get_path for the app named app_id. Not in the SDK: an app gets its own folder only. */
+int fw89_app_path_of(const char *app_id, const char *name, char *buf, size_t len);
+
 /* 0.46: how many internal drives are read-only because their last format was interrupted, for
    example by a power loss (D125). fw89_app_start("storage-format", NULL) from Settings asks the
    user, drive by drive, whether to format them. */

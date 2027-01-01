@@ -6,7 +6,8 @@
  *
  * Rules for /data (the phones' own file system, sieffs, on NOR; D67, D68; doc/architecture.md
  * section 6, "Storage"):
- * - Apps keep their files in the shared FW89_FOLDER_APPS, named after the app (fw89_app_get_file_path).
+ * - Every app keeps its files in a folder of its own, FW89_FOLDER_APPS/<app's ID>, with any
+ *   subfolders it likes (fw89_app_get_path).
  * - A file on /data is never rewritten in place: replace it (fw89_file_replace or begin/write/
  *   commit), and read it with fw89_file_open_read, which finishes a replace that a power cut interrupted
  *   (D28): a rename over an existing file removes it first, as the phone's firmware does.
@@ -58,8 +59,43 @@ static inline size_t fw89_file_name_utf16_units(const char *name) {
 	return n;
 }
 
-/* "<FW89_FOLDER_APPS>/<app_id>.<name>" into buf; makes FW89_FOLDER_APPS if needed. 0, -ENAMETOOLONG (the
-   name is over FW89_FILE_NAME_MAX_UTF16_UNITS or buf too small), -EINVAL, or the error of mkdir. */
+/* fw89_app_get_path's, which apps call. */
+int fw89_app_resolve_path(const char *name, char *buf, size_t len);
+
+/*
+ * The path of one of the calling app's own files (SDK 1.1): "<FW89_FOLDER_APPS>/<ID>/<name>" into
+ * buf. FW89 finds the ID from the code that calls, on any thread: an app's or program's name in
+ * its manifest, a library's package. name may have subfolders:
+ *
+ *   fw89_app_get_path("state", ...)            /data/fw89var/apps/myapp/state
+ *   fw89_app_get_path("cache/icons/1.png", ...)   .../myapp/cache/icons/1.png
+ *   fw89_app_get_path("cache/", ...)           .../myapp/cache, a folder
+ *   fw89_app_get_path("", ...)                 .../myapp
+ *
+ * With a memory card in the phone that folder is "fw89var/apps/myapp" on FW89_FOLDER_CARD,
+ * unless the app has files in the phone's memory already; files on the card come first. So ask
+ * again after fw89_card_get_state changes, and don't rename between two drives.
+ *
+ * It makes the folders, not the file. On a full or read-only drive it can't, and answers 0 all the
+ * same: reading then finds no file, and a fw89_file_update names the reason. What an older
+ * version kept as "<ID>.<name>" is moved into the folder first.
+ * 0, or -EINVAL (an empty part, "." or "..", a backslash, a "/" in front), -ENAMETOOLONG (a part
+ * over FW89_FILE_NAME_MAX_UTF16_UNITS, or buf too small), -ENOTSUP (not called from an app),
+ * -ENOMEM, or the error of mkdir; buf is then "".
+ */
+static inline int fw89_app_get_path(const char *name, char *buf, size_t len) {
+#ifdef FW89_BUILTIN_APP /* linked into the firmware, whose build names it */
+	int fw89_app_path_of(const char *app_id, const char *name, char *buf, size_t len);
+	return fw89_app_path_of(FW89_BUILTIN_APP, name, buf, len);
+#else
+	int ret = fw89_app_resolve_path(name, buf, len);
+	__asm__ volatile(""); /* no tail call: the return address must lie in the app */
+	return ret;
+#endif
+}
+
+/* As fw89_app_get_path for an app named by the caller, without subfolders and always in the phone's
+   memory. Deprecated since SDK 1.1: use fw89_app_get_path. */
 int fw89_app_get_file_path(const char *app_id, const char *name, char *buf, size_t len);
 
 /* The .~fw and .~fw.tmp suffixes are reserved for completed and pending replacements.

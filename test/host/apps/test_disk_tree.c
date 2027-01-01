@@ -15,6 +15,10 @@
 const char *sdk_port_apps_dir(void) {
 	return "/nowhere";
 }
+const char *sdk_port_card_apps_dir(void);
+const char *sdk_port_card_apps_dir(void) {
+	return NULL;
+}
 
 static int failures;
 #define CHECK(c)                                                                  \

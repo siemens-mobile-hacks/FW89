@@ -67,7 +67,7 @@ firmware address space. It has no separate process sandbox.
 - The joystick, softkeys, numbers, star and hash go to the game. Hold End to leave.
   Press Send for **Nano tools**. Save and load happen between frames. **Restore state**
   in the launcher starts from the same slot. Use the same heap and geometry when restoring.
-- Each JAR gets `/data/nano/<eight hex digits>/`, keyed by the FNV-1a 32-bit hash of its
+- Each JAR gets the folder `<eight hex digits>/` in Nano's own (`fw89_app_get_path`), keyed by the FNV-1a 32-bit hash of its
   bytes. The debug log names the directory on the `nano: started` line. It holds record
   stores, a `files/` root for FileConnection and the snapshot `state`. Replacing the JAR
   with a different build changes this directory. Nano and phoneME keep separate saves.
