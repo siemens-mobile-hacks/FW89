@@ -343,6 +343,61 @@ static void states(const char *jar) {
 	printf("states: %d cuts\n", cuts);
 }
 
+static off_t size_of(const char *path) {
+	struct stat st;
+	return stat(path, &st) ? -1 : st.st_size;
+}
+static bool restores(const char *jar) {
+	CHECK(!run(jar, RESTORES, 0, 0));
+	CHECK(says("nano: started") || says("end: Cannot restore state"));
+	return says("nano: started");
+}
+
+/* The snapshot is on the card while there is one, and an interrupted save is finished on either
+ * drive. */
+static void state_places(const char *jar) {
+	char hash[9], phone[64], card[64], old[64], tmp[72];
+	card_in = true;
+	shell("rm -rf '%s' card", work);
+	CHECK(!run(jar, SAVES, 0, 0));
+	const char *root = strstr(output, "apps/nano/");
+	CHECK(!says("never") && root && sscanf(root, "apps/nano/%8[0-9a-f]", hash) == 1);
+	snprintf(phone, sizeof(phone), "%s/nano/state-%s", work, hash);
+	snprintf(card, sizeof(card), "card/nano/state-%s", hash);
+	snprintf(old, sizeof(old), "%s/nano/%s/state", work, hash);
+	CHECK(size_of(card) > 0 && size_of(phone) < 0 && restores(jar));
+	card_in = false;
+	CHECK(!restores(jar));
+	CHECK(!run(jar, SAVES, 0, 0));
+	CHECK(size_of(phone) > 0 && restores(jar));
+	card_in = true;
+
+	shell("rm '%s' && mv '%s' '%s.new'", phone, card, card);
+	CHECK(restores(jar) && size_of(card) > 0);
+	shell("mkdir -p '%s/nano' && mv '%s' '%s.new'", work, card, phone);
+	CHECK(restores(jar) && size_of(phone) > 0 && size_of(card) < 0);
+	/* As Nano before 0.6.6 left it: beside a snapshot, .new is a part of one. */
+	shell("mv '%s' '%s.new'", phone, old);
+	CHECK(restores(jar) && size_of(phone) > 0);
+	shell("mv '%s' '%s' && echo part > '%s.new'", phone, old, old);
+	snprintf(tmp, sizeof(tmp), "%s.new", old);
+	CHECK(restores(jar) && size_of(phone) > 0 && size_of(tmp) < 0);
+
+	/* A part doesn't pass for a snapshot, which would hold the phone's place for it. */
+	shell("rm -rf '%s' card", work);
+	card_in = false;
+	snprintf(tmp, sizeof(tmp), "%s.tmp", phone);
+	int at = 1;
+	do {
+		CHECK(run(jar, SAVES, at++, 0));
+	} while (size_of(tmp) <= 0);
+	card_in = true;
+	CHECK(!restores(jar) && size_of(tmp) < 0);
+	CHECK(!run(jar, SAVES, 0, 0));
+	CHECK(size_of(card) > 0 && size_of(phone) < 0);
+	card_in = false;
+}
+
 static bool holds(const char *path, const char *text) {
 	char got[32] = "";
 	FILE *f = fopen(path, "r");
@@ -352,8 +407,9 @@ static bool holds(const char *path, const char *text) {
 	return there && !strcmp(got, text);
 }
 
-/* The game's folder of Nano 0.6.5 on the card: its store with 4 records, a snapshot and a file of
-   its own. The phone has a store with 1, last written at the time PHONE, or none at all. */
+/* The game's folder of Nano 0.6.5 on the card: its store with 4 records, cheats, a snapshot and a
+   part of one, and a file of its own. The phone has a store with 1, last written at the time PHONE,
+   or none at all. */
 static void old_card(const char *jar, const char *phone, char hash[9]) {
 	card_in = false;
 	shell("rm -rf '%s' card && mkdir -p card/nano", work);
@@ -363,8 +419,9 @@ static void old_card(const char *jar, const char *phone, char hash[9]) {
 	CHECK(root && sscanf(root, "apps/nano/%8[0-9a-f]", hash) == 1);
 	shell("mv '%s/nano/%s' card/nano/ && mkdir card/nano/%s/files && echo -n song > "
 	      "card/nano/%s/files/song"
-	      " && head -c 9000 /dev/zero > card/nano/%s/state && touch -d 2020-01-02 card/nano/%s/*",
-	        work, hash, hash, hash, hash, hash);
+	      " && cd card/nano/%s && head -c 9000 /dev/zero > cheats.txt && echo part > state.new"
+	      " && head -c 8000 /dev/zero > state && touch -d 2020-01-02 *",
+	        work, hash, hash, hash, hash);
 	if (phone) {
 		CHECK(!run(jar, STARTS, 0, 0));
 		CHECK(records() == 0);
@@ -375,10 +432,12 @@ static void old_card(const char *jar, const char *phone, char hash[9]) {
 }
 
 static void from_card(const char *jar) {
-	char hash[9], state[64], song[64], aside[64];
+	char hash[9], cheats[64], state[64], copy[64], song[64], aside[64];
 	struct stat st;
 	old_card(jar, NULL, hash);
-	snprintf(state, sizeof(state), "%s/nano/%s/state", work, hash);
+	snprintf(cheats, sizeof(cheats), "%s/nano/%s/cheats.txt", work, hash);
+	snprintf(state, sizeof(state), "card/nano/state-%s", hash);
+	snprintf(copy, sizeof(copy), "%s/nano/%s/state", work, hash);
 	snprintf(song, sizeof(song), "card/nano/files-%s/song", hash);
 	snprintf(aside, sizeof(aside), "card/nano/%s", hash);
 	int cuts = 0;
@@ -390,10 +449,10 @@ static void from_card(const char *jar) {
 		CHECK(!run(jar, STARTS, 0, 0));
 		int n = records();
 		CHECK(n == 5 || (n == 4 && !added));
-		CHECK(!stat(state, &st) && st.st_size == 9000 && holds(song, "song"));
+		CHECK(size_of(cheats) == 9000 && size_of(state) == 8000 && holds(song, "song"));
 	}
 	CHECK(cuts >= 10 && records() == 4);
-	CHECK(!stat(state, &st) && st.st_size == 9000 && holds(song, "song"));
+	CHECK(size_of(cheats) == 9000 && size_of(state) == 8000 && holds(song, "song"));
 	CHECK(stat(aside, &st)); /* nothing is left there */
 
 	/* Without room the game doesn't begin anew, and the card keeps what isn't in the phone. */
@@ -401,14 +460,25 @@ static void from_card(const char *jar) {
 	for (int from = 1;; from++) {
 		bring_back();
 		CHECK(!run(jar, STARTS, 0, from));
-		if (!says("end: Cannot move the saved games to the phone"))
+		if (!says("end: No room for the saved games. Free some space in the phone."))
 			break;
 		CHECK(!says("nano: started"));
 		refused++;
 		CHECK(!run(jar, STARTS, 0, 0));
-		CHECK(records() == 4 && !stat(state, &st) && st.st_size == 9000);
+		CHECK(records() == 4 && size_of(cheats) == 9000);
 	}
 	CHECK(refused >= 3);
+
+	/* A snapshot never comes to the phone, and a full one doesn't keep the game from starting for
+	 * it. */
+	bring_back();
+	shell("rm card/nano/%s/*.*", hash);
+	CHECK(!run(jar, STARTS, 0, 1));
+	CHECK(says("nano: started") && size_of(state) == 8000);
+	bring_back();
+	shell("echo newer > '%s'", state);
+	CHECK(!run(jar, STARTS, 0, 0));
+	CHECK(records() == 4 && holds(state, "newer\n") && size_of(copy) < 0);
 
 	/* The newer of two stores stays, and an older one on the card isn't deleted. */
 	old_card(jar, "2020-01-01", hash);
@@ -430,7 +500,8 @@ static void from_card(const char *jar) {
 	        work, work, work, work);
 	CHECK(!run(jar, STARTS, 0, 0));
 	snprintf(song, sizeof(song), "%s/nano/files-%s/song", work, hash);
-	CHECK(records() == 4 && holds(song, "song"));
+	snprintf(state, sizeof(state), "%s/nano/state-%s", work, hash);
+	CHECK(records() == 4 && holds(song, "song") && size_of(state) == 8000);
 	shell("rm -r '%s/nano/files-%s'", work, hash);
 	CHECK(!run(jar, STARTS, 0, 0));
 	snprintf(song, sizeof(song), "card/nano/files-%s", hash);
@@ -454,6 +525,7 @@ int main(int argc, char **argv) {
 	}
 	stores(argv[1], argv[3]);
 	states(argv[2]);
+	state_places(argv[2]);
 	from_card(argv[1]);
 	puts("PASS Nano's files");
 	return 0;

@@ -69,16 +69,22 @@ firmware address space. It has no separate process sandbox.
   in the launcher starts from the same slot. Use the same heap and geometry when restoring.
 - Each JAR gets the folder `<eight hex digits>/` in Nano's own (`fw89_app_get_path`), keyed by the
   FNV-1a 32-bit hash of its bytes. The debug log names the directory on the `nano: started` line.
-  It holds the record stores and the snapshot `state` and is always in the phone's memory. Replacing
+  It holds the record stores and `cheats.txt` and is always in the phone's memory. Replacing
   the JAR with a different build changes this directory. Nano and phoneME keep separate saves.
-- The files a game writes itself (FileConnection) go to `files-<eight hex digits>/` beside it, on the
-  memory card while there is one (`fw89_app_get_large_path`). A game that has files in the phone
-  stays there; the other games don't.
+- Large files are beside it, on the memory card while there is one (`fw89_app_get_large_path`): the
+  files a game writes itself (FileConnection) in `files-<eight hex digits>/`, and the snapshot
+  `state-<eight hex digits>`, which can be as large as the Java heap. What a game has in the phone
+  already stays there, for the folder and the snapshot each; the other games don't follow it. Without
+  its card a snapshot can't be restored. One saved meanwhile stays in the phone, and with the card
+  back the card's comes first.
 - Savegames in Nano's folder on a card move to the phone when their game starts. The newer of two
   stays, and an older one on the card is renamed to `<name>.old`. If one can't be moved, the game
-  doesn't start and the launcher says "Cannot move the saved games to the phone". A `files/` folder
-  among the savegames moves to `files-<eight hex digits>/` on its own drive.
-- A record store and the snapshot are written beside the old file, which the whole new one then
+  doesn't start and a dialog says why; on a full phone: "No room for the saved games. Free some
+  space in the phone." A `files/` folder and a `state` among the savegames get the names above on their
+  own drive and are never copied to the other.
+- A snapshot is written as `state-….tmp` and is `state-….new` once it is whole, until it has the old
+  one's place. The next start finishes what a power cut left.
+- A record store too is written beside the old file, which the whole new one then
   replaces: a full drive or a power cut leaves the save before. The game gets a
   `RecordStoreException` for a change that couldn't be saved. Each change writes its whole store;
   closing an unchanged one writes nothing.
@@ -1256,7 +1262,7 @@ screen back. The switcher shows the running suite's `MIDlet-Name`.
 | ctest `apps.jar_icons` | the kept icons: there after a start without a jar being read, one write for many, changed jars and `.jad`s, every byte of the table damaged, cut files, an old version, no room, a read-only drive, the oldest of 97 going, uninstalled programs, cards |
 | ctest `ui.apps.*` | the list with FW89's apps, options, information, uninstalling, the card pulled |
 | ctest `ui.j2me_output.*` | the output screen of a CLDC program while it runs and after its end, and the question before another one starts, with javad and a model of the VM |
-| ctest `java.test_nano` | the Nano package's port on the PC: record stores and states with cuts and a full drive, long addresses |
+| ctest `java.test_nano` | the Nano package's port on the PC: record stores and snapshots with cuts and a full drive, what goes to the phone and to the card, long addresses |
 | `test/emu/java_test.py` | a CLDC program and MIDlets on the phone, failures and stops, opening from Files, key sets, scaling, a flood of frames that END still leaves, how a form and a menu open; `--nojit` for the interpreter alone |
 | `test/emu/java_kill_test.py` | a MIDlet that never yields, closed from the switcher again and again: each stop takes about 1.1 s, the free heap comes back, a stuck run is reported; Uninstall of such a program, cancelled and not |
 | `test/emu/files_install_test.py` | Install in Files on the phone: onto the card, a new version with the saved data kept, the card pulled during the copy, several onto the phone |

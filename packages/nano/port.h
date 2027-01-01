@@ -31,7 +31,7 @@ struct game {
 	bool network;
 	struct connection *sockets;
 	pthread_mutex_t mutex;
-	bool stop, done, paused, dirty, cheats, restore;
+	bool stop, done, failed, paused, dirty, cheats, restore;
 	enum action action;
 	int screen_w, screen_h;
 	int vibration, width, height, speed, fps, heap, device, midlet;

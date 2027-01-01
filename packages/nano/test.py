@@ -129,6 +129,7 @@ def main():
         emu('key', 'kp_enter')
         phone_sleep(name, 3)
         assert serial.read_bytes().count(b'nano: state save 0') > saves > 0, 'the second save failed'
+        send('fw89 fs ls /card/fw89var/apps/nano', f'state-{game:08x}')
         assert before[2] > before[0] and after[0] > after[2], (before, after)
         for n in (1, 2):
             emu('key', 'f4:1100')
