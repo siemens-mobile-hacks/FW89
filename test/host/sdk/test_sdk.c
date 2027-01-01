@@ -267,44 +267,68 @@ static void test_app_folders(void) {
 	snprintf(path, sizeof(path), "%s/many/3", apps_dir);
 	holds(path, "3");
 
-	/* With a card: a new app is there, one with files in the phone stays, and without it all
-	   are in the phone. An empty folder on either settles nothing. */
+	/* Small files are in the phone, with a card too. */
 	static char card[530];
 	snprintf(card, sizeof(card), "%s/card-apps", apps_dir);
 	sdk_port_set_card_dir(apps_dir, card);
 	card_state = FW89_CARD_MOUNTED;
 	CHECK_INT(fw89_app_path_to_read_of("fresh", "sub/a", path, sizeof(path)), 0);
-	snprintf(want, sizeof(want), "%s/fresh/sub/a", card);
+	snprintf(want, sizeof(want), "%s/fresh/sub/a", apps_dir);
 	CHECK(!strcmp(path, want) && access(card, F_OK));
 	CHECK_INT(fw89_app_path_of("fresh", "sub/a", path, sizeof(path)), 0);
-	CHECK(!strcmp(path, want));
+	CHECK(!strcmp(path, want) && access(card, F_OK));
+
+	/* Large ones are on the card, but what is in the phone alone goes on there. */
+#define LARGE(id, name) fw89_app_large_path_of(id, name, path, sizeof(path))
+#define ON(root, tail)  (snprintf(want, sizeof(want), "%s/%s", root, tail), !strcmp(path, want))
+	CHECK(LARGE("big", "cache/a") == 0 && ON(card, "big/cache/a"));
 	CHECK_INT(fw89_file_replace(path, "card", 4), 0);
-	CHECK_INT(fw89_app_path_of("many", "1", path, sizeof(path)), 0);
-	holds(path, "1");
-	snprintf(want, sizeof(want), "%s/many/1", apps_dir);
-	CHECK(!strcmp(path, want));
+	CHECK(LARGE("big", "") == 0 && ON(card, "big"));
+	CHECK(LARGE("many", "1") == 0 && ON(apps_dir, "many/1"));
+	CHECK(LARGE("many", "new") == 0 && ON(card, "many/new"));
 	snprintf(old, sizeof(old), "%s/flat.a", apps_dir);
 	put(old, "flat");
-	CHECK_INT(fw89_app_path_of("flat", "a", path, sizeof(path)), 0);
+	CHECK(LARGE("flat", "a") == 0 && ON(apps_dir, "flat/a"));
 	holds(path, "flat");
-	CHECK_INT(fw89_app_get_file_path("fresh", "a", path, sizeof(path)), 0);
-	snprintf(want, sizeof(want), "%s/fresh/a", apps_dir);
-	CHECK(!strcmp(path, want));
+	caller = "big";
+	CHECK(fw89_app_get_large_path("cache/", path, sizeof(path)) == 0 && ON(card, "big/cache"));
+	caller = NULL;
+	CHECK(fw89_app_get_large_path("cache/", path, sizeof(path)) == -ENOTSUP && !path[0]);
 	card_state = FW89_CARD_NONE;
-	CHECK_INT(fw89_app_path_of("fresh", "a", path, sizeof(path)), 0);
-	CHECK(!strcmp(path, want));
+	CHECK(LARGE("big", "cache/a") == 0 && ON(apps_dir, "big/cache/a"));
+	CHECK_INT(fw89_file_replace(path, "phone", 5), 0);
 	card_state = FW89_CARD_MOUNTED;
-	CHECK_INT(fw89_app_path_of("fresh", "sub/a", path, sizeof(path)), 0);
+	CHECK(LARGE("big", "cache/a") == 0 && ON(card, "big/cache/a"));
 	holds(path, "card");
-	CHECK_INT(fw89_app_path_to_read_of("fresh", "sub/a", path, sizeof(path)), 0);
-	holds(path, "card");
-	CHECK_INT(fw89_app_path_to_read_of("many", "1", path, sizeof(path)), 0);
-	holds(path, "1");
+
+	/* A small file that SDK 1.1 left on the card moves, whole or cut in its replacement, and never
+	   over the phone's. Larger ones and folders stay. */
+	snprintf(old, sizeof(old), "%s/small/sub/a", card);
+	CHECK_INT(fw89_app_large_path_of("small", "sub/a", path, sizeof(path)), 0);
+	put(old, "moved");
+	CHECK(fw89_app_path_to_read_of("small", "sub/a", path, sizeof(path)) == 0 &&
+	        ON(apps_dir, "small/sub/a") && access(old, F_OK));
+	holds(path, "moved");
+	put(old, "other");
+	CHECK_INT(fw89_app_path_of("small", "sub/a", path, sizeof(path)), 0);
+	holds(path, "moved");
+	holds(old, "other");
+	snprintf(old, sizeof(old), "%s/small/cut.~fw", card);
+	put(old, "whole");
+	CHECK(fw89_app_path_of("small", "cut", path, sizeof(path)) == 0 && access(old, F_OK));
+	holds(path, "whole");
+	CHECK(fw89_app_path_of("small", "sub", path, sizeof(path)) == 0);
+	static char big[65537];
+	snprintf(old, sizeof(old), "%s/small/big", card);
+	CHECK_INT(fw89_file_replace(old, big, sizeof(big)), 0);
+	CHECK(fw89_app_path_of("small", "big", path, sizeof(path)) == 0 && access(path, F_OK) &&
+	        !access(old, F_OK));
+	CHECK_INT(fw89_file_replace(old, big, sizeof(big) - 1), 0);
+	CHECK(fw89_app_path_of("small", "big", path, sizeof(path)) == 0 && !access(path, F_OK) &&
+	        access(old, F_OK));
 	if (geteuid()) {
 		CHECK_INT(chmod(card, 0500), 0);
-		CHECK_INT(fw89_app_path_of("locked", "a", path, sizeof(path)), 0);
-		snprintf(want, sizeof(want), "%s/locked/a", apps_dir);
-		CHECK(!strcmp(path, want));
+		CHECK(LARGE("locked", "a") == 0 && ON(apps_dir, "locked/a"));
 		CHECK_INT(chmod(card, 0700), 0);
 	}
 	card_state = FW89_CARD_NONE;
@@ -313,20 +337,20 @@ static void test_app_folders(void) {
 	snprintf(want, sizeof(want), "%s/no-card/apps", apps_dir);
 	sdk_port_set_card_dir(old, want);
 	card_state = FW89_CARD_MOUNTED;
-	CHECK_INT(fw89_app_path_of("pulled", "a", path, sizeof(path)), 0);
-	CHECK(access(old, F_OK));
-	snprintf(want, sizeof(want), "%s/pulled/a", apps_dir);
-	CHECK(!strcmp(path, want));
+	CHECK_INT(LARGE("pulled", "a"), 0);
+	CHECK(access(old, F_OK) && ON(apps_dir, "pulled/a"));
+#undef LARGE
+#undef ON
 	card_state = FW89_CARD_NONE;
 	sdk_port_set_card_dir(NULL, NULL);
 
 	/* What is only read makes no folder, and still finds the old file. */
-	CHECK_INT(sdk_app_path_to_read("reads", "a", path, sizeof(path)), 0);
+	CHECK_INT(fw89_app_path_to_read_of("reads", "a", path, sizeof(path)), 0);
 	snprintf(want, sizeof(want), "%s/reads", apps_dir);
 	CHECK(access(want, F_OK));
 	snprintf(old, sizeof(old), "%s/reads.a", apps_dir);
 	put(old, "a");
-	CHECK_INT(sdk_app_path_to_read("reads", "a", path, sizeof(path)), 0);
+	CHECK_INT(fw89_app_path_to_read_of("reads", "a", path, sizeof(path)), 0);
 	holds(path, "a");
 
 	/* A drive that can't be written: the old file is read where it is. The folder's absence is
@@ -539,8 +563,8 @@ static void test_audio(void) {
 	CHECK_INT(pb.volume, 4);
 	CHECK_INT(fw89_audio_play_file("/card/a.mp3", 0), -ENOSYS);
 	CHECK_INT(fw89_audio_set_equalizer(FW89_EQUALIZER_COUNT), -ERANGE);
-	CHECK_INT(fw89_sdk_version(), 0x10001);
-	CHECK_INT(FW89_SDK_VERSION, (1u << 16) + 1);
+	CHECK_INT(fw89_sdk_version(), 0x10002);
+	CHECK_INT(FW89_SDK_VERSION, (1u << 16) + 2);
 	fw89_microphone *cap = NULL;
 	CHECK_INT(fw89_microphone_start(FW89_MICROPHONE_RATE_8K, 1000, &cap), -ENOSYS);
 	CHECK_INT(fw89_microphone_start(FW89_MICROPHONE_RATE_16K, 1000, &cap), -ENOSYS);

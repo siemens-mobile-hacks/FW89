@@ -283,11 +283,8 @@ worker data and code alive until the worker has exited.
 A console program uses POSIX and the C library from its own task. See the
 [callback and lifetime rules](README.md#rules).
 
-**App files** live in the app's own folder: `/card/fw89var/apps/<app's ID>` with a memory card in the
-phone, else `/data/fw89var/apps/<app's ID>`. An app that has files in the phone's memory stays there
-when a card is put in. Without its card an app starts with an empty folder in the phone, and with
-the card back it finds the card's files again. Ask for a path with
-`fw89_app_get_path`. FW89 works out which app is calling, on any thread, and makes the folders:
+**App files** live in the app's own folder, `/data/fw89var/apps/<app's ID>`. FW89 works out which app
+is calling, on any thread, and makes the folders:
 
 ```c
 char path[128];
@@ -295,9 +292,16 @@ if (!fw89_app_get_path("saves/slot1", path, sizeof(path)))
 	fw89_file_replace(path, &save, sizeof(save));
 ```
 
+That folder is always in the phone's memory, so settings and saves are there with the memory card in or
+out. For caches, recordings and other large files use `fw89_app_get_large_path` (SDK 1.2): it gives
+`/card/fw89var/apps/<app's ID>` while a card is in the phone, else the folder in the phone. What was begun
+in the phone without a card goes on there, by the first part of the name, and what is on the
+card is out of reach without it. Keep nothing there that the user would miss.
+
 A name that ends in `/` is a folder (`"cache/"`), and `""` is the app's folder itself. A library
 gets the folder of its package. Files that an app built with SDK 1.0 kept as `<ID>.<name>` move into
-the folder as `<name>` when the app first asks for a path. Uninstalling an app keeps its folder.
+the folder as `<name>` when the app first asks for a path. Small files that SDK 1.1 put on a card move
+to the phone when the app asks for them. Uninstalling an app keeps its folders.
 
 Save with `fw89_file_replace`. For streaming writes,
 begin a file update, write chunks and call commit or cancel exactly once. Commit consumes

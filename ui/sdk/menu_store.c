@@ -10,12 +10,11 @@
 #include <string.h>
 #include <unistd.h>
 
-#include <fw89/fs.h>
+#include <fw89/system/fs.h>
 #include <fw89/input.h>
 #include <platform/board.h>
 
 #include "menu_store.h"
-#include "sdk_port.h"
 #include "target_file.h"
 
 #ifdef FW89_SGOLD_SHELL
@@ -85,7 +84,7 @@ static void load(void) {
 		return;
 	loaded = true;
 	unread = 0;
-	int no_memory = 0, err = sdk_app_path_to_read("mainmenu", "layout", path, sizeof(path));
+	int no_memory = 0, err = fw89_app_path_to_read_of("mainmenu", "layout", path, sizeof(path));
 	if (!err)
 		err = target_file_read(path, loaded_one, &no_memory);
 	if (!err)

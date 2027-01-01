@@ -60,8 +60,9 @@ static inline size_t fw89_file_name_utf16_units(const char *name) {
 	return n;
 }
 
-/* fw89_app_get_path's, which apps call. */
+/* fw89_app_get_path's and fw89_app_get_large_path's, which apps call. */
 int fw89_app_resolve_path(const char *name, char *buf, size_t len);
+int fw89_app_resolve_large_path(const char *name, char *buf, size_t len);
 
 /*
  * The path of one of the calling app's own files (SDK 1.1): "<FW89_FOLDER_APPS>/<ID>/<name>" into
@@ -69,17 +70,16 @@ int fw89_app_resolve_path(const char *name, char *buf, size_t len);
  * its manifest, a library's package. name may have subfolders:
  *
  *   fw89_app_get_path("state", ...)            /data/fw89var/apps/myapp/state
- *   fw89_app_get_path("cache/icons/1.png", ...)   .../myapp/cache/icons/1.png
- *   fw89_app_get_path("cache/", ...)           .../myapp/cache, a folder
+ *   fw89_app_get_path("saves/1", ...)             .../myapp/saves/1
+ *   fw89_app_get_path("saves/", ...)           .../myapp/saves, a folder
  *   fw89_app_get_path("", ...)                 .../myapp
  *
- * With a memory card in the phone that folder is "fw89var/apps/myapp" on FW89_FOLDER_CARD,
- * unless the app has files in the phone's memory already; files on the card come first. So ask
- * again after fw89_card_get_state changes, and don't rename between two drives.
+ * It is always in the phone's memory, so settings, saves and other small files are there with the
+ * memory card in or out. For what takes much room use fw89_app_get_large_path.
  *
  * It makes the folders, not the file. On a full or read-only drive it can't, and answers 0 all the
  * same: reading then finds no file, and a fw89_file_update names the reason. What an older
- * version kept as "<ID>.<name>" is moved into the folder first.
+ * version kept as "<ID>.<name>", or as a file of at most 64 KB on the card, is moved there first.
  * 0, or -EINVAL (an empty part, "." or "..", a backslash, a "/" in front), -ENAMETOOLONG (a part
  * over FW89_FILE_NAME_MAX_UTF16_UNITS, or buf too small), -ENOTSUP (not called from an app),
  * -ENOMEM, or the error of mkdir; buf is then "".
@@ -95,8 +95,27 @@ static inline int fw89_app_get_path(const char *name, char *buf, size_t len) {
 #endif
 }
 
-/* As fw89_app_get_path for an app named by the caller, without subfolders and always in the phone's
-   memory. Deprecated since SDK 1.1: use fw89_app_get_path. */
+/*
+ * The same for large files such as caches, recordings and downloaded data (SDK 1.2): in
+ * "fw89var/apps/<ID>" on FW89_FOLDER_CARD while a memory card is in the phone, else in the phone's
+ * memory. What is in the phone already stays there, by the first part of name: a "cache/" begun
+ * without a card goes on in the phone. Files on the card come first. The card can go at any time, so
+ * ask again after fw89_card_get_state changes, don't rename between two drives, and keep
+ * nothing here that the user would miss without the card.
+ */
+static inline int fw89_app_get_large_path(const char *name, char *buf, size_t len) {
+#ifdef FW89_BUILTIN_APP
+	int fw89_app_large_path_of(const char *app_id, const char *name, char *buf, size_t len);
+	return fw89_app_large_path_of(FW89_BUILTIN_APP, name, buf, len);
+#else
+	int ret = fw89_app_resolve_large_path(name, buf, len);
+	__asm__ volatile("");
+	return ret;
+#endif
+}
+
+/* As fw89_app_get_path for an app named by the caller, without subfolders. Deprecated since SDK
+   1.1: use fw89_app_get_path. */
 int fw89_app_get_file_path(const char *app_id, const char *name, char *buf, size_t len);
 
 /* The .~fw and .~fw.tmp suffixes are reserved for completed and pending replacements.
