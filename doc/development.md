@@ -538,16 +538,26 @@ tests, or run the native workflow below for those tests.
 
 ### Publish firmware and apps
 
-From a clean FW89 checkout with the native kit toolchain and the sibling
+From an FW89 checkout with the native kit toolchain and the sibling
 `../fw89-store-backend` checkout (PHP and Composer dependencies installed), run:
 
 ```sh
 tools/publish.py
 ```
 
+With staged, unstaged or untracked changes, the command builds the current commit in a
+temporary Git worktree. It runs `scripts/worktree-setup.sh` there and removes the worktree
+afterwards, including on failure. Local edits stay in place and are excluded from the release.
+The worktree uses the same path on each run so CMake can reuse its configuration. Its build
+outputs stay in `build/publish-cache` between runs, including dry runs. The normal build
+checks decide which images are current. Only one publisher can use this cache at a time.
+If the build commits app version bumps, the command prints the local `fw89-publish-…` branch
+that holds them. Merge that branch before the next release.
+
 This builds the three shared images, their installers, system packages and Store manifests
-with `tools/kit.py --flasher-only`. It uses the saved layouts and does not run emulator
-acceptance tests. Run the release checks described in [testing.md](testing.md) first.
+with `tools/kit.py --flasher-only`. Testing builds allow unsaved layouts, including after app
+version bumps. Stable builds require saved layouts. Publication skips emulator acceptance tests.
+Run the release checks described in [testing.md](testing.md) first.
 The default firmware channel is **testing**. Use `tools/publish.py --stable --version 0.2.1`
 to publish a numbered stable release. The optional number labels the release. Without it
 the Store uses the dated directory name. The app catalog is shared by both channels.

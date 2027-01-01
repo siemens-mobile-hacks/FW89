@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Store publication without touching the configured store or the developer's Git index."""
+import fcntl
 import json
 import subprocess
 import sys
@@ -44,6 +45,12 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(path.read_text(), '{"name":"sample", "version": "1.9.1", "libraries": {"zip": {"version":"1.9"}}}\n')
         self.assertEqual(json.loads(publish.bump(path))['version'], '1.9.2')
 
+    def test_only_testing_allows_unsaved_layouts(self):
+        for channel in ('testing', 'stable'):
+            with self.subTest(channel=channel), patch.object(subprocess, 'run') as command:
+                publish.build(self.root / 'kit', channel)
+                self.assertEqual('--unsaved-layout' in command.call_args.args[0], channel == 'testing')
+
     def test_next_release(self):
         target, previous = publish.next_release(self.root, '2027-01-01')
         self.assertIsNone(previous)
@@ -54,6 +61,85 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(publish.next_release(self.root, '2027-01-02')[0].name, '2027-01-02-01')
         with self.assertRaises(ValueError):
             publish.next_release(self.root, '2026-12-31')
+
+    def test_dirty_checkout_publishes_only_head(self):
+        git = publish.git
+        git('init', '-q')
+        git('config', 'user.name', 'Test')
+        git('config', 'user.email', 'test@example.invalid')
+        (self.root / '.gitignore').write_text('/build/\n')
+        (self.root / 'scripts').mkdir()
+        setup = self.root / 'scripts/worktree-setup.sh'
+        setup.write_text('#!/bin/sh\nmkdir -p build && touch build/ready\n')
+        setup.chmod(0o755)
+
+        def release(store, channel, version, dry):
+            tree = publish.ROOT
+            self.assertEqual((store, channel, version), (self.root / 'store', 'stable', '1.2.3'))
+            self.assertTrue((tree / 'build/ready').exists())
+            self.assertEqual((tree / 'file').read_text(), 'original')
+            self.assertFalse((tree / 'untracked').exists())
+            self.assertFalse((tree / 'build/local').exists())
+            cache = publish.BUILD / 'CMakeCache.txt'
+            if dry:
+                cache.write_text(str(tree))
+            else:
+                self.assertEqual(cache.read_text(), str(tree))
+                (publish.BUILD / 'partial').touch()
+                publish.commit_versions({tree / 'file': 'bumped'})
+                raise ValueError('failed after commit')
+
+        path = self.root / 'file'
+        path.write_text('original')
+        git('add', '.')
+        git('commit', '-qm', 'initial')
+        original = publish.revision()
+        trees = git('worktree', 'list', '--porcelain')
+        branches = git('branch', '--list')
+        args = ['publish.py', '--store', str(self.root / 'store'), '--stable', '--version', '1.2.3']
+        with patch.object(publish, 'BUILD', self.root / 'build'):
+            with patch.object(sys, 'argv', args), patch.object(publish, 'run') as run:
+                publish.main()
+                run.assert_called_once_with(self.root / 'store', 'stable', '1.2.3', False)
+            (self.root / 'untracked').touch()
+            (publish.BUILD / 'local').touch()
+            with patch.object(sys, 'argv', args + ['--dry-run']), patch.object(publish, 'run', release):
+                publish.main()
+            self.assertEqual(git('branch', '--list'), branches)
+            self.assertEqual(git('worktree', 'list', '--porcelain'), trees)
+            path.write_text('staged')
+            git('add', 'file')
+            path.write_text('unstaged')
+            with (patch.object(sys, 'argv', args), patch.object(publish, 'run', release),
+                  self.assertRaisesRegex(SystemExit, 'failed after commit')):
+                publish.main()
+            self.assertTrue((publish.BUILD / 'publish-cache/partial').exists())
+            self.assertTrue((publish.BUILD / 'local').exists())
+            self.assertFalse((publish.BUILD / 'publish-worktree').exists())
+        self.assertEqual(git('worktree', 'list', '--porcelain'), trees)
+        self.assertEqual(git('rev-parse', 'HEAD'), original)
+        self.assertEqual(git('show', ':file'), 'staged')
+        self.assertEqual(path.read_text(), 'unstaged')
+        self.assertTrue((self.root / 'untracked').exists())
+        branch = git('branch', '--list', 'fw89-publish-*')
+        self.assertEqual(git('show', branch + ':file'), 'bumped')
+
+    def test_publish_cache_is_exclusive(self):
+        with patch.object(publish, 'BUILD', self.root), (self.root / 'publish.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with self.assertRaises(BlockingIOError):
+                publish.run_from_head(self.root / 'store', 'testing', None, True)
+
+    def test_setup_failure_removes_worktree_and_unused_branch(self):
+        git = publish.git
+        git('init', '-q')
+        git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+            'commit', '--allow-empty', '-qm', 'initial')
+        trees = git('worktree', 'list', '--porcelain')
+        with patch.object(publish, 'BUILD', self.root), self.assertRaises(FileNotFoundError):
+            publish.run_from_head(self.root / 'store', 'testing', None, False)
+        self.assertEqual(git('worktree', 'list', '--porcelain'), trees)
+        self.assertEqual(git('branch', '--list', 'fw89-publish-*'), '')
 
     def test_only_conflicting_versions_are_bumped(self):
         conflict = subprocess.CompletedProcess([], 1, 'package contents changed. Increase the application version')

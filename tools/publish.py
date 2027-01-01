@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -26,13 +27,63 @@ def git(*args):
 
 def revision():
     if git('status', '--porcelain', '--untracked-files=no'):
-        raise ValueError('Commit tracked FW89 changes before publishing. A dirty kit has no Store manifests.')
+        raise ValueError('FW89 has tracked changes during publication.')
     return git('rev-parse', 'HEAD')
 
 
-def build(folder):
-    subprocess.run([ROOT / '.venv/bin/python', 'tools/kit.py', '--flasher-only', '--kit', folder],
-                   cwd=ROOT, check=True)
+def run_from_head(store, channel, version, dry):
+    # CMake records absolute paths. Keep the worktree location stable and move
+    # its build directory out of Git's reach between runs.
+    with (BUILD / 'publish.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        publish_in_worktree(store, channel, version, dry)
+
+
+def publish_in_worktree(store, channel, version, dry):
+    commit = git('rev-parse', 'HEAD')
+    name = 'fw89-publish-' + uuid.uuid4().hex[:12]
+    tree = BUILD / 'publish-worktree'
+    cache = BUILD / 'publish-cache'
+    output = tree / 'build'
+    print(f'Local changes excluded. Using {commit} in {tree}', flush=True)
+    mode = ['--detach'] if dry else ['-b', name]
+    git('worktree', 'add', *mode, tree, commit)
+    try:
+        if cache.is_dir():
+            cache.rename(output)
+        subprocess.run(['scripts/worktree-setup.sh'], cwd=tree, check=True)
+        if git('-C', tree, 'status', '--porcelain') or git('-C', tree, 'rev-parse', 'HEAD') != commit:
+            raise ValueError('The publication worktree changed during setup.')
+        run_in_tree(tree, store, channel, version, dry)
+    finally:
+        if output.is_dir() and not cache.exists():
+            output.rename(cache)
+        git('worktree', 'remove', '--force', tree)
+        if not dry:
+            ref = f'refs/heads/{name}'
+            if git('rev-parse', ref) == commit:
+                git('update-ref', '-d', ref, commit)
+            else:
+                print(f'Version bumps kept on local branch {name}. Merge it when ready.', flush=True)
+
+
+def run_in_tree(tree, store, channel, version, dry):
+    # Use the invoking publisher even when HEAD contains an older copy.
+    global ROOT, BUILD
+    original = ROOT, BUILD
+    try:
+        ROOT, BUILD = tree, tree / 'build'
+        BUILD.mkdir(exist_ok=True)
+        run(store, channel, version, dry)
+    finally:
+        ROOT, BUILD = original
+
+
+def build(folder, channel):
+    cmd = [ROOT / '.venv/bin/python', 'tools/kit.py', '--flasher-only', '--kit', folder]
+    if channel == 'testing':
+        cmd.append('--unsaved-layout')
+    subprocess.run(cmd, cwd=ROOT, check=True)
 
 
 def inventory():
@@ -203,7 +254,7 @@ def run(store, channel, version, dry):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         work = Path(tmp)
         folder = Path(out) / 'initial'
-        build(folder)
+        build(folder, channel)
         apps = work / 'apps'
         if live.exists():
             shutil.copytree(live, apps)
@@ -220,7 +271,7 @@ def run(store, channel, version, dry):
             commit_versions(changes)
             commit = revision()
             folder = Path(out) / 'rebuilt'
-            build(folder)
+            build(folder, channel)
             result = prepare(store, apps, [])
             print(result.stdout, end='')
             result.check_returncode()
@@ -262,7 +313,7 @@ def run(store, channel, version, dry):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--store', type=Path, default=ROOT.parent / 'fw89-store-backend')
-    parser.add_argument('--stable', action='store_true', help='publish to stable instead of testing')
+    parser.add_argument('--stable', action='store_true', help='publish to stable and require saved layouts')
     parser.add_argument('--version', help='optional firmware release number (MAJOR.MINOR.PATCH)')
     parser.add_argument('--dry-run', action='store_true', help='build and compare without committing or publishing')
     args = parser.parse_args()
@@ -270,7 +321,8 @@ def main():
         parser.error('expected --version MAJOR.MINOR.PATCH')
     BUILD.mkdir(exist_ok=True)
     try:
-        run(args.store.resolve(), 'stable' if args.stable else 'testing', args.version, args.dry_run)
+        publish_from = run_from_head if git('status', '--porcelain') else run
+        publish_from(args.store.resolve(), 'stable' if args.stable else 'testing', args.version, args.dry_run)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         sys.exit(f'publish: {error}')
 
