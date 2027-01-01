@@ -558,6 +558,8 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		battery(bar, numbered, with_bolt);
 		used += battery_width(numbered, with_bolt);
 	}
+	if (screen->wall)
+		ui_wallpaper_outline(bar);
 	if (!label)
 		return;
 	int32_t width = stats_width(bar, used);

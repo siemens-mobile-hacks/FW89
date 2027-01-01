@@ -350,7 +350,7 @@ static void help_build(fw89_screen *s) {
 	        {NULL, FW89_ICON_CIRCLE | FW89_ICON_FILL, 0, "camera.help_shutter"},
 	};
 	fw89_screen_set_title(s, fw89_tr("camera.help"));
-	fw89_screen_set_panel(s, fw89_display_is_square() ? FW89_GAP_XS : wide() ? FW89_GAP_L : FW89_GAP_S);
+	fw89_screen_set_panel(s, fw89_display_is_square() ? FW89_GAP_0 : wide() ? FW89_GAP_L : FW89_GAP_S);
 	for (unsigned i = 0; i < sizeof(hints) / sizeof(hints[0]); i++)
 		if (help_flash || i != 3)
 			help_row(s, &hints[i], wide() ? 44 : 30);

@@ -40,7 +40,8 @@ add_test(NAME apps.files_confirm COMMAND test_files_confirm)
 # The media apps on stand-ins for the SDK (sdk_stand_in.h): the Music app's lists when the library
 # is numbered again, a file opened while another song plays, and the files the Video and Pictures
 # apps open; what Gallery says without a picture; Gallery's and the Files grid's workers.
-add_executable(test_music_library test_music_library.c "${FW89_ROOT}/apps/music/library.c")
+add_executable(test_music_library test_music_library.c "${FW89_ROOT}/apps/music/library.c"
+	"${FW89_ROOT}/apps/files/file_actions.c")
 add_executable(test_music_app test_music_app.c)
 add_executable(test_video_app test_video_app.c)
 add_executable(test_pictures_app test_pictures_app.c)

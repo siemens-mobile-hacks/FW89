@@ -81,7 +81,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_menu.c" settings abou
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_icon_art.c" icon_art)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_editor.c" editor)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_camera.c" camera camera_model)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_disk.c" disk files j2me)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_disk.c" disk files j2me gallery pictures screenrec)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
 # The apps with files of their own, as CMakeLists.txt's fw89_app names them (fw89_app_get_path).
 foreach(src files/browser messages/messages notes/notes organizer/calculator organizer/calendar viewer/viewer)
@@ -400,12 +400,15 @@ foreach(board el71 s75)
 	set(dname ui_files_${board})
 	file(GLOB files_srcs "${FW89_ROOT}/apps/files/*.c")
 	add_executable(${dname} runner.c disk_model.c ${FW89_UI_SOURCES} ${sdk_srcs} ${files_srcs}
+		"${FW89_ROOT}/apps/gallery/gallery.c" "${FW89_ROOT}/apps/pictures/pictures.c"
+		"${FW89_ROOT}/apps/screenrec/screenrec.c"
 		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table_disk.c" "${gen}/ui_tokens.h")
 	add_dependencies(${dname} fw89_build_info_${board})
 	set_target_properties(${dname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${dname} PRIVATE ${dirs})
 	target_compile_definitions(${dname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FW89_DIAGNOSTICS
-		FOP_STACK_SIZE=262144 DISK_MODEL_DIR="${CMAKE_CURRENT_BINARY_DIR}/disk-${board}")
+		FOP_STACK_SIZE=262144 DISK_MODEL_DIR="${CMAKE_CURRENT_BINARY_DIR}/disk-${board}"
+		TEST_PICTURES="${FW89_ROOT}/test/ui/pictures")
 	target_compile_options(${dname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${dname} PRIVATE ${UI_SANITIZE}
 		"-Wl,--wrap=open,--wrap=fopen,--wrap=stat,--wrap=lstat,--wrap=mkdir,--wrap=rmdir,--wrap=unlink"
@@ -446,6 +449,30 @@ foreach(board el71 s75)
 			set_tests_properties(ui.texts_${lang}_files_${walk}.${board} PROPERTIES ENVIRONMENT
 				"ASAN_OPTIONS=detect_leaks=0;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-${walk}-${lang}-${board}")
 		endforeach()
+	endforeach()
+	# Gallery, Pictures and the screen recorder, on the same drives.
+	foreach(walk gallery screenrec)
+		add_test(NAME ui.${walk}.${board} COMMAND ${dname}
+			--walk "${FW89_ROOT}/test/ui/${walk}.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix ${walk}-
+			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+		set_tests_properties(ui.${walk}.${board} PROPERTIES ENVIRONMENT
+			"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-${walk}-${board}")
+		foreach(lang en ru)
+			add_test(NAME ui.texts_${lang}_${walk}.${board} COMMAND ${dname} --texts ${lang}
+				--walk "${FW89_ROOT}/test/ui/${walk}.walk"
+				--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-${walk}-${board}")
+			set_tests_properties(ui.texts_${lang}_${walk}.${board} PROPERTIES ENVIRONMENT
+				"ASAN_OPTIONS=detect_leaks=0;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-${walk}-${lang}-${board}")
+		endforeach()
+		if(board STREQUAL s75)
+			add_test(NAME ui.square_${walk}.s75 COMMAND ${dname}
+				--walk "${FW89_ROOT}/test/ui/${walk}.walk"
+				--out "${CMAKE_CURRENT_BINARY_DIR}/shots-square" --prefix ${walk}-
+				--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
+			set_tests_properties(ui.square_${walk}.s75 PROPERTIES ENVIRONMENT
+				"FW89_TEST_SQUARE=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-${walk}-square")
+		endif()
 	endforeach()
 	# The folder picker through Settings → Storage → Screenshots (test/ui/folder-pick.walk).
 	add_test(NAME ui.folder_pick.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/folder-pick.walk"
@@ -515,7 +542,8 @@ foreach(board el71 s75)
 	# The picture viewer (apps/pictures) on the pictures in test/ui/pictures ("{root}").
 	set(pname ui_pictures_${board})
 	add_executable(${pname} runner.c softkey_apps.c ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${FW89_ROOT}/apps/pictures/pictures.c" ${ui_shortcuts_srcs}
+		"${FW89_ROOT}/apps/pictures/pictures.c" "${FW89_ROOT}/apps/files/file_actions.c"
+		${ui_shortcuts_srcs}
 		"${FW89_ROOT}/apps/alarm/alarm.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" "${gen}/ui_tokens.h")
 	add_dependencies(${pname} fw89_build_info_${board})
@@ -669,7 +697,7 @@ foreach(board el71 s75)
 	# frames (its "cue" command).
 	set(vname ui_video_${board})
 	add_executable(${vname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${FW89_ROOT}/apps/video/video.c" ${ui_srcs_extra}
+		"${FW89_ROOT}/apps/video/video.c" "${FW89_ROOT}/apps/files/file_actions.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_video.c" "${gen}/ui_tokens.h")
 	add_dependencies(${vname} fw89_build_info_${board})
 	set_target_properties(${vname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

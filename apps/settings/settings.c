@@ -482,7 +482,8 @@ static void appearance_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	if (i == A_WALLPAPER) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_FILE_IMAGE;
-		r->label = fw89_tr("settings.wallpaper_reset");
+		r->label = fw89_tr("settings.wallpaper");
+		r->tail = FW89_ROW_TAIL_ARROW;
 		return;
 	}
 	if (i == A_STATUS) {
@@ -516,6 +517,30 @@ static void appearance_build(fw89_screen *s) {
 	back_softkeys(s, true);
 }
 
+static bool wallpaper_picked(fw89_screen *s, const char *path, void *ctx) {
+	(void)s;
+	(void)ctx;
+	if (fw89_wallpaper_set(path)) {
+		fw89_error_show(fw89_tr("pictures.cant_wallpaper"));
+		return false;
+	}
+	fw89_toast_show(fw89_tr("pictures.wallpaper_set"), FW89_ICON_CHECK_CIRCLE);
+	return true;
+}
+
+static void wallpaper_chosen(fw89_screen *s, int i) {
+	if (i == 0) {
+		struct fw89_folder_picker pick = {
+		        .title = fw89_tr("settings.wallpaper"), .chosen = wallpaper_picked};
+		fw89_file_pick(fw89_screen_app(s), &pick, NULL);
+	} else if (i == 1) {
+		if (fw89_wallpaper_set(NULL) == 0)
+			fw89_toast_show(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
+		else
+			fw89_error_show(fw89_tr("settings.save_failed"));
+	}
+}
+
 static void appearance_activate(fw89_screen *s, unsigned row) {
 	fw89_app *app = fw89_screen_app(s);
 	if (row == A_LAUNCHER)
@@ -527,10 +552,9 @@ static void appearance_activate(fw89_screen *s, unsigned row) {
 	else if (row == A_FONTS)
 		fonts_push(app);
 	else if (row == A_WALLPAPER) {
-		if (fw89_wallpaper_set(NULL) == 0)
-			fw89_toast_show(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
-		else
-			fw89_error_show(fw89_tr("settings.save_failed"));
+		const char *items[] = {
+		        fw89_tr("settings.wallpaper_pick"), fw89_tr("settings.default_location")};
+		fw89_sheet(s, fw89_tr("settings.wallpaper"), items, 2, 0, wallpaper_chosen);
 	} else if (row == A_STATUS)
 		fw89_screen_push(app, &status_bar_def, NULL);
 	else if (row == A_WIDGETS)

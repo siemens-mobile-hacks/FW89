@@ -47,7 +47,7 @@ static const char *const values[][4] = {[FORMAT] = {"MP4", "AVI"},
         [AUDIO] = {"screenrec.off", "screenrec.mic", "screenrec.internal", "screenrec.both"},
         [DELAY] = {"screenrec.off", "screenrec.sec3", "screenrec.sec5", "screenrec.sec10"},
         [KEYS] = {"screenrec.off", "screenrec.on"},
-        [INDICATOR] = {"screenrec.dot", "screenrec.timer", "screenrec.hidden"},
+        [INDICATOR] = {"screenrec.line", "screenrec.timer", "screenrec.hidden"},
         [STORAGE] = {"screenrec.auto", "screenrec.phone", "screenrec.card"}};
 static const unsigned delays[] = {0, 3, 5, 10};
 struct clip {
@@ -263,6 +263,9 @@ static void start(bool quick) {
 	if (!quick)
 		fw89_screen_pop(g.main);
 	tick(NULL);
+	/* No countdown came before: the clip begins with this. */
+	if (quick && g.fd >= 0)
+		fw89_toast_show(fw89_tr("screenrec.started"), FW89_ICON_FILM_STRIP);
 }
 static void pause_toggle(void) {
 	if (g.fd < 0)
@@ -363,7 +366,7 @@ static void clip_option(fw89_screen *s, int i) {
 static bool clips_key(fw89_screen *s, const struct fw89_key *k) {
 	if (!g.n || k->role != FW89_KEY_ROLE_SOFT_LEFT || k->type != FW89_KEY_PRESS)
 		return false;
-	const char *items[] = {fw89_tr("screenrec.play"), fw89_tr("screenrec.manage")};
+	const char *items[] = {fw89_tr("screenrec.play"), fw89_tr("files.show")};
 	fw89_sheet(s, fw89_tr("ui.options"), items, 2, 0, clip_option);
 	return true;
 }

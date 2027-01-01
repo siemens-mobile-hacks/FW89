@@ -20,6 +20,8 @@
 
 #include <fw89/fw89.h>
 
+#include <fw89/system/file_actions.h>
+
 #define TICK_MS   20
 #define OSD_MS    3000
 #define FULL_OSD_MS 2000 /* full screen: the time only around a scrub, seek, play or pause */
@@ -36,6 +38,17 @@ static const struct fw89_setting settings[] = {
         {START_FULL, FW89_SETTING_BOOL, "start_full", 0, 1, 0, 0, NULL}};
 static const struct fw89_settings_definition prefs = {"video", 1, settings, 2};
 
+enum option {
+	ROTATE,
+	INFO,
+	DETAIL,
+	COMPACT,
+	FULL,
+	DIRECT,
+	OWN_OPTIONS, /* then enum file_action's */
+	OPTIONS = OWN_OPTIONS + FILE_ACTIONS
+};
+
 struct player {
 	fw89_app *app;
 	fw89_screen *s, *info_s;
@@ -51,6 +64,7 @@ struct player {
 	char path[PATH_LEN * 2], dir[PATH_LEN];
 	char **names;
 	unsigned n, at;
+	uint8_t offered[OPTIONS]; /* what each row of the options does */
 	int err;
 	struct fw89_video_info info;
 	enum fw89_video_state state;
@@ -1271,29 +1285,89 @@ static void start_full(struct player *p, bool on) {
 		fw89_settings_set_bool(p->settings, START_FULL, on);
 }
 
+/* The next video takes the place of the one deleted, paused. */
+static void delete_shown(fw89_screen *s, const char *path) {
+	struct player *p = player_of(fw89_screen_app(s));
+	if (strcmp(path, p->path)) { /* another one was opened meanwhile */
+		file_delete(path);
+		return;
+	}
+	uint32_t at = p->fv ? fw89_video_position_ms(p->fv) : 0;
+	close_video(p);
+	if (file_delete(path)) {
+		if (p->n < 2) {
+			fw89_screen_pop(s);
+			return;
+		}
+		free(p->names[p->at]);
+		p->n--;
+		memmove(p->names + p->at, p->names + p->at + 1, (p->n - p->at) * sizeof(*p->names));
+		p->at %= p->n;
+		at = 0;
+	}
+	open_current(p, false, at);
+}
+
 static void option_chosen(fw89_screen *s, int i) {
 	struct player *p = player_of(fw89_screen_app(s));
-	if (i == 0)
-		rotate(p);
-	else if (i == 1)
-		push_info(p);
-	else if (i == 2)
-		change_mode(p, p->flags ^ FW89_VIDEO_REDUCE_SIZE);
-	else if (i == 3)
-		compact_view(p, !p->compact);
-	else if (i == 4)
-		start_full(p, !p->start_full);
-	else if (i == 5 && p->s75)
-		change_mode(p, p->flags ^ FW89_VIDEO_DIRECT_DISPLAY);
+	switch (i < 0 ? i : p->offered[i]) {
+		case ROTATE:
+			rotate(p);
+			break;
+		case INFO:
+			push_info(p);
+			break;
+		case DETAIL:
+			change_mode(p, p->flags ^ FW89_VIDEO_REDUCE_SIZE);
+			break;
+		case COMPACT:
+			compact_view(p, !p->compact);
+			break;
+		case FULL:
+			start_full(p, !p->start_full);
+			break;
+		case DIRECT:
+			change_mode(p, p->flags ^ FW89_VIDEO_DIRECT_DISPLAY);
+			break;
+		case OWN_OPTIONS + FILE_SEND:
+			file_send(p->path);
+			break;
+		case OWN_OPTIONS + FILE_SHOW:
+			file_show(p->path);
+			break;
+		case OWN_OPTIONS + FILE_DELETE:
+			pause_video(p);
+			file_ask_delete(s, p->path, delete_shown);
+			break;
+		default:
+			break;
+	}
 }
 
 static void options(struct player *p) {
-	const char *items[] = {fw89_tr("video.rotate"), fw89_tr("video.info"),
-	        fw89_tr(p->flags & FW89_VIDEO_REDUCE_SIZE ? "video.detail" : "video.smooth"),
-	        fw89_tr(p->compact ? "video.fit" : "video.compact"),
-	        fw89_tr(p->start_full ? "video.start_normal" : "video.start_full"),
-	        fw89_tr(p->flags & FW89_VIDEO_DIRECT_DISPLAY ? "video.normal_lcd" : "video.direct_lcd")};
-	fw89_sheet(p->s, fw89_tr("ui.options"), items, p->s75 ? 6 : 5, 0, option_chosen);
+	const char *own[OWN_OPTIONS] = {[ROTATE] = fw89_tr("video.rotate"),
+	        [INFO] = fw89_tr("video.info"),
+	        [DETAIL] = fw89_tr(p->flags & FW89_VIDEO_REDUCE_SIZE ? "video.detail" : "video.smooth"),
+	        [COMPACT] = fw89_tr(p->compact ? "video.fit" : "video.compact"),
+	        [FULL] = fw89_tr(p->start_full ? "video.start_normal" : "video.start_full"),
+	        [DIRECT] = fw89_tr(
+	                p->flags & FW89_VIDEO_DIRECT_DISPLAY ? "video.normal_lcd" : "video.direct_lcd")};
+	const char *items[OPTIONS];
+	unsigned n = 0;
+	for (unsigned i = 0; i < OWN_OPTIONS; i++) {
+		/* The first ones are about the video that is open. */
+		if ((i < FULL && !p->fv) || (i == DIRECT && !p->s75))
+			continue;
+		items[n] = own[i];
+		p->offered[n++] = (uint8_t)i;
+	}
+	for (unsigned a = 0; a < FILE_ACTIONS; a++) {
+		if (!file_action_offered(a))
+			continue;
+		items[n] = file_action_label(a);
+		p->offered[n++] = (uint8_t)(OWN_OPTIONS + a);
+	}
+	fw89_sheet(p->s, fw89_tr("ui.options"), items, n, 0, option_chosen);
 }
 
 static bool view_key(fw89_screen *s, const struct fw89_key *k) {

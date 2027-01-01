@@ -74,7 +74,11 @@ key soft_right
 key down
 key down
 key down
-key center                   # Wallpaper (restore the theme wallpaper)
+key center                   # Wallpaper: a picture, or the theme's
+expect settings/appearance+sheet
+shot wallpaper
+key down
+key center
 expect settings/appearance+toast
 shot display-wallpaper
 key soft_right

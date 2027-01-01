@@ -169,9 +169,13 @@ static enum notice record(
 	        fd < 0 ? fd : fw89_camera_record_start(shot->video_size, fd, avi ? FW89_RECORD_AVI : 0);
 	if (err) {
 		printf("camera: recording failed to start %d\n", err);
-		if (fd >= 0)
+		bool lost = card_lost(dir, err);
+		if (fd >= 0) {
 			photo_finish(fd, path, err);
-		return NOTICE_FAILED;
+			if (lost)
+				leave(v, path);
+		}
+		return err == -ENOSPC ? NOTICE_FULL : lost ? NOTICE_CARD_NONE : NOTICE_FAILED;
 	}
 	pthread_mutex_lock(&v->lock);
 	v->state = RECORDING;

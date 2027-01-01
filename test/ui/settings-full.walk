@@ -34,6 +34,9 @@ key down
 key down
 key down
 key center
+expect settings/appearance+sheet
+key down
+key center
 expect settings/appearance+error
 text @settings.save_failed
 key soft_right

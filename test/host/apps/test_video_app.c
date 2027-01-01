@@ -10,7 +10,7 @@
  */
 #include <fw89/system/video.h>
 #include <fw89/system/ui.h>
-#include "sdk_stand_in_files.h"
+#include "sdk_stand_in_actions.h"
 
 #include <sys/stat.h>
 
@@ -288,6 +288,29 @@ static void test_name_fit(void) {
 	CHECK(fits_as("\xd0.mp4", 50, "\xd0.mp4"));
 }
 
+/* Deleting closes the file first; the next one waits, paused. A broken one has no options about
+   its picture. */
+static void test_options(struct player *p) {
+	opens = 0;
+	fw89_app_video.open(&the_app, file("a.mp4"));
+	CHECK(opened_only(file("a.mp4")) && p->n == 2);
+	key(FW89_KEY_ROLE_SOFT_LEFT);
+	CHECK(strstr(sheet_items, "video.rotate|video.info|"));
+	pick(p->s, "files.delete");
+	CHECK(!strcmp(asked_about, "a.mp4") && !p->fv->playing);
+	answer(p->s, true);
+	CHECK(access(file("a.mp4"), F_OK) && opened_only(file("b.mp4")) && !p->fv->playing && p->n == 1);
+	open_err = -EINVAL;
+	fw89_app_video.open(&the_app, file("b.mp4"));
+	CHECK(opens == 1 && !p->fv);
+	key(FW89_KEY_ROLE_SOFT_LEFT);
+	CHECK(!strcmp(sheet_items, "video.start_full|files.send_bt|files.show|files.delete|"));
+	pick(p->s, "files.delete");
+	answer(p->s, true);
+	CHECK(access(file("b.mp4"), F_OK) && !the_app.top);
+	open_err = 0;
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
@@ -355,6 +378,7 @@ int main(int argc, char **argv) {
 	test_extra_codecs();
 	key(FW89_KEY_ROLE_SOFT_LEFT);
 	CHECK(!strcmp(sheet_title, "ui.options"));
+	test_options(p);
 
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);

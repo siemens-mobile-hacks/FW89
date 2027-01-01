@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: MIT
+# Gallery, and what it and Pictures do with a file (doc/ui/README.md, "Gallery"), on the drives of
+# test/host/ui/disk_model.c; host only: ctest ui.gallery.<board>, ui.square_gallery.s75.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0
+ui disk tree
+# --- Without a picture, and without a card
+ui app-open gallery
+until gallery idle
+expect gallery/gallery
+text @gallery.empty
+shot empty
+key end
+# --- Photos taken meanwhile are there without a Refresh
+ui disk photo landscape.jpg /data/Pictures/IMG1.jpg 1
+ui disk photo dots.png /data/Pictures/IMG2.png 2
+ui disk photo landscape.jpg /data/Screenshots/S.jpg 3
+ui app-open gallery
+until gallery idle
+text S.jpg
+shot grid
+key right
+text IMG2.png
+key end
+# --- The focus stays on its picture
+ui disk photo landscape.jpg /data/Pictures/IMG4.jpg 4
+ui app-open gallery
+until gallery idle
+text IMG2.png
+key soft_left
+expect gallery/gallery+sheet
+shot options
+# --- Show in Files
+key up
+key up
+key center
+expect files/folder
+text IMG2.png
+key end
+# --- Delete: the question's other answer keeps it
+ui app-open gallery
+until gallery idle
+text IMG2.png
+key soft_left
+key up
+key center
+expect gallery/gallery+dialog
+text IMG2.png
+shot delete
+key soft_right
+expect gallery/gallery
+text IMG2.png
+key soft_left
+key up
+key center
+key soft_left
+until gallery idle
+ui disk none /data/Pictures/IMG2.png
+text IMG1.jpg
+shot deleted
+# --- The viewer's: the next picture takes the deleted one's place
+key center
+expect pictures/picture
+key soft_left
+expect pictures/picture+sheet
+key up
+shot viewer-options
+key center
+expect pictures/picture+dialog
+key soft_left
+ui disk none /data/Pictures/IMG1.jpg
+expect pictures/picture+toast
+until pictures idle
+shot viewer-next
+key soft_right
+expect gallery/gallery
+until gallery idle
+text S.jpg
+key end
+# --- A file that is no picture offers nothing that can't work
+ui disk photo zz-broken.png /data/Pictures/bad.png 9
+ui app-open pictures /data/Pictures/bad.png
+until pictures idle
+key soft_left
+expect pictures/picture+sheet
+shot broken-options
+key soft_right
+key end
+# --- The idle screen's texts over a light picture
+ui wallpaper /data/Pictures/IMG4.jpg
+wait 500
+expect home
+shot idle
+ui wallpaper default

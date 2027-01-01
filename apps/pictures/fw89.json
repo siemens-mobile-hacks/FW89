@@ -23,7 +23,8 @@
   "build": {
     "firmware": true,
     "sources": [
-      "apps/pictures/pictures.c"
+      "apps/pictures/pictures.c",
+      "apps/files/file_actions.c"
     ]
   }
 }

@@ -8,7 +8,7 @@
  *   settled          0 once a frame of the present aim is on the screen ("until")
  *   flash 0|1        whether the phone has one, before start
  *   time SECONDS     how long every recording is from now on
- *   result ERRNO     what taking a photo returns from now on, 0 for a saved one
+ *   result ERRNO     what taking a photo or starting a recording returns from now on, 0 for success
  *   slow 0|1         a photo takes until "slow 0"
  *   aim VIDEO SIZE ZOOM EXPOSURE       the last frame was of these
  *   shot SIZE ZOOM FLASH QUALITY       the last photo was taken with these
@@ -213,7 +213,10 @@ int __wrap_fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
 	(void)size;
 	(void)fd;
 	(void)flags;
-	return 0;
+	pthread_mutex_lock(&lock);
+	int ret = -m.result;
+	pthread_mutex_unlock(&lock);
+	return ret;
 }
 
 int __wrap_fw89_camera_record_view(uint16_t *rgb, unsigned width, unsigned height);

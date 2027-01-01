@@ -297,16 +297,30 @@ bool ui_port_record(bool active, unsigned indicator, bool paused, unsigned secon
 	return true;
 }
 
+/* The very top is the one place without text on nearly every screen. */
+static void draw_line(const lv_area_t *a, uint16_t *px) {
+	const int left = UI_SCREEN_W / 2 - 8;
+	for (int y = a->y1; y <= a->y2 && y < 3; y++)
+		for (int x = 0; x < 16; x++)
+			if (left + x >= a->x1 && left + x <= a->x2 && !(badge.paused && x >= 6 && x < 10))
+				px[(y - a->y1) * (a->x2 - a->x1 + 1) + left + x - a->x1] =
+				        badge.paused ? 0xffe0 : 0xf800;
+}
+
 static void draw_badge(const lv_area_t *a, uint16_t *px) {
+	if (badge.mode == 1) {
+		draw_line(a, px);
+		return;
+	}
 	static const unsigned digits[] = {
 	        0x7b6f, 0x2492, 0x73e7, 0x73cf, 0x5bc9, 0x79cf, 0x79ef, 0x7249, 0x7bef, 0x7bcf};
 	unsigned sec = badge.seconds;
 	unsigned num[] = {sec / 600 % 10, sec / 60 % 10, sec / 10 % 6, sec % 10};
-	int left = UI_SCREEN_W / 2 - (badge.mode == 2 ? 14 : 4);
+	int left = UI_SCREEN_W / 2 - 14;
 	for (int y = 0; y < 9; y++) {
 		if (y + 1 < a->y1 || y + 1 > a->y2)
 			continue;
-		for (int x = 0; x < (badge.mode == 2 ? 28 : 9); x++) {
+		for (int x = 0; x < 28; x++) {
 			if (left + x < a->x1 || left + x > a->x2)
 				continue;
 			uint16_t color = 0;

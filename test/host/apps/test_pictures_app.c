@@ -4,14 +4,15 @@
  * file's first byte as every pixel: a file replaced under the same name is decoded again, whether
  * its copy was kept, decoded ahead, or in front. In the background it has no file open, an
  * animation's neither, and a picture that is gone after it shows the error. A turn while zoomed
- * keeps the middle of the view. Gallery's list is kept in its order. A file that starts with 'G' is an animation, 'L' a large picture.
+ * keeps the middle of the view. Gallery's list is kept in its order. A picture deleted gives way
+ * to the next, the last one to nothing; a broken one has only the options that work. A file that starts with 'G' is an animation, 'L' a large picture.
  *
  *   test_pictures_app WORKDIR
  */
 #include <fw89/system/picture.h>
 #include <fw89/system/ui.h>
 #include <fw89/clock.h>
-#include "sdk_stand_in_files.h"
+#include "sdk_stand_in_actions.h"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -267,6 +268,48 @@ static void test_list(void) {
 	unlink(file("c.png"));
 }
 
+static void ask_delete(void) {
+	struct viewer *v = the_app.data;
+	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_SOFT_LEFT}));
+	pick(v->s, "files.delete");
+	CHECK(!strcmp(asked_about, fw89_path_file_name(v->path)));
+}
+
+static void test_options(void) {
+	struct viewer *v = the_app.data;
+	char arg[1200];
+	write_file("g.png", "G", 1000);
+	int n = snprintf(arg, sizeof(arg), "list:1\n%s", file("b.png"));
+	n += snprintf(arg + n, sizeof(arg) - (size_t)n, "\n%s", file("g.png"));
+	snprintf(arg + n, sizeof(arg) - (size_t)n, "\n%s", file("a.png"));
+	fw89_app_pictures.open(&the_app, arg);
+	CHECK(moves(-1));
+	ask_delete();
+	CHECK(strstr(sheet_items, "pictures.wallpaper|files.send_bt|files.show|files.delete|"));
+	answer(v->s, false);
+	CHECK(!access(file("g.png"), F_OK));
+	ask_delete();
+	answer(v->s, true); /* an animation, so its file was open */
+	CHECK(access(file("g.png"), F_OK) && shown() == 'a' && v->n == 2 && v->at == 1);
+	ask_delete();
+	answer(v->s, true);
+	CHECK(shown() == 'b' && v->n == 1 && v->at == 0);
+
+	unlink(file("b.png"));
+	fw89_app_pictures.open(&the_app, arg);
+	CHECK(shown() == -1 && v->err);
+	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_SOFT_LEFT}));
+	CHECK(!strcmp(sheet_items, "pictures.info|files.send_bt|files.show|files.delete|"));
+
+	write_file("b.png", "b", 1000);
+	snprintf(arg, sizeof(arg), "list:0\n%s", file("b.png"));
+	fw89_app_pictures.open(&the_app, arg);
+	CHECK(shown() == 'b');
+	ask_delete();
+	answer(v->s, true);
+	CHECK(!the_app.top && !v->s);
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
@@ -298,6 +341,7 @@ int main(int argc, char **argv) {
 	test_background();
 	test_turn();
 	test_list();
+	test_options();
 
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);

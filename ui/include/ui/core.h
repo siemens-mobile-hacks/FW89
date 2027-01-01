@@ -671,6 +671,8 @@ void ui_space_low_set(bool low);
 #define UI_WALLPAPER_FILE FW89_VAR_SETTINGS "/wallpaper"
 const lv_image_dsc_t *ui_wallpaper(void);
 bool ui_wallpaper_custom(void);
+/* Outlines the texts under o that are straight on the user's picture, whatever its colours. */
+void ui_wallpaper_outline(lv_obj_t *o);
 /* Reads the stored picture (at start). */
 void ui_wallpaper_load(void);
 /* Fits the picture at path to the screen and stores it; NULL for the theme's. 0 or -errno. */
