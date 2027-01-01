@@ -4912,6 +4912,7 @@
 .text far call bus_close 0x200190 8
 .text far call bus_publish 0x2010b0 8
 .text far call bus_send 0x200040 8
+.text far call busy_us libfw89_sdk_impl.a video.c.obj 0x201cb8 8
 .text far call calloc 0x200a10 8
 .text far call camera_jpeg 0x2017b8 8
 .text far call camera_rgb 0x201740 8
@@ -5382,6 +5383,7 @@
 .text far call nanosleep 0x201248 8
 .text far call network_text libfw89_ui.a sdk_ui.c.obj 0x200b90 8
 .text far call nothing_to_clear libfw89_ui.a editor.c.obj 0x200ab8 8
+.text far call now_us libfw89_sdk_impl.a video.c.obj 0x201cc0 8
 .text far call ntohl 0x201338 8
 .text far call ntohs 0x201330 8
 .text far call nxclock_gettime 0x2015a8 8
@@ -18028,6 +18030,8 @@
 .text libfw89_sdk_impl.a jar_icons.c.obj .text.jar_icons_load 0x3459dc 32
 .text libfw89_sdk_impl.a jar_icons.c.obj .text.jar_icons_prune 0x3481c8 228
 .text libfw89_sdk_impl.a jar_icons.c.obj .text.jar_icons_read 0x3492a0 584
+.text libfw89_sdk_impl.a jar_icons.c.obj .text.jars_lock 0x65e374 84
+.text libfw89_sdk_impl.a jar_icons.c.obj .text.jars_unlock 0x65e3c8 44
 .text libfw89_sdk_impl.a jar_icons.c.obj .text.keep 0x2dc9fc 316
 .text libfw89_sdk_impl.a jar_icons.c.obj .text.lasting 0x2dc61c 64
 .text libfw89_sdk_impl.a jar_icons.c.obj .text.load 0x2dc884 292
@@ -18067,12 +18071,14 @@
 .text libfw89_sdk_impl.a jars.c.obj .text.jars_drive 0x3490a4 56
 .text libfw89_sdk_impl.a jars.c.obj .text.jars_get 0x2dda14 136
 .text libfw89_sdk_impl.a jars.c.obj .text.jars_gone 0x2ddae0 280
+.text libfw89_sdk_impl.a jars.c.obj .text.jars_lock 0x65e3f4 84
 .text libfw89_sdk_impl.a jars.c.obj .text.jars_newer 0x2dda9c 68
 .text libfw89_sdk_impl.a jars.c.obj .text.jars_open 0x3463e0 40
 .text libfw89_sdk_impl.a jars.c.obj .text.jars_path 0x3464ec 36
 .text libfw89_sdk_impl.a jars.c.obj .text.jars_put 0x34647c 52
 .text libfw89_sdk_impl.a jars.c.obj .text.jars_thread 0x34844c 92
 .text libfw89_sdk_impl.a jars.c.obj .text.jars_title 0x346510 68
+.text libfw89_sdk_impl.a jars.c.obj .text.jars_unlock 0x65e448 44
 .text libfw89_sdk_impl.a jars.c.obj .text.jars_wait 0x3467a0 64
 .text libfw89_sdk_impl.a jars.c.obj .text.just_written 0x2dd1fc 64
 .text libfw89_sdk_impl.a jars.c.obj .text.known 0x2dd19c 68
@@ -18777,7 +18783,10 @@
 .text libfw89_sdk_impl.a vcard.c.obj .text.vcard_write 0x30a758 448
 .text libfw89_sdk_impl.a vcard.c.obj .text.waits 0x309248 48
 .text libfw89_sdk_impl.a video.c.obj .rodata.fw89_video_open.str1 0x65bed0 20
+.text libfw89_sdk_impl.a video.c.obj .text.busy_us 0x65e48c 68
+.text libfw89_sdk_impl.a video.c.obj .text.count_frame 0x65e474 24
 .text libfw89_sdk_impl.a video.c.obj .text.frame_direct 0x30af50 212
+.text libfw89_sdk_impl.a video.c.obj .text.now_us 0x65e4d0 100
 .text libfw89_sdk_impl.a video.c.obj .text.opens 0x442380 40
 .text libfw89_sdk_impl.a video.c.obj .text.send_direct 0x309df0 52
 .text libfw89_settings.a settings.c.obj .rodata.make_paths.str1 0x41ed70 12
@@ -33376,6 +33385,7 @@ pool .text libfw89_sdk_impl.a exports.c.obj .rodata.str1 ace06f9a64298a8ffef73a1
 pool .text libfw89_sdk_impl.a exports.c.obj .rodata.str1 ad12eec348f9c908a930a5bf24339d16 0x1490 14
 pool .text libfw89_sdk_impl.a exports.c.obj .rodata.str1 ad132ae4b0cb225289e6d4a86cc3221a 0x1e4c 24
 pool .text libfw89_sdk_impl.a exports.c.obj .rodata.str1 ad5481106dc40961583712ae0d1ed890 0x349c 16
+pool .text libfw89_sdk_impl.a exports.c.obj .rodata.str1 ad5e361d18e95d8e7815e9e181fc3ea3 0x3e9c 22
 pool .text libfw89_sdk_impl.a exports.c.obj .rodata.str1 ad6a2a38a7505c17c1124e520575d237 0xec 12
 pool .text libfw89_sdk_impl.a exports.c.obj .rodata.str1 ad71fb4e698ff9b351c358b9228c6874 0x3164 22
 pool .text libfw89_sdk_impl.a exports.c.obj .rodata.str1 ad72cd8083d6bf3f02ee2dec96bdaea3 0x34fc 19
@@ -33555,6 +33565,7 @@ pool .text libfw89_sdk_impl.a exports.c.obj .rodata.str1 e1bd3f89dc86c6cd2f7b762
 pool .text libfw89_sdk_impl.a exports.c.obj .rodata.str1 e1c2f9496faff069c1ddf5725ba95756 0x2518 19
 pool .text libfw89_sdk_impl.a exports.c.obj .rodata.str1 e216e998788eea932419b5a539e17cda 0x3d00 11
 pool .text libfw89_sdk_impl.a exports.c.obj .rodata.str1 e24162b2a9b5968b0e857994edc4af97 0x3d2c 8
+pool .text libfw89_sdk_impl.a exports.c.obj .rodata.str1 e2643bfaed34328f7dd5689acab0ef0e 0x3eb4 22
 pool .text libfw89_sdk_impl.a exports.c.obj .rodata.str1 e2d3cd250466ebd6610df7f24b49aeb3 0x10cc 9
 pool .text libfw89_sdk_impl.a exports.c.obj .rodata.str1 e377eb21bad12b41fbd29f9657f4e51f 0x2cec 15
 pool .text libfw89_sdk_impl.a exports.c.obj .rodata.str1 e3df0ab7e57ca58217728c0e445e8ae0 0x2c64 28
