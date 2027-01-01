@@ -91,8 +91,9 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/zones/zones.inc"
 	COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/apps/organizer/zones.py"
 		"${CMAKE_CURRENT_BINARY_DIR}/zones/zones.inc"
 	DEPENDS "${FW89_ROOT}/apps/organizer/zones.py" VERBATIM)
-# Its clock is the runner's, so that its screenshots repeat.
+# The clock of these is the runner's, so that the screenshots repeat in any year.
 set_source_files_properties("${FW89_ROOT}/apps/organizer/world_time.c"
+	"${FW89_ROOT}/ui/appmgr/state.c"
 	"${FW89_ROOT}/apps/developer/sim_text.c" PROPERTIES
 	COMPILE_DEFINITIONS time=ui_test_time)
 add_custom_target(ui_zones DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/zones/zones.inc")
@@ -179,7 +180,7 @@ foreach(board el71 s75)
 	get_target_property(dirs ${name} INCLUDE_DIRECTORIES)
 	set(font_test test_fonts_${board})
 	add_executable(${font_test} test_fonts.c "${FW89_ROOT}/ui/theme/fonts.c"
-		"${FW89_ROOT}/ui/theme/theme.c")
+		"${FW89_ROOT}/ui/theme/theme.c" "${gen}/ui_tokens.h")
 	target_include_directories(${font_test} PRIVATE ${dirs})
 	target_compile_definitions(${font_test} PRIVATE FONT_DIR="${CMAKE_CURRENT_BINARY_DIR}/fonts-${board}")
 	target_compile_options(${font_test} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE} -ffunction-sections)
