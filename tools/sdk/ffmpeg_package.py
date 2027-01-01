@@ -75,7 +75,7 @@ def main(argv=None):
         sdk = args.build / 'sdk'
         subprocess.run([sys.executable, FW89PKG, 'cc', '--sdk', sdk, '-Wall', '-Wextra', '-Werror',
                         '-c', FFBENCH_C, '-o', obj], check=True)
-        subprocess.run([sys.executable, FW89PKG, 'elf', '--sdk', sdk, '-o',
+        subprocess.run([sys.executable, FW89PKG, 'elf', '--firmware', '--sdk', sdk, '-o',
                         args.out / 'ffbench.elf', obj], check=True)
 
 

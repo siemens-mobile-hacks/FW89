@@ -19,7 +19,7 @@
 #include <fw89/device.h>
 #include <fw89/fw89.h>
 #include <fw89/package.h>
-#include <fw89/video.h>
+#include <fw89/system/video.h>
 
 #define RUNS     5
 #define CLIPS    4
@@ -40,8 +40,8 @@ static struct {
 	int rc;
 } job = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
-static fw89_el status_el, summary_el[CLIPS];
-static fw89_timer *tick;
+static fw89_element status_el, summary_el[CLIPS];
+static int tick;
 static fw89_app *self;
 static fw89_screen *screen;
 
@@ -191,42 +191,42 @@ static void refresh(void *ctx) {
 		return;
 	}
 	pthread_mutex_lock(&job.lock);
-	fw89_el_set_text(s, status_el, job.status);
+	fw89_element_set_text(s, status_el, job.status);
 	for (unsigned i = 0; i < job.nsummary; i++)
-		fw89_el_set_text(s, summary_el[i], job.summary[i]);
+		fw89_element_set_text(s, summary_el[i], job.summary[i]);
 	pthread_mutex_unlock(&job.lock);
 }
 
 static void main_build(fw89_screen *s) {
-	fw89_title(s, "FFmpeg bench");
-	fw89_el root = fw89_panel(s, FW89_GAP_S);
-	fw89_el_text(s, root, FW89_EL_FILL, FW89_TEXT_CAPTION, FW89_C_TEXT2,
+	fw89_screen_set_title(s, "FFmpeg bench");
+	fw89_element root = fw89_screen_set_panel(s, FW89_GAP_S);
+	fw89_panel_add_text(s, root, FW89_ELEMENT_FILL, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY,
 	        "busy ms, flash / hot");
-	status_el = fw89_el_text(s, root, FW89_EL_FILL, FW89_TEXT_BODY, FW89_C_TEXT, "");
+	status_el = fw89_panel_add_text(s, root, FW89_ELEMENT_FILL, FW89_TEXT_BODY, FW89_COLOR_TEXT, "");
 	for (unsigned i = 0; i < CLIPS; i++)
-		summary_el[i] = fw89_el_text(s, root, FW89_EL_FILL, FW89_TEXT_BODY, FW89_C_TEXT, "");
-	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+		summary_el[i] = fw89_panel_add_text(s, root, FW89_ELEMENT_FILL, FW89_TEXT_BODY, FW89_COLOR_TEXT, "");
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_app_translate(self, "ui.back"));
 	screen = s;
 	refresh(NULL);
 }
 
 static bool main_key(fw89_screen *s, const struct fw89_key *k) {
 	(void)s;
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_RIGHT || atomic_load(&job.done))
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_RIGHT || atomic_load(&job.done))
 		return false;
 	atomic_store(&job.stop, true);
 	say("Stopping after this decode%s", "", 0, 0);
 	return true;
 }
 
-static const struct fw89_screen_def main_def = {.id = "main", .build = main_build, .key = main_key};
+static const struct fw89_screen_definition main_def = {.id = "main", .build = main_build, .key = main_key};
 
 static int ffbench_create(fw89_app *app) {
 	self = app;
 	fw89_screen *s = fw89_screen_push(app, &main_def, NULL);
 	if (!s)
 		return -1;
-	fw89_app_keep_screen_on(app, true);
+	fw89_app_set_keep_screen_on(app, true);
 	atomic_store(&job.stop, false);
 	atomic_store(&job.done, false);
 	job.nsummary = 0;
@@ -239,24 +239,25 @@ static int ffbench_create(fw89_app *app) {
 	pthread_attr_destroy(&attr);
 	if (!job.started)
 		say("Can't start the benchmark%s", "", 0, 0);
-	tick = fw89_timer_start(app, 500, true, refresh, NULL);
+	tick = fw89_timer_start_repeating(app, 500, refresh, NULL);
 	return 0;
 }
 
 static void ffbench_destroy(fw89_app *app) {
-	fw89_app_keep_screen_on(app, false);
-	fw89_timer_stop(tick);
-	tick = NULL;
+	fw89_app_set_keep_screen_on(app, false);
+	if (tick > 0)
+		fw89_timer_stop(tick);
+	tick = 0;
 	atomic_store(&job.stop, true);
 	if (job.started)
 		pthread_join(job.thread, NULL);
 	job.started = false;
 }
 
-const struct fw89_app_def ffbench_app = {.id = "ffbench",
+const struct fw89_app_definition ffbench_app = {.id = "ffbench",
         .name = "FFmpeg bench",
         .icon = FW89_ICON_PLAY,
         .create = ffbench_create,
         .destroy = ffbench_destroy};
 
-FW89_UI_APP("ffbench", "1.0", ffbench_app);
+FW89_APP("ffbench", "1.0", ffbench_app);

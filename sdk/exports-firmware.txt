@@ -245,8 +245,10 @@ fw89_textview_log
 fw89_title_data
 fw89_tr
 fw89_trn
+fw89_video_decode_all
 fw89_video_frame
 fw89_video_frame_direct
 fw89_video_frame_rgb_direct
 fw89_video_name
+fw89_video_use_ffmpeg
 fw89_video_view
