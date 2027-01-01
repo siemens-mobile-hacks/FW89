@@ -59,7 +59,7 @@ CARD_MIB = 128
 # Every file and folder on the card is dated 6 Dec 2026, 12:00 (the FAT time is read as UTC).
 DATE = calendar.timegm((2026, 12, 6, 12, 0, 0))
 SLOT = '/machine/peripheral/SD_SLOT'
-PAUSE = '/data/fw89var/apps/files/pause'
+PAUSE = '/data/fw89var/apps/pause'
 
 # (path, kind, size or seconds): wav songs are tones of that many seconds at 16 kHz mono (32 KB a
 # second); 'dat' files are that many pseudo-random bytes.

@@ -39,7 +39,8 @@ expect files/drives
 key up                          # the card is the last drive
 key center
 expect files/folder
-key down                        # past the folder Many
+key down                        # past the folders fw89var and Many
+key down
 key center                      # one.vcf
 expect contacts/contacts-file
 key soft_left                   # Import

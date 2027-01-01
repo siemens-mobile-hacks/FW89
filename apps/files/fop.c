@@ -523,7 +523,7 @@ int fop_remove_tree(const char *path) {
  * stops once it has copied at least as many bytes as the file is long, so a screenshot of the
  * progress dialog is always the same and the card can be pulled in the middle of a file.
  */
-#define PAUSE_FILE FW89_FOLDER_APPS "/files/pause"
+#define PAUSE_FILE FW89_FOLDER_APPS "/pause"
 
 static void test_pause(fop *op) {
 	struct stat st;
