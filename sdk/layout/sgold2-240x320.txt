@@ -1268,6 +1268,7 @@
 .bss libfw89_ui.a alarm.c.obj .bss.text 0x3444 104
 .bss libfw89_ui.a alarm.c.obj .bss.told 0x3850 12
 .bss libfw89_ui.a alarm.c.obj .bss.told_new 0x3844 8
+.bss libfw89_ui.a appmgr.c.obj .bss.approved 0x5a9c 8
 .bss libfw89_ui.a appmgr.c.obj .bss.apps 0x9a4c 5072
 .bss libfw89_ui.a appmgr.c.obj .bss.bench 0xc7348 848
 .bss libfw89_ui.a appmgr.c.obj .bss.built 0x1ca4 8
@@ -10860,7 +10861,7 @@
 .text libfw89_app_market.a market.c.obj .rodata.downloaded.str1 0x1b8da8 96
 .text libfw89_app_market.a market.c.obj .rodata.drop_leftover.str1 0x2a761c 12
 .text libfw89_app_market.a market.c.obj .rodata.edit.str1 0x3b3224 20
-.text libfw89_app_market.a market.c.obj .rodata.empty_text.str1 0x660e4c 120
+.text libfw89_app_market.a market.c.obj .rodata.empty_text.str1 0x661970 136
 .text libfw89_app_market.a market.c.obj .rodata.evaluate.str1 0x4c77e0 300
 .text libfw89_app_market.a market.c.obj .rodata.failed.str1 0x3b2d1c 76
 .text libfw89_app_market.a market.c.obj .rodata.feeds 0x3d008c 24
@@ -10930,7 +10931,7 @@
 .text libfw89_app_market.a market.c.obj .text.downloaded 0x4b933c 476
 .text libfw89_app_market.a market.c.obj .text.drop_leftover 0x2a3804 60
 .text libfw89_app_market.a market.c.obj .text.edit 0x3b31dc 72
-.text libfw89_app_market.a market.c.obj .text.empty_text 0x660da8 164
+.text libfw89_app_market.a market.c.obj .text.empty_text 0x660da8 180
 .text libfw89_app_market.a market.c.obj .text.endpoint_done 0x3b3a84 28
 .text libfw89_app_market.a market.c.obj .text.evaluate 0x4bb9a4 812
 .text libfw89_app_market.a market.c.obj .text.extend 0x4c8a3c 152
@@ -19758,6 +19759,7 @@
 .text libfw89_ui.a appmgr.c.obj .rodata.came_over.str1 0xfb670 12
 .text libfw89_ui.a appmgr.c.obj .rodata.can_change.str1 0x566ddc 16
 .text libfw89_ui.a appmgr.c.obj .rodata.collect_other.str1 0x1b6394 12
+.text libfw89_ui.a appmgr.c.obj .rodata.connected.str1 0x661a98 68
 .text libfw89_ui.a appmgr.c.obj .rodata.dial_card_def 0x1c9be4 48
 .text libfw89_ui.a appmgr.c.obj .rodata.flashlight 0x526004 52
 .text libfw89_ui.a appmgr.c.obj .rodata.fw89_app_start.str1 0x652ff0 84
@@ -19847,6 +19849,7 @@
 .text libfw89_ui.a appmgr.c.obj .text.can_change 0x566dc4 24
 .text libfw89_ui.a appmgr.c.obj .text.close_app 0x650b2c 404
 .text libfw89_ui.a appmgr.c.obj .text.collect_other 0x1b6654 176
+.text libfw89_ui.a appmgr.c.obj .text.connected 0x6619f8 160
 .text libfw89_ui.a appmgr.c.obj .text.dispatch 0x4d2a8c 1320
 .text libfw89_ui.a appmgr.c.obj .text.drop_screens 0x1b3508 68
 .text libfw89_ui.a appmgr.c.obj .text.end_held 0x1baaf8 216
@@ -19926,7 +19929,7 @@
 .text libfw89_ui.a appmgr.c.obj .text.profile_menu 0x1b4abc 88
 .text libfw89_ui.a appmgr.c.obj .text.refresh_other 0x1b678c 176
 .text libfw89_ui.a appmgr.c.obj .text.release_pressed 0x1b68e4 72
-.text libfw89_ui.a appmgr.c.obj .text.resume_update 0x42817c 340
+.text libfw89_ui.a appmgr.c.obj .text.resume_update 0x42817c 400
 .text libfw89_ui.a appmgr.c.obj .text.run_action 0x5670e0 556
 .text libfw89_ui.a appmgr.c.obj .text.running 0x1bba08 328
 .text libfw89_ui.a appmgr.c.obj .text.save_widgets 0xab928 68
@@ -22345,7 +22348,7 @@
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_j2me 0x65db70 612
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_keys 0xf49d8 768
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_mainmenu 0x500908 224
-.text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_market 0x4cadcc 1556
+.text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_market 0x4cadcc 1636
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_messages 0x500250 1300
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_meta 0x500240 16
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_music 0xfb0e4 1356
