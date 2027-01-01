@@ -106,7 +106,7 @@ int __wrap_fw89_sms_get_flash_message(struct fw89_sms *out) {
 /* "sending", then "failed" or "accepted"; "interrupted". "newest": its event again. "offline": no send is
    taken. "full", "room": the mailbox. "fail",
    "work": the next sends. "flash:TEXT": a class 0 message. "waiting:V,F,E,O": the network's
-   mailboxes. */
+   mailboxes, "sim-waiting:V,F,E,O" what the SIM had of them at the start. */
 uint32_t sms_command(const char *what) {
 	/* A part of a long message came after it, and isn't told yet. */
 	if (!strcmp(what, "behind")) {
@@ -136,6 +136,9 @@ uint32_t sms_command(const char *what) {
 	} else if (sscanf(what, "waiting:%hhu,%hhu,%hhu,%hhu", &waiting[0], &waiting[1], &waiting[2],
 	                   &waiting[3]) == 4) {
 		told++;
+	} else if (sscanf(what, "sim-waiting:%hhu,%hhu,%hhu,%hhu", &waiting[0], &waiting[1],
+	                   &waiting[2], &waiting[3]) == 4) {
+		return 0;
 	} else if (!strcmp(what, "offline")) {
 		offline = true;
 	} else if (!strcmp(what, "full") || !strcmp(what, "room"))

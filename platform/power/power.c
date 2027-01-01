@@ -18,6 +18,7 @@
 
 #include "../dsp/stream.h"
 #include "eelite.h"
+#include "eeprom_region.h"
 #include "tick_samples.h"
 
 #define CALIBRATION_BLOCK 67u
@@ -169,9 +170,11 @@ struct power_battery_cutoffs power_battery_stock_cutoffs(void) {
 
 	for (size_t i = 0; i < fw89_board()->region_count; i++) {
 		const struct fw89_board_region *r = &fw89_board()->regions[i];
-		if (strcmp(r->name, "EEFULL") == 0 &&
-		        eefull_read((const uint8_t *)(uintptr_t)r->start, r->size, CUTOFFS_BLOCK, buf,
-		                sizeof(buf), &len, &version) == 0)
+		if (strcmp(r->name, "EEFULL") != 0)
+			continue;
+		const bool held = eeprom_hold();
+		if (eeprom_release(held, eefull_read((const uint8_t *)(uintptr_t)r->start, r->size,
+		                                 CUTOFFS_BLOCK, buf, sizeof(buf), &len, &version)) == 0)
 			power_battery_cutoffs_parse(buf, len, &c);
 	}
 	return c;

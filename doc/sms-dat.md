@@ -63,14 +63,17 @@ TP-PID or coding. Only the display is lossy:
 
 Only a TPDU that ends inside a mandatory element is refused, with RP cause 111. Everything else is stored as
 far as it goes, as in the stock: a text shorter than its length says, an address of more than 20 digits, a
-damaged user data header, a status report that ends after its mandatory part. What a message is for decides over its text, as in the
+damaged user data header, a status report that ends after its mandatory part. A text that is cut off is stored
+with the length that is there, without half a character; one whose header is cut off has no text and is no
+part of a long message. What a message is for decides over its text, as in the
 [stock](hw/stock-sms-ussd.md) (`sms_sort.c`; test `telephony.sms_sort`):
 
 - **Type 0** (TP-PID 40 hex) is acknowledged and dropped (TS 23.040 9.2.3.9).
 - **Message waiting**, by the coding, the user data header or CPHS's special sender: the state of the
   four mailboxes (voice, fax, e-mail, other) goes to the SIM's EF-MWIS and CPHS file, if it has them,
   and to a notice on the screen. The text is stored only when the message asks for it. State read from
-  the SIM at the start makes no notice. `fw89_sms_waiting()` gives it to apps. Line 2 isn't counted.
+  the SIM at the start brings back the icon, without a notice or a sound. `fw89_sms_waiting()` gives it
+  to apps. Line 2 isn't counted.
 - **Class 0** is shown at once, over any screen, and stored nowhere; a later one takes its place.
   `fw89_sms_flash()` gives apps the last one.
 - **Replace types** (TP-PID 41–47 and 5F hex) take the slot of the message with the same type and the

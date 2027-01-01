@@ -73,8 +73,15 @@ const uint8_t *sgold_route_words(unsigned int offset, unsigned int length) {
 int sgold_audio_reset(void) { resets++; return 0; }
 static const uint8_t *calibration;
 static uint32_t calibration_size;
+static bool flash_held, flash_refused;
+bool flashmap_apps_hold(bool on) {
+	assert(flash_held != on);
+	flash_held = on && !flash_refused;
+	return !flash_refused;
+}
 int eelite_find(const uint8_t *region, uint32_t size, uint32_t id, struct eelite_block *b) {
 	assert(region == SCALE_PTR(0x1000) && size == 0x20000 && id == 0x42);
+	assert(flash_held != flash_refused);
 	*b = (struct eelite_block){.data = calibration, .size = calibration_size};
 	return calibration ? 0 : -ENOENT;
 }
@@ -240,10 +247,18 @@ static void test_scale(void) {
 		        words[0] == cases[i].words[0] && words[1] == cases[i].words[1]);
 	assert(!choose(NULL, 0, cases[0].limits, words) && words[0] == 0x2000 && words[1] == 0x2000);
 
+	/* Not found while the flash was busy: the default for now. */
 	setup();
+	flash_refused = true;
+	assert(sgold_audio_scale() == 0 && sent[0][0] == 0x29 && sent[0][1] == 0x2000 && sent[0][2] == 0x2000);
+	flash_refused = false;
 	calibration = cases[0].data;
 	calibration_size = 8;
-	assert(sgold_audio_scale() == 0 && sent[0][0] == 0x29 && sent[0][1] == 0x1b7a && sent[0][2] == 0x2000);
+	for (unsigned int i = 1; i <= 2; i++) {
+		assert(sgold_audio_scale() == 0 && sent[i][0] == 0x29 && sent[i][1] == 0x1b7a && sent[i][2] == 0x2000);
+		calibration = NULL; /* kept */
+	}
+	assert(!flash_held);
 }
 
 static void test_failures(void) {
