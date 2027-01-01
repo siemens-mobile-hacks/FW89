@@ -145,7 +145,7 @@ static int body(const uint8_t *p, unsigned available, unsigned udl, uint8_t dcs,
 
 /* A sender may cut a surrogate pair at a part's end. Each half decoded to
  * U+FFFD by itself, three bytes. Replace both by the character. */
-bool sms_dat_append(char text[], struct sms_parts *last, const char *more,
+bool sms_dat_append(char *text, size_t size, struct sms_parts *last, const char *more,
         const struct sms_parts *parts) {
 	size_t len = strlen(text), n = strlen(more);
 	char pair[5] = "";
@@ -159,12 +159,20 @@ bool sms_dat_append(char text[], struct sms_parts *last, const char *more,
 		more += 3;
 		n -= 3;
 	}
-	if (len + strlen(pair) + n >= SIEGSM_SMS_TEXT)
-		return false;
-	strcpy(text + len, pair);
-	strcat(text, more);
+	size_t at = len + strlen(pair);
 	*last = *parts;
-	return true;
+	if (at >= size)
+		return false;
+	bool fits = at + n < size;
+	if (!fits) {
+		n = size - 1 - at;
+		while (n && ((unsigned char)more[n] & 0xc0) == 0x80)
+			n--;
+	}
+	memcpy(text + len, pair, at - len);
+	memcpy(text + at, more, n);
+	text[at + n] = 0;
+	return fits;
 }
 
 /* TS 23.040 9.2.2.3. TP-MR can wrap or be reused after reboot.

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* TELEPHONY_EVT_SMS on BUS_TOPIC_TELEPHONY carries the changed uint32_t id.
@@ -42,8 +43,11 @@ struct telephony_sms {
 	uint8_t state;
 	bool unread;
 	char number[33];
-	char text[481]; /* UTF-8 */
+	char text[481]; /* UTF-8. A longer one is cut: telephony_sms_text() */
 };
+
+/* Room for the longest text in the mailbox, with its end: ten parts of 67 characters always fit. */
+#define TELEPHONY_SMS_TEXT 2048u
 
 /* One text SMS, no multipart. Returns 0 or -errno. Limit is 160 septets (including
  * extension escapes) or 70 UCS-2 characters. A valid but overlong string returns
@@ -67,6 +71,8 @@ int telephony_sms_named(uint32_t id);
 int telephony_sms_lookup(unsigned key, bool by_id, struct telephony_sms *out, bool *named);
 unsigned telephony_sms_unread_count(void);
 int telephony_sms_get(unsigned index, struct telephony_sms *out); /* -ENOENT at end */
+/* The whole text. -ENOSPC if size is too small for it, -ESTALE if SMS.dat was changed outside. */
+int telephony_sms_text(uint32_t id, char *text, size_t size);
 int telephony_sms_read(uint32_t id); /* mark read */
 /* The last class 0 message, which is in no list and gone after a restart. Its id counts them
  * from 1 on, apart from the others' ids. -ENOENT before the first. */

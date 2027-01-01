@@ -251,7 +251,8 @@ static void flash_join(void) {
 		bool here = p->parts.total;
 		if (!here && i && !flash_parts[i - 1].parts.total)
 			continue;
-		if (!sms_dat_append(flash.text, &before, here ? p->msg.text : "…", here ? &p->parts : &none))
+		if (!sms_dat_append(flash.text, sizeof(flash.text), &before, here ? p->msg.text : "…",
+		            here ? &p->parts : &none))
 			break;
 	}
 	free(flash_parts);
@@ -796,6 +797,7 @@ static int select_slot(unsigned key, bool by_id, struct telephony_sms *out, bool
 			}
 			ordered[k] = j;
 		}
+		sms_book_gather(ordered, n, LEGACY);
 		if (key < n)
 			slot = ordered[key];
 	}
@@ -820,6 +822,28 @@ int telephony_sms_lookup(unsigned key, bool by_id, struct telephony_sms *out, bo
 
 int telephony_sms_get(unsigned index, struct telephony_sms *out) {
 	return telephony_sms_lookup(index, false, out, NULL);
+}
+
+int telephony_sms_text(uint32_t id, char *text, size_t size) {
+	if (!id || !text || !size)
+		return -EINVAL;
+	pthread_mutex_lock(&lock);
+	int rc = init();
+	unsigned slot = 0;
+	while (slot < SLOTS && ids[slot] != id)
+		slot++;
+	if (!rc && slot == SLOTS)
+		rc = -ENOENT;
+	if (!rc && slot >= LEGACY) {
+		rc = sms_book_text(slot - LEGACY, text, size);
+	} else if (!rc) {
+		struct telephony_sms msg;
+		rc = read_slot(slot, &msg);
+		if (!rc && (size_t)snprintf(text, size, "%s", msg.text) >= size)
+			rc = -ENOSPC;
+	}
+	pthread_mutex_unlock(&lock);
+	return rc;
 }
 
 unsigned telephony_sms_unread_count(void) {
@@ -999,7 +1023,7 @@ int telephony_sms_sim_next(struct telephony_sms_reader **reader, struct telephon
 		struct telephony_sms part;
 		i = r->links[i].next - 1;
 		if (sms_dat_decode(r->slots[i], &part, &parts) ||
-		        !sms_dat_append(out->text, &last, part.text, &parts))
+		        !sms_dat_append(out->text, sizeof(out->text), &last, part.text, &parts))
 			return -EINVAL;
 		out->unread |= part.unread;
 	}

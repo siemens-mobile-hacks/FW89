@@ -60,8 +60,8 @@ def copy_text(phone, multipart):
     phone.await_line('ui: shown messages/messages keys', timeout=12)
     phone.press('down:180', 'kp_enter:180')
     phone.await_line('ui: shown messages/message keys', timeout=12)
-    # A failed message offers "Send again" before New SMS, Delete and Copy to SIM.
-    downs = ['down:180'] * (3 if match[2] == '3' else 2)
+    # A failed message offers "Send again" before New SMS, Delete, Forward, Copy text and Copy to SIM.
+    downs = ['down:180'] * (5 if match[2] == '3' else 4)
     for key in ('f2', 'f1'):
         phone.press('kp_enter:180', *downs, 'kp_enter:180')
         phone.shot(phone.log.parent, 'confirm')

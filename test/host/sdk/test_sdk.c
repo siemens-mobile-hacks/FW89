@@ -622,6 +622,7 @@ static void test_sms_without_service(void) {
 	uint32_t id;
 	CHECK_INT(fw89_sms_get_length("abc", &count), -ENOSYS);
 	CHECK_INT(fw89_sms_get_by_index(0, &sms), -ENOSYS);
+	CHECK_INT(fw89_sms_get_text(1, sms.text, sizeof(sms.text)), -ENOSYS);
 	CHECK_INT(fw89_sms_submit_parts("123", "abc", 1, 0, &id), -ENOSYS);
 	CHECK_INT(fw89_ussd_start("*100#", &id), -ENOSYS);
 	CHECK_INT(fw89_ussd_cancel(1), -ENOSYS);

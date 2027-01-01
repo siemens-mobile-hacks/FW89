@@ -88,8 +88,11 @@ FW89 sends RP-SMMA once the phone is registered; a failed one is repeated once, 
 24.011's TRAM).
 
 GSM-7 and UCS-2 texts are read, including alphanumeric originators. Complete, unambiguous
-concatenations up to 480 UTF-8 bytes show as one message, and reading or deleting one affects all its
-slots. Incomplete, ambiguous or larger groups stay separate. EMS attachments and formatting are not
+concatenations up to 2,047 UTF-8 bytes, which ten full parts of UCS-2 (670 letters) never exceed, show as
+one message, and reading or deleting one affects all its slots. A list gets the first 480 bytes; the whole
+text is read from the slots when it is shown, forwarded or copied (`fw89_sms_get_text()`), and only then
+takes memory. Incomplete, ambiguous or larger groups stay separate, and the list has their parts together, in
+reading order, in the place of the newest one. EMS attachments and formatting are not
 shown. An outgoing multipart message uses one SUBMIT slot per part.
 
 ## Delivery reports
@@ -131,8 +134,8 @@ the SIM (string at A15F08EA); its browser's behaviour is unknown.
 The browser skips free slots. Reading never changes the status byte or saves the message in the
 phone. It reads all slots before joining parts, since even the last can duplicate one; a failed read
 or a changed count stops the scan. The snapshot (178 bytes per slot plus the index) lasts until the
-screen closes. The matching and size limits are the mailbox's; the first part gives the slot number,
-and any unread part makes the group unread. A read expires after five seconds and suspension cancels
+screen closes. The matching is the mailbox's, with a limit of 480 UTF-8 bytes; the first part gives the slot
+number, and any unread part makes the group unread. A read expires after five seconds and suspension cancels
 it; a late callback can't overwrite the next request.
 
 ## SMS acknowledgement and MM release

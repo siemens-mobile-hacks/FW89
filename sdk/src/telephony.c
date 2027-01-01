@@ -299,6 +299,12 @@ int fw89_sms_get_by_id(uint32_t id, struct fw89_sms *out) {
 	return get_sms(id, true, out);
 }
 
+_Static_assert(FW89_SMS_TEXT_MAX == TELEPHONY_SMS_TEXT, "a message's whole text");
+
+int fw89_sms_get_text(uint32_t id, char *buf, size_t len) {
+	return telephony_sms_text(id, buf, len);
+}
+
 unsigned fw89_sms_unread_count(void) {
 	return telephony_sms_unread_count();
 }
@@ -581,6 +587,13 @@ int fw89_sms_get_by_index(unsigned index, struct fw89_sms *out) {
 int fw89_sms_get_by_id(uint32_t id, struct fw89_sms *out) {
 	(void)id;
 	(void)out;
+	return -ENOSYS;
+}
+
+int fw89_sms_get_text(uint32_t id, char *buf, size_t len) {
+	(void)id;
+	(void)buf;
+	(void)len;
 	return -ENOSYS;
 }
 

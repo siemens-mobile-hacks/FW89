@@ -32,6 +32,8 @@ enum action {
 	RESEND,
 	REPLY,
 	DELETE,
+	FORWARD,
+	COPY_TEXT,
 	COPY,
 	ADD,
 	LINKS,
@@ -47,7 +49,7 @@ struct messages {
 	struct summary rows[MAX_ROWS];
 	unsigned n;
 	struct fw89_sms opened;
-	char links[LINKS_SIZE(481)];
+	char *links; /* what items point into, while the message is open */
 	const char *items[LINKS_MAX];
 	unsigned nlinks, link;
 	char number[21], text[TEXT_BYTES], confirm[64];
@@ -56,12 +58,12 @@ struct messages {
 	fw89_screen *field;   /* the composer's editor while it is open, for the text or the number */
 	bool field_text;
 	uint32_t saved; /* the digest of the draft in its file, 0 without one */
-	bool resend;    /* the draft being filled takes the opened message's text */
+	uint8_t fill; /* enum action: what the draft takes from the opened message */
 	char asked[21];       /* a recipient waiting for the answer to "Replace draft?" */
 	uint32_t contacts;    /* fw89_contact_generation() of the names */
 	char name[97], to_label[64];
 	uint8_t actions[ACTIONS];
-	char view_text[640], sub[96];
+	char sub[96];
 	int sim_timer, copy_timer, wipe_timer;
 	uint32_t wipe_ids[MAX_ROWS]; /* Delete all: those listed when it asked; a later one stays */
 	unsigned wipe_n, wipe_at;    /* how many, the next one */
@@ -83,6 +85,7 @@ static const char *failure(int err) {
 		case -EACCES: return fw89_tr("messages.fixed");
 		case -EAGAIN: return fw89_tr("messages.sim_reading");
 		case -ENETDOWN:
+		case -ENOTCONN:
 			fw89_status_get(&now);
 			return fw89_tr(now.registration == FW89_REG_PIN_REQUIRED ? "messages.sim_locked"
 			                                                         : "messages.offline");
@@ -310,25 +313,22 @@ static bool number_done(fw89_screen *s, const char *text, const char **why, void
 	return true;
 }
 
-/* The text's limit in bytes (struct fw89_sms's text, siegsm's split); 240 Cyrillic letters
-   reach it before the parts' character count does, so then the count is in bytes. */
+/* The text's limit in bytes (struct fw89_sms's text, siegsm's split). */
 #define BODY_BYTES (sizeof(((struct fw89_sms *)0)->text) - 1)
 
 static int body_count(const char *text, unsigned *used, unsigned *limit, void *context) {
 	(void)context;
-	size_t bytes = strlen(text);
-	if (bytes > BODY_BYTES) {
-		*used = (unsigned)bytes;
-		*limit = BODY_BYTES;
-		return -E2BIG;
-	}
 	struct fw89_sms_length count;
 	int rc = fw89_sms_get_length(text, &count);
-	if (!rc || rc == -E2BIG) {
-		*used = count.units_used;
-		*limit = count.unit_capacity;
-	}
-	return rc;
+	if (rc && rc != -E2BIG)
+		return rc;
+	/* The bytes can run out before the parts' characters do: a letter takes one in the GSM
+	 * alphabet, as a rule, and two in Cyrillic. */
+	int each = count.gsm_alphabet ? 1 : 2, left = (int)BODY_BYTES - (int)strlen(text);
+	int most = (int)count.units_used + (left < 0 ? left - each + 1 : left) / each;
+	*used = count.units_used;
+	*limit = most < 0 ? 0 : (unsigned)most < count.unit_capacity ? (unsigned)most : count.unit_capacity;
+	return left < 0 ? -E2BIG : rc;
 }
 
 static bool body_done(fw89_screen *s, const char *text, const char **why, void *context) {
@@ -547,13 +547,28 @@ static void delete_confirmed(fw89_screen *s, bool yes) {
 	refresh(m, next);
 }
 
+/* The opened message's whole text, to be freed; NULL without memory for it. */
+static char *whole_text(const struct messages *m) {
+	char *text = malloc(FW89_SMS_TEXT_MAX);
+	if (text && fw89_sms_get_text(m->opened.id, text, FW89_SMS_TEXT_MAX))
+		strcpy(text, m->opened.text);
+	return text;
+}
+
 static void reply(fw89_screen *s, bool yes) {
 	if (!yes)
 		return;
 	struct messages *m = fw89_screen_data(s);
+	char *text = m->fill == REPLY ? NULL : whole_text(m);
+	if (m->fill != REPLY && (!text || strlen(text) >= sizeof(m->text))) {
+		fw89_error_show(failure(text ? -E2BIG : -ENOMEM));
+		free(text);
+		return;
+	}
 	m->report = false;
-	strcpy(m->number, m->opened.number);
-	strcpy(m->text, m->resend ? m->opened.text : "");
+	strcpy(m->number, m->fill == FORWARD ? "" : m->opened.number);
+	strcpy(m->text, text ? text : "");
+	free(text);
 	fw89_screen_pop(s);
 	compose(m);
 }
@@ -584,23 +599,44 @@ static void copy_confirmed(fw89_screen *s, bool yes) {
 	}
 }
 
+static void copy_text(const char *text) {
+	if (!text || fw89_clipboard_set_text(text))
+		fw89_error_show(failure(text ? -E2BIG : -ENOMEM)); /* no editor could take it */
+	else
+		fw89_toast_show(fw89_tr("tools.calc_copied"), FW89_ICON_CHECK);
+}
+
+static void add_contact(const char *number) {
+	char arg[8 + FW89_PHONE_NUMBER_MAX];
+	snprintf(arg, sizeof(arg), "add:%s", number);
+	fw89_app_start("contacts", arg);
+}
+
 static void link_action(fw89_screen *s, int i) {
 	struct messages *m = fw89_screen_data(s);
 	const char *value = m->items[m->link];
 	if (i < 0)
 		return;
 	if (i == 0) {
-		if (fw89_clipboard_set_text(value))
-			fw89_error_show(fw89_tr("tools.failed"));
+		copy_text(value);
 	} else if (links_is_url(value)) {
-		char url[7 + sizeof(m->opened.text)];
-		snprintf(url, sizeof(url), "%s%s", strstr(value, "://") ? "" : "http://", value);
-		if (fw89_app_start("agave", url))
+		const size_t size = strlen(value) + 8;
+		char *url = malloc(size);
+		if (url)
+			snprintf(url, size, "%s%s", strstr(value, "://") ? "" : "http://", value);
+		if (!url || fw89_app_start("agave", url))
 			fw89_error_show(fw89_tr("tools.failed"));
+		free(url);
 	} else {
-		char number[LINKS_DIGITS + 2];
+		char number[LINKS_DIGITS + 2], to[sizeof(number) + 3];
 		links_dialled(value, number);
-		fw89_call_place_confirmed(number);
+		snprintf(to, sizeof(to), "to:%s", number);
+		if (i == 1)
+			fw89_call_place_confirmed(number);
+		else if (i == 2)
+			open_arg(fw89_screen_app(s), to);
+		else
+			add_contact(number);
 	}
 }
 static void link_select(fw89_screen *s, int i) {
@@ -609,12 +645,13 @@ static void link_select(fw89_screen *s, int i) {
 	struct messages *m = fw89_screen_data(s);
 	m->link = i;
 	bool url = links_is_url(m->items[i]);
-	const char *opts[] = {fw89_tr("extras.copy"), fw89_tr(url ? "extras.open" : "extras.call")};
+	const char *opts[] = {fw89_tr("extras.copy"), fw89_tr(url ? "extras.open" : "extras.call"),
+	        fw89_tr("contacts.message"), fw89_tr("contacts.add_number")};
 	bool open = !url;
 	for (unsigned j = 0; url && j < fw89_app_count(); j++)
 		if (!strcmp(fw89_app_at(j)->id, "agave"))
 			open = true;
-	fw89_sheet(s, m->items[i], opts, open ? 2 : 1, 0, link_action);
+	fw89_sheet(s, m->items[i], opts, !url ? 3 + have_contacts() : open ? 2 : 1, 0, link_action);
 }
 static void choice(fw89_screen *s, int index) {
 	struct messages *m = fw89_screen_data(s);
@@ -624,9 +661,11 @@ static void choice(fw89_screen *s, int index) {
 	if (action == LINKS) {
 		fw89_sheet(s, fw89_tr("extras.links"), m->items, m->nlinks, 0, link_select);
 	} else if (action == ADD) {
-		char arg[8 + sizeof(m->opened.number)];
-		snprintf(arg, sizeof(arg), "add:%s", m->opened.number);
-		fw89_app_start("contacts", arg);
+		add_contact(m->opened.number);
+	} else if (action == COPY_TEXT) {
+		char *text = whole_text(m);
+		copy_text(text);
+		free(text);
 	} else if (action == COPY) {
 		struct fw89_dialog d = {.icon = FW89_ICON_FILE_TEXT,
 		        .title = fw89_tr("messages.sim_confirm"), .subject = opened_peer(m),
@@ -640,7 +679,7 @@ static void choice(fw89_screen *s, int index) {
 		        .answered = delete_confirmed};
 		fw89_dialog_show(s, &d);
 	} else {
-		m->resend = action == RESEND;
+		m->fill = action;
 		if (!m->number[0] && !m->text[0]) {
 			reply(s, true);
 			return;
@@ -657,16 +696,26 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	        (k->role != FW89_KEY_ROLE_SOFT_LEFT && k->role != FW89_KEY_ROLE_CENTER))
 		return false;
 	struct messages *m = fw89_screen_data(s);
-	m->nlinks = links_find(m->opened.text, m->links, sizeof(m->links), m->items);
+	char *text = whole_text(m);
+	const size_t room = text ? LINKS_SIZE(strlen(text) + 1) : 0;
+	free(m->links);
+	m->links = text ? malloc(room) : NULL;
+	m->nlinks = m->links ? links_find(text, m->links, room, m->items) : 0;
+	free(text);
 	const char *const names[] = {[LINKS] = fw89_tr("extras.links"),
 	        [RESEND] = fw89_tr("messages.resend"),
 	        [REPLY] = fw89_tr(
 	                m->opened.state == FW89_SMS_RECEIVED ? "messages.reply" : "messages.write"),
 	        [DELETE] = fw89_tr("messages.delete"),
+	        [FORWARD] = fw89_tr("messages.forward"),
+	        [COPY_TEXT] = fw89_tr("messages.copy_text"),
 	        [COPY] = fw89_tr("messages.sim_copy"),
 	        [ADD] = fw89_tr("contacts.add_number")};
 	bool number = valid_number(m->opened.number) && !m->opened.sender_is_name;
+	bool words = m->opened.text[0] && m->opened.state < FW89_SMS_REPORT_DELIVERED;
 	const bool offered[] = {[LINKS] = m->nlinks && m->opened.state < FW89_SMS_REPORT_DELIVERED,
+	        [FORWARD] = words,
+	        [COPY_TEXT] = words,
 	        [RESEND] = m->opened.state == FW89_SMS_FAILED && number,
 	        [REPLY] = m->opened.state < FW89_SMS_REPORT_DELIVERED && number,
 	        [DELETE] = true,
@@ -688,21 +737,29 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 static void view_build(fw89_screen *s) {
 	struct messages *m = fw89_screen_data(s);
 	fw89_title_data(s, opened_peer(m));
-	char when[64];
+	char when[64], head[128];
 	const bool in = m->opened.state == FW89_SMS_RECEIVED;
 	fw89_format_message_time(m->opened.unix_time, when, sizeof(when));
-	snprintf(m->view_text, sizeof(m->view_text), "%s%s%s%s%s",
-	        in ? "" : status(m->opened.state, false), !in && when[0] ? "\n" : "", when,
-	        !in || when[0] ? "\n" : "", m->opened.text);
-	if (m->opened.state >= FW89_SMS_REPORT_DELIVERED) /* the report's own fields, not a text */
-		m->view_text[strlen(m->view_text) - strlen(m->opened.text) + strnlen(m->opened.text, 48)] = 0;
-	fw89_textview(s, m->view_text);
+	snprintf(head, sizeof(head), "%s%s%s%s", in ? "" : status(m->opened.state, false),
+	        !in && when[0] ? "\n" : "", when, !in || when[0] ? "\n" : "");
+	char *text = whole_text(m);
+	if (text && m->opened.state >= FW89_SMS_REPORT_DELIVERED) /* the report's own fields, not a text */
+		text[strnlen(text, 48)] = 0;
+	const size_t size = text ? strlen(head) + strlen(text) + 1 : 0;
+	char *page = text ? malloc(size) : NULL;
+	if (page)
+		snprintf(page, size, "%s%s", head, text);
+	fw89_textview(s, page ? page : failure(-ENOMEM));
+	free(page);
+	free(text);
 	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static void view_destroy(fw89_screen *s) {
 	struct messages *m = fw89_screen_data(s);
 	m->view = NULL;
+	free(m->links);
+	m->links = NULL;
 }
 
 static const struct fw89_screen_definition view = {.id = "message", .build = view_build,
@@ -902,8 +959,8 @@ static void topic_select(fw89_screen *s, unsigned i) {
 			return;
 		}
 		struct fw89_editor_definition e = {.title = fw89_tr("messages.cb_topic"),
-		        .text = "", .max_characters = 5, .start_with_digits = true, .done = topic_done};
-		fw89_editor_push(fw89_screen_app(s), &e, m);
+		        .text = "", .max_characters = 5, .done = topic_done};
+		fw89_number_push(fw89_screen_app(s), &e, m);
 	} else if (i == 1) {
 		m->cb_page = 1;
 		fw89_screen_push(fw89_screen_app(s), &broadcast, m);
