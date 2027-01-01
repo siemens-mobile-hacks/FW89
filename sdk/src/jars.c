@@ -28,6 +28,7 @@
 
 #include "bus/bus.h"
 #include "jar_icons.h"
+#include "jars_lock.h"
 #include "sdk_port.h"
 
 #define MAGIC      0x53524A46u /* "FJRS" */
@@ -67,7 +68,7 @@ struct jars_part {
 };
 
 static struct {
-	pthread_mutex_t lock, file;
+	struct jars_lock lock, file;
 	const struct jars_part *part[PARTS]; /* NULL: never read */
 	bool loaded[PARTS];                  /* its file was tried */
 	bool unsaved[PARTS];
@@ -79,8 +80,8 @@ static struct {
 	char root[PARTS][128], cache[128], dir[FW89_JAVA_PATH_MAX + 1];
 	/* Counts what makes a walk of that part useless while it goes on. */
 	atomic_uint turn[PARTS];
-} g = {.lock = PTHREAD_MUTEX_INITIALIZER,
-        .file = PTHREAD_MUTEX_INITIALIZER,
+} g = {.lock = JARS_LOCK_INITIALIZER,
+        .file = JARS_LOCK_INITIALIZER,
         .root = {FW89_FOLDER_PHONE, FW89_FOLDER_CARD},
         .cache = FW89_VAR_CACHE};
 
@@ -176,14 +177,14 @@ static bool complete(const char *path, void *ctx) {
 /* The parts that are there from their files, before anyone needs them. */
 static void load(void) {
 	jar_icons_load();
-	pthread_mutex_lock(&g.file);
+	jars_lock(&g.file);
 	for (unsigned which = 0; which < PARTS; which++) {
 		char path[160];
-		pthread_mutex_lock(&g.lock);
+		jars_lock(&g.lock);
 		bool wanted = !g.loaded[which] && !g.dir[0] && (which == PHONE || g.card);
 		uint32_t card = which == CARD ? g.card_id : 0;
 		unsigned turn = atomic_load(&g.turn[which]);
-		pthread_mutex_unlock(&g.lock);
+		jars_unlock(&g.lock);
 		if (!wanted)
 			continue;
 		file_path(which, path, sizeof(path));
@@ -195,7 +196,7 @@ static void load(void) {
 			free(p);
 			p = NULL;
 		}
-		pthread_mutex_lock(&g.lock);
+		jars_lock(&g.lock);
 		if (turn != atomic_load(&g.turn[which])) {
 			free(p);
 		} else {
@@ -203,29 +204,29 @@ static void load(void) {
 			if (p)
 				set_part(which, p);
 		}
-		pthread_mutex_unlock(&g.lock);
+		jars_unlock(&g.lock);
 	}
-	pthread_mutex_unlock(&g.file);
+	jars_unlock(&g.file);
 }
 
 static void save(unsigned which) {
 	char path[160];
-	pthread_mutex_lock(&g.file);
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.file);
+	jars_lock(&g.lock);
 	const struct jars_part *p =
 	        g.unsaved[which] && g.part[which] && !g.dir[0] ? use(g.part[which]) : NULL;
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	if (p) {
 		file_path(which, path, sizeof(path));
 		safefile_mkdirs(g.cache);
 		int err = safefile_replace(path, &p->h, p->h.bytes);
-		pthread_mutex_lock(&g.lock);
+		jars_lock(&g.lock);
 		if (!err && g.part[which] == p)
 			g.unsaved[which] = false;
 		unuse(p);
-		pthread_mutex_unlock(&g.lock);
+		jars_unlock(&g.lock);
 	}
-	pthread_mutex_unlock(&g.file);
+	jars_unlock(&g.file);
 }
 
 /* --- Reading the folders -------------------------------------------------------------------- */
@@ -432,13 +433,13 @@ static bool check(unsigned which, bool folder) {
 	struct timespec from, to;
 	clock_gettime(CLOCK_MONOTONIC, &from);
 	char root[FW89_JAVA_PATH_MAX + 1];
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	r.as_of = atomic_load(r.turn);
 	const bool there = which == PHONE || (g.card && !g.dir[0]), whole = g.dir[0] != 0;
 	const uint32_t card = which == CARD ? g.card_id : 0;
 	snprintf(root, sizeof(root), "%s", whole ? g.dir : g.root[which]);
 	const struct jars_part *old = there && g.part[which] ? use(g.part[which]) : NULL;
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	if (!there)
 		return false;
 	int err = jars_walk(root, whole, found, &r);
@@ -455,7 +456,7 @@ static bool check(unsigned which, bool folder) {
 		make_folder(root);
 	if (p && !whole && atomic_load(r.turn) == r.as_of)
 		jar_icons_prune(which == CARD ? JAR_ICONS_CARD(card) : 0, path_of, p, p->h.n);
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	bool changed = false;
 	if (atomic_load(r.turn) != r.as_of) {
 		unuse(p);
@@ -481,7 +482,7 @@ static bool check(unsigned which, bool folder) {
 		}
 	}
 	unuse(old);
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	clock_gettime(CLOCK_MONOTONIC, &to);
 	if (err && err != -ECANCELED)
 		printf("jars: %s not read (%d)\n", root, err);
@@ -504,18 +505,18 @@ static void tell(void) {
 static void *run(void *arg) {
 	(void)arg;
 	for (;;) {
-		pthread_mutex_lock(&g.lock);
+		jars_lock(&g.lock);
 		const bool on = g.again, folder = g.folder;
 		g.again = g.folder = false;
 		g.busy = on;
 		uint32_t before = g.generation;
-		pthread_mutex_unlock(&g.lock);
+		jars_unlock(&g.lock);
 		if (!on)
 			return NULL;
 		load();
-		pthread_mutex_lock(&g.lock);
+		jars_lock(&g.lock);
 		bool loaded = g.generation != before;
-		pthread_mutex_unlock(&g.lock);
+		jars_unlock(&g.lock);
 		if (loaded)
 			tell();
 		for (unsigned which = 0; which < PARTS; which++) {
@@ -545,17 +546,17 @@ bool jars_thread(void *(*fn)(void *)) {
 
 void jars_check(void) {
 	path_on_changed(jars_changed);
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	g.again = true;
 	if (!g.busy)
 		g.busy = jars_thread(run);
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 }
 
 void jars_open(void) {
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	g.folder = true;
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	jars_check();
 }
 
@@ -567,12 +568,12 @@ static bool known(void) {
 }
 
 bool jars_get(struct jars *l) {
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	bool ready = known();
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	if (!ready)
 		load();
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	ready = known();
 	if (ready) {
 		for (unsigned i = 0; i < PARTS; i++)
@@ -582,22 +583,22 @@ bool jars_get(struct jars *l) {
 		l->n = l->part[PHONE]->h.n + (l->part[CARD] ? l->part[CARD]->h.n : 0);
 		l->generation = g.generation;
 	}
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	return ready;
 }
 
 void jars_put(struct jars *l) {
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	for (unsigned i = 0; i < PARTS; i++)
 		unuse(l->part[i]);
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	memset(l, 0, sizeof(*l));
 }
 
 bool jars_newer(const struct jars *l) {
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	bool newer = known() && (!l->part[PHONE] || l->generation != g.generation);
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	return newer;
 }
 
@@ -653,9 +654,9 @@ bool jar_stamp(const char *path, uint32_t *stamp, bool *lately) {
 }
 
 uint32_t jars_drive(const char *path) {
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	uint32_t card = path_is_within(path, g.root[CARD]) ? JAR_ICONS_CARD(g.card_id) : 0;
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	return card;
 }
 
@@ -673,7 +674,7 @@ void jars_changed(const char *path) {
 }
 
 void jars_gone(const char *path) {
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	for (unsigned which = 0; which < PARTS; which++) {
 		const struct jars_part *old = g.part[which];
 		for (unsigned i = 0; old && i < old->h.n; i++) {
@@ -698,12 +699,12 @@ void jars_gone(const char *path) {
 			break;
 		}
 	}
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	jars_check();
 }
 
 void jars_card(bool in, uint32_t id) {
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	if (in != g.card || (in && id != g.card_id)) {
 		atomic_fetch_add(&g.turn[CARD], 1);
 		g.card = in;
@@ -711,16 +712,16 @@ void jars_card(bool in, uint32_t id) {
 		g.loaded[CARD] = g.unsaved[CARD] = false;
 		set_part(CARD, NULL);
 	}
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	if (in)
 		jars_check();
 }
 
 bool jars_wait(unsigned ms) {
 	for (unsigned t = 0;; t += 10) {
-		pthread_mutex_lock(&g.lock);
+		jars_lock(&g.lock);
 		bool busy = g.busy;
-		pthread_mutex_unlock(&g.lock);
+		jars_unlock(&g.lock);
 		if (!busy || t >= ms)
 			return !busy;
 		usleep(10 * 1000);
@@ -737,19 +738,19 @@ static void forget(void) {
 }
 
 void jars_roots(const char *phone, const char *card, const char *cache) {
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	snprintf(g.root[PHONE], sizeof(g.root[PHONE]), "%s", phone);
 	snprintf(g.root[CARD], sizeof(g.root[CARD]), "%s", card);
 	snprintf(g.cache, sizeof(g.cache), "%s", cache);
 	forget();
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	jar_icons_dir(cache);
 }
 
 void jars_dir(const char *dir) {
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	snprintf(g.dir, sizeof(g.dir), "%s", dir);
 	forget();
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	jars_check();
 }

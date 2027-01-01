@@ -24,6 +24,7 @@
 #include <fw89/system/usb.h>
 
 #include "jar_icons.h"
+#include "jars_lock.h"
 
 #define MAGIC     0x43494A46u /* "FJIC" */
 #define VERSION   1u
@@ -58,7 +59,7 @@ struct icon {
 };
 
 static struct {
-	pthread_mutex_t lock; /* all of this, and the file against its replacement */
+	struct jars_lock lock; /* all of this, and the file against its replacement */
 	struct icon *icon;
 	unsigned n;
 	uint32_t clock;
@@ -66,7 +67,7 @@ static struct {
 	unsigned turn;  /* counts the changes that the file doesn't have */
 	bool loaded, changed, writing;
 	char dir[128];
-} g = {.lock = PTHREAD_MUTEX_INITIALIZER, .dir = FW89_VAR_CACHE};
+} g = {.lock = JARS_LOCK_INITIALIZER, .dir = FW89_VAR_CACHE};
 
 static uint32_t sum(uint32_t s, const void *data, size_t n) {
 	for (const uint8_t *b = data; n--; b++)
@@ -222,12 +223,12 @@ static int newest_first(const void *a, const void *b) {
 
 /* The table as it is now, the icon shown last first. */
 static struct icon *snapshot(unsigned *n) {
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	*n = g.n;
 	struct icon *all = malloc((g.n + 1) * sizeof(*all));
 	if (all && g.n)
 		memcpy(all, g.icon, g.n * sizeof(*all));
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	if (all)
 		qsort(all, *n, sizeof(*all), newest_first);
 	return all;
@@ -249,13 +250,13 @@ static bool picture(const struct icon *ic, int old, uint8_t *buf) {
 	const size_t bytes = picture_bytes(&ic->r);
 	bool there = false;
 	if (ic->px) {
-		pthread_mutex_lock(&g.lock);
+		jars_lock(&g.lock);
 		const struct icon *now = find(ic->r.path, ic->r.box);
 		if (now && now->px && !memcmp(&now->r, &ic->r, sizeof(now->r))) {
 			memcpy(buf, now->px, bytes);
 			there = true;
 		}
-		pthread_mutex_unlock(&g.lock);
+		jars_unlock(&g.lock);
 	} else {
 		there = old >= 0 && read_at(old, ic->at, buf, bytes);
 	}
@@ -322,11 +323,11 @@ static int write_file(struct icon *all, unsigned *count, uint32_t *bytes) {
 	free(recs);
 	if (!f.err)
 		fsync(f.fd); /* not while the UI waits for the lock */
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	err = safefile_commit(&f);
 	if (!err)
 		adopt(all, n);
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	*count = n;
 	*bytes = t.bytes;
 	return err;
@@ -342,19 +343,19 @@ static void save(void) {
 	struct icon *all = snapshot(&n);
 	if (all && !n) {
 		file_path(path);
-		pthread_mutex_lock(&g.lock);
+		jars_lock(&g.lock);
 		err = unlink(path) && errno != ENOENT ? -errno : 0;
-		pthread_mutex_unlock(&g.lock);
+		jars_unlock(&g.lock);
 	} else if (all) {
 		err = room_for(all, n) ? write_file(all, &n, &bytes) : -ENOSPC;
 	}
 	free(all);
 	if (err) { /* they are decoded again when they are next shown */
-		pthread_mutex_lock(&g.lock);
+		jars_lock(&g.lock);
 		for (unsigned i = g.n; i-- > 0;)
 			if (g.icon[i].px)
 				drop(i);
-		pthread_mutex_unlock(&g.lock);
+		jars_unlock(&g.lock);
 	}
 	clock_gettime(CLOCK_MONOTONIC, &to);
 #if FW89_DIAGNOSTICS
@@ -365,25 +366,25 @@ static void save(void) {
 
 static void *run(void *arg) {
 	(void)arg;
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	while (g.changed) {
 		unsigned seen = g.turn;
 		for (unsigned t = 0; t < QUIET_MS && g.pending < PENDING_MAX; t += STEP_MS) {
-			pthread_mutex_unlock(&g.lock);
+			jars_unlock(&g.lock);
 			usleep(STEP_MS * 1000);
-			pthread_mutex_lock(&g.lock);
+			jars_lock(&g.lock);
 			if (seen != g.turn) {
 				seen = g.turn;
 				t = 0;
 			}
 		}
 		g.changed = false;
-		pthread_mutex_unlock(&g.lock);
+		jars_unlock(&g.lock);
 		save();
-		pthread_mutex_lock(&g.lock);
+		jars_lock(&g.lock);
 	}
 	g.writing = false;
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	return NULL;
 }
 
@@ -398,9 +399,9 @@ static void changed(void) {
 /* --- What the others call ------------------------------------------------------------------- */
 
 void jar_icons_load(void) {
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	load();
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 }
 
 int jar_icons_get(
@@ -408,7 +409,7 @@ int jar_icons_get(
 	char file[160];
 	int err = -ENOENT;
 	*px = NULL;
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	load();
 	struct icon *ic = find(path_key(path), box);
 	if (ic && (!stamp || ic->r.stamp == stamp)) {
@@ -435,7 +436,7 @@ int jar_icons_get(
 			ic->used = ++g.clock;
 		*px = (uint16_t *)out;
 	}
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 	return err;
 }
 
@@ -451,7 +452,7 @@ static void keep(const struct rec *r, const uint16_t *px) {
 		return;
 	if (bytes)
 		memcpy(copy, px, bytes);
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	load();
 	struct icon *ic = find(r->path, r->box);
 	if (ic)
@@ -472,7 +473,7 @@ static void keep(const struct rec *r, const uint16_t *px) {
 	} else {
 		free(copy);
 	}
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 }
 
 int jar_icons_read(const char *path, unsigned box, uint16_t **px, uint16_t *w, uint16_t *h) {
@@ -498,7 +499,7 @@ int jar_icons_read(const char *path, unsigned box, uint16_t **px, uint16_t *w, u
 void jar_icons_prune(uint32_t card, const char *(*path)(const void *ctx, unsigned i),
         const void *ctx, unsigned n) {
 	bool there[ICONS_MAX] = {false};
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	load();
 	for (unsigned k = 0; k < n && g.n; k++) {
 		const uint64_t key = path_key(path(ctx, k));
@@ -513,23 +514,23 @@ void jar_icons_prune(uint32_t card, const char *(*path)(const void *ctx, unsigne
 		}
 	if (gone)
 		changed();
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 }
 
 void jar_icons_dir(const char *dir) {
-	pthread_mutex_lock(&g.lock);
+	jars_lock(&g.lock);
 	snprintf(g.dir, sizeof(g.dir), "%s", dir);
 	clear();
 	g.loaded = g.changed = false;
 	g.clock = 0;
-	pthread_mutex_unlock(&g.lock);
+	jars_unlock(&g.lock);
 }
 
 bool jar_icons_wait(unsigned ms) {
 	for (unsigned t = 0;; t += 10) {
-		pthread_mutex_lock(&g.lock);
+		jars_lock(&g.lock);
 		bool busy = g.writing;
-		pthread_mutex_unlock(&g.lock);
+		jars_unlock(&g.lock);
 		if (!busy || t >= ms)
 			return !busy;
 		usleep(10 * 1000);

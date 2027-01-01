@@ -1199,6 +1199,8 @@ the main menu, Speed dial and Settings (`ui/theme/java_icons.c`).
   priority, through `lib/safefile`. Nothing is written when nothing changed. With under 512 KiB left
   on `/data`, on a read-only drive or while a PC has the phone as a drive, nothing is written and the
   icons are decoded again when they are next shown.
+- **Locks:** the list's and the icons' threads are below a running MIDlet, and the UI takes their locks.
+  So whoever holds one runs at 99 until it is released (`sdk/src/jars_lock.h`).
 - **At most 96 icons;** the one shown longest ago makes room. What was shown is only written along
   with a new icon. After each check of the folders, the icons of programs that aren't in the list go.
   Those of a card belong to its identity, so they stay while it is out or another one is in.
