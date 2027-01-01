@@ -126,50 +126,35 @@ static int archive_extract(struct archive_job *j) {
 	return err;
 }
 
-/* Files passes either one source or a destination, directory and relative names. */
+/* j->path: one source, or as Files writes it: the destination, "@" with the compression level and
+ * absolute sources, a line each. */
 static int pack(struct archive_job *j) {
-	char *dir = strchr(j->path, '\n');
-	if (!dir) {
+	char *next = strchr(j->path, '\n');
+	if (!next) {
 		char dest[512];
 		const char *source = j->path;
 		if (snprintf(dest, sizeof(dest), "%s.zip", source) >= (int)sizeof(dest))
 			return -ENAMETOOLONG;
 		return fw89_archive_create_zip(dest, &source, 1, 6, archive_cancelled, j);
 	}
-	*dir++ = 0;
-	char *next = strchr(dir, '\n');
-	if (!next)
-		return -EINVAL;
 	*next++ = 0;
+	if (next[0] != '@' || next[1] < '0' || next[1] > '9' || next[2] != '\n')
+		return -EINVAL;
+	unsigned level = (unsigned)(next[1] - '0');
+	next += 3;
 	unsigned count = 1;
 	for (char *p = next; *p; p++)
 		count += *p == '\n';
 	const char **paths = calloc(count, sizeof(*paths));
 	if (!paths)
 		return -ENOMEM;
-	int err = 0;
 	for (unsigned i = 0; i < count; i++) {
-		char *name = next;
-		next = strchr(name, '\n');
+		paths[i] = next;
+		next = strchr(next, '\n');
 		if (next)
 			*next++ = 0;
-		if (!*name || strchr(name, '/') || !strcmp(name, ".") || !strcmp(name, "..")) {
-			err = -EINVAL;
-			break;
-		}
-		char full[512];
-		err = fw89_path_join(dir, name, full, sizeof(full));
-		if (err)
-			break;
-		if (!(paths[i] = strdup(full))) {
-			err = -ENOMEM;
-			break;
-		}
 	}
-	if (!err)
-		err = fw89_archive_create_zip(j->path, paths, count, 6, archive_cancelled, j);
-	for (unsigned i = 0; i < count; i++)
-		free((void *)paths[i]);
+	int err = fw89_archive_create_zip(j->path, paths, count, level, archive_cancelled, j);
 	free(paths);
 	return err;
 }

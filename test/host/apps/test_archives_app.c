@@ -191,9 +191,9 @@ int main(void) {
 	CHECK(d->count == 1);
 
 	/* Several entries go into the archive on the first line. */
-	app->open(&the_app, "zip:/data/Many.zip\n/data/Many/\na\nb");
+	app->open(&the_app, "zip:/data/Many.zip\n@9\n/data/Many/a\n/card/b");
 	finish();
-	CHECK(!strcmp(zipped, "/data/Many.zip\n@6\n/data/Many/a\n/data/Many/b"));
+	CHECK(!strcmp(zipped, "/data/Many.zip\n@9\n/data/Many/a\n/card/b"));
 	CHECK(d->action == ARCHIVE_LIST && !strcmp(d->path, "/data/Many.zip") && d->count == 1);
 
 	app->open(&the_app, "/data/b.zip");
