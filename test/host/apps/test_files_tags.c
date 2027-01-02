@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <sys/wait.h>
 #include "sdk_port.h"
+#include "sdk_stand_in.h"
 #include "../../../apps/files/id3.c"
 
 const char *sdk_port_apps_dir(void) {
@@ -244,6 +245,194 @@ static void leftovers(const char *path, const uint8_t *song, size_t n) {
 	unlink(bak);
 	unlink(copy);
 }
+/* --- The questions ------------------------------------------------------------------------- */
+static struct files files;
+static const char *song_path;
+static int state;       /* of the player, which has song_path */
+static char player[40]; /* what it was asked */
+static struct fw89_dialog asked;
+static struct fw89_editor_definition editor;
+static void *editor_ctx;
+static unsigned runs;
+
+struct files *files_of(fw89_screen *s) {
+	(void)s;
+	return &files;
+}
+bool files_busy(struct files *f) {
+	(void)f;
+	return false;
+}
+int files_drive_of(const char *path) {
+	(void)path;
+	return DRIVE_CARD;
+}
+bool files_drive_readonly(int drive) {
+	(void)drive;
+	return false;
+}
+void files_error(fw89_screen *s, const char *title, int err, int drive) {
+	(void)s;
+	(void)title;
+	(void)err;
+	(void)drive;
+}
+void files_refresh(struct files *f) {
+	(void)f;
+}
+void files_media_changed(struct files *f, const char *path) {
+	(void)f;
+	(void)path;
+}
+struct fop_list *fop_list_of(const char *path, bool dir) {
+	(void)path;
+	(void)dir;
+	return calloc(1, sizeof(struct fop_list));
+}
+void fop_list_put(struct fop_list *l) {
+	free(l);
+}
+void fop_list_path(const struct fop_list *l, unsigned i, char buf[FOP_PATH_MAX]) {
+	(void)l;
+	(void)i;
+	strcpy(buf, song_path);
+}
+void files_run(fw89_screen *s, struct fop_list *l, const struct files_job *j, void *ctx) {
+	const struct fop_progress done = {0};
+	runs++;
+	j->release(ctx);
+	j->ended(s, l, &done);
+}
+int fw89_media_query_now_playing(struct fw89_media_now_playing *out) {
+	*out = (struct fw89_media_now_playing){.song_id = 5, .state = state};
+	return 0;
+}
+int fw89_media_get_song_path(uint32_t id, char *buf, size_t len) {
+	assert(id == 5);
+	return snprintf(buf, len, "%s", song_path);
+}
+int fw89_audio_pause(void) {
+	strcat(player, "pause ");
+	state = FW89_PLAYBACK_PAUSED;
+	return 0;
+}
+int fw89_audio_stop(void) {
+	strcat(player, "stop ");
+	return 0;
+}
+void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
+	(void)s;
+	asked = *d;
+}
+fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_definition *def, void *ctx) {
+	(void)app;
+	editor = *def;
+	editor_ctx = ctx;
+	return the_app.top;
+}
+static struct files_folder folder;
+static void folder_built(fw89_screen *s) {
+	files.front = s;
+	files_tags_front(s);
+}
+static const struct fw89_screen_definition music_def = {.id = "song-info", .build = folder_built},
+                                           folder_def = {.id = "folder", .build = folder_built};
+static bool back_in_music(void) {
+	return !strcmp(the_app.top->def->id, "song-info");
+}
+/* The questions for a song, from Music's Song info or in Files. */
+static void begin(const char *path, int now, bool from_music) {
+	static struct files_folder none;
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
+	fw89_screen_push(&the_app, &music_def, &none);
+	free(folder.tags);
+	folder = (struct files_folder){0};
+	files.app = &the_app;
+	files.folders = &folder;
+	folder.screen = fw89_screen_push(&the_app, &folder_def, &folder);
+	files.front = folder.screen;
+	song_path = path;
+	state = now;
+	player[0] = sheet_title[0] = last_toast[0] = 0;
+	asked = (struct fw89_dialog){0};
+	runs = 0;
+	files_tags(folder.screen, path, from_music);
+}
+static void answer(bool yes) {
+	void (*fn)(fw89_screen *, bool) = asked.answered;
+	assert(fn);
+	asked = (struct fw89_dialog){0};
+	fn(the_app.top, yes);
+}
+/* From "Choose a tag" to the editor of the title. */
+static void to_editor(void) {
+	assert(!strcmp(sheet_title, "files.tag_version"));
+	sheet_chosen(the_app.top, 0);
+	assert(!strcmp(sheet_title, "files.edit_tags"));
+	sheet_chosen(the_app.top, TITLE);
+	assert(editor.done);
+}
+static void type(const char *text) {
+	const char *why = NULL;
+	assert(editor.done(the_app.top, text, &why, editor_ctx));
+	fw89_screen_rebuild(the_app.top);
+	fire_timers();
+}
+static void questions(const char *path, const uint8_t *song, size_t n) {
+	write_file(path, song, n);
+	/* A playing song is said before anything is typed, and can be paused there. */
+	begin(path, FW89_PLAYBACK_PLAYING, true);
+	assert(asked.answered && !strcmp(asked.title, "files.tag_playing") && !sheet_title[0]);
+	answer(false);
+	assert(!player[0] && back_in_music());
+	begin(path, FW89_PLAYBACK_PLAYING, true);
+	answer(true);
+	assert(!strcmp(player, "pause "));
+	to_editor();
+	type("New");
+	assert(!runs && asked.answered && !strcmp(asked.text, "New"));
+	/* The player lets go of the file before it changes. */
+	answer(true);
+	assert(runs == 1 && !strcmp(player, "pause pause stop "));
+	assert(!strcmp(last_toast, "files.tag_saved") && back_in_music());
+	/* Paused: no question. Another song: the player isn't touched. */
+	begin(path, FW89_PLAYBACK_PAUSED, false);
+	assert(!asked.answered);
+	to_editor();
+	type("New");
+	answer(true);
+	assert(runs == 1 && !strcmp(player, "pause stop ") && !back_in_music());
+	begin(path, FW89_PLAYBACK_STOPPED, false);
+	to_editor();
+	type("New");
+	answer(true);
+	assert(runs == 1 && !player[0]);
+
+	/* Cancelled anywhere: back in Music if it asked, else the folder stays. */
+	for (int music = 0; music < 2; music++) {
+		begin(path, FW89_PLAYBACK_STOPPED, music);
+		sheet_chosen(the_app.top, -1);
+		assert(back_in_music() == music);
+		begin(path, FW89_PLAYBACK_STOPPED, music);
+		sheet_chosen(the_app.top, 0);
+		sheet_chosen(the_app.top, -1);
+		assert(back_in_music() == music);
+		begin(path, FW89_PLAYBACK_STOPPED, music);
+		to_editor();
+		fw89_screen_rebuild(the_app.top); /* the editor is gone */
+		fire_timers();
+		assert(back_in_music() == music);
+		begin(path, FW89_PLAYBACK_STOPPED, music);
+		to_editor();
+		type("New");
+		assert(!back_in_music());
+		answer(false);
+		assert(back_in_music() == music && !runs);
+	}
+	free(folder.tags);
+	unlink(path);
+}
 int main(int argc, char **argv) {
 	assert(argc == 2);
 	uint8_t song[8200];
@@ -256,5 +445,6 @@ int main(int argc, char **argv) {
 	combined(argv[1]);
 	for (unsigned v = 1; v <= 4; v++)
 		roundtrip(argv[1], v);
-	return 0;
+	questions(argv[1], song, sizeof(song));
+	return failures ? 1 : 0;
 }

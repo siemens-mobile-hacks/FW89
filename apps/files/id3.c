@@ -4,6 +4,7 @@
 #include <fw89/system/app.h>
 #include <fw89/system/fs.h>
 #include <fw89/system/ui.h>
+#include <fw89/audio.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -37,7 +38,7 @@ struct tags {
 	char path[FOP_PATH_MAX];
 	struct stat original;
 	uint8_t legacy[128];
-	bool v1, v11, blocked[FIELDS], sync, can_sync;
+	bool v1, v11, blocked[FIELDS], sync, can_sync, editing;
 	char change[256], previous[64];
 	unsigned version, field;
 	uint32_t start[FIELDS], end[FIELDS], tag_end;
@@ -416,6 +417,11 @@ static int save(fop *op, void *ctx) {
 	fw89_file_update_cancel(out.file);
 	return r;
 }
+static void leave(fw89_screen *s) {
+	struct files_folder *d = fw89_screen_data(s);
+	if (d->returns)
+		fw89_screen_pop(s);
+}
 static void saved(fw89_screen *s, struct fop_list *l, const struct fop_progress *p) {
 	char path[FOP_PATH_MAX];
 	fop_list_path(l, 0, path);
@@ -425,6 +431,7 @@ static void saved(fw89_screen *s, struct fop_list *l, const struct fop_progress 
 		files_refresh(files_of(s));
 		files_media_changed(files_of(s), path);
 		fw89_toast_show(fw89_tr("files.tag_saved"), FW89_ICON_CHECK);
+		leave(s);
 	}
 }
 static const struct files_job job = {.run = save,
@@ -433,18 +440,30 @@ static const struct files_job job = {.run = save,
         .icon = FW89_ICON_FILE_AUDIO,
         .title = "files.edit_tags",
         .cant = "files.edit_tags"};
+/* What the player does with this song: FW89_PLAYBACK_STOPPED if it is another one. */
+static int played(const char *path) {
+	struct fw89_media_now_playing now;
+	char other[FOP_PATH_MAX];
+	if (fw89_media_query_now_playing(&now) ||
+	        fw89_media_get_song_path(now.song_id, other, sizeof(other)) < 0 || strcmp(other, path))
+		return FW89_PLAYBACK_STOPPED;
+	return now.state;
+}
 static void confirm(fw89_screen *s, bool yes) {
 	struct files *f = files_of(s);
 	struct files_folder *d = fw89_screen_data(s);
 	struct tags *t = d->tags;
-	if (!yes || !t || files_busy(f))
+	if (!yes) {
+		leave(s);
 		return;
-	struct fw89_media_now_playing now;
-	char path[FOP_PATH_MAX];
-	if (!fw89_media_query_now_playing(&now) && now.state != FW89_PLAYBACK_STOPPED &&
-	        fw89_media_get_song_path(now.song_id, path, sizeof(path)) >= 0 && !strcmp(path, t->path)) {
-		fw89_error_show(fw89_tr("files.tag_busy"));
+	}
+	if (!t || files_busy(f))
 		return;
+	/* The player lets go of the file. Play goes on at the time where the pause was, wherever the
+	   new tag moves the sound. */
+	if (played(t->path) != FW89_PLAYBACK_STOPPED) {
+		fw89_audio_pause();
+		fw89_audio_stop();
 	}
 	struct fop_list *l = fop_list_of(t->path, false);
 	if (!l)
@@ -459,10 +478,9 @@ static struct tags *tags_of(fw89_screen *s) {
 /* Synchronisation is explicit, and only offered for a lossless single-field change. */
 static void sync_choice(fw89_screen *s, int i) {
 	struct tags *t = tags_of(s);
-	if (!t || i < 0)
-		return;
-	t->sync = i == 1;
-	confirm(s, true);
+	if (t)
+		t->sync = i == 1;
+	confirm(s, i >= 0);
 }
 static bool prepare_sync(struct tags *t, const char *value) {
 	if (t->version == 1 || !t->v1 || t->field > TRACK)
@@ -513,13 +531,29 @@ static bool edited(fw89_screen *s, const char *text, const char **why, void *con
 	}
 	snprintf(t->change, sizeof(t->change), "%s", text);
 	t->can_sync = prepare_sync(t, text);
-	return fw89_timer_start_once(f->app, 1, ask, f) > 0;
+	t->editing = fw89_timer_start_once(f->app, 1, ask, f) <= 0;
+	return !t->editing;
+}
+static void cancelled(void *ctx) {
+	struct files *f = ctx;
+	if (f->folders && f->front == f->folders->screen)
+		leave(f->front);
+}
+void files_tags_front(fw89_screen *s) {
+	struct tags *t = tags_of(s);
+	if (!t || !t->editing)
+		return;
+	t->editing = false;
+	fw89_timer_start_once(files_of(s)->app, 1, cancelled, files_of(s));
 }
 static void field_chosen(fw89_screen *s, int i) {
 	struct tags *t = tags_of(s);
-	if (i < 0 || !t)
+	if (i < 0 || !t) {
+		leave(s);
 		return;
+	}
 	if (t->blocked[i]) {
+		leave(s);
 		fw89_error_show(fw89_tr("files.tag_error"));
 		return;
 	}
@@ -528,12 +562,14 @@ static void field_chosen(fw89_screen *s, int i) {
 	        .text = t->values[i],
 	        .max_characters = t->version == 1 ? (i == TRACK || i == GENRE ? 3 : widths[i]) : 255,
 	        .done = edited};
-	fw89_editor_push(files_of(s)->app, &def, t);
+	t->editing = fw89_editor_push(files_of(s)->app, &def, t) != NULL;
 }
 static void version_chosen(fw89_screen *s, int i) {
 	struct tags *t = tags_of(s);
-	if (i < 0 || !t)
+	if (i < 0 || !t) {
+		leave(s);
 		return;
+	}
 	if (i == 0 && !t->version)
 		t->version = 4;
 	if (i == 1)
@@ -569,12 +605,30 @@ static void version_chosen(fw89_screen *s, int i) {
 	fw89_sheet(s, fw89_tr("files.edit_tags"), items, t->version == 1 ? (t->v11 ? 7 : 6) : FIELDS, 0,
 	        field_chosen);
 }
-void files_tags(fw89_screen *s, const char *path) {
+static void ask_version(fw89_screen *s) {
+	struct tags *t = tags_of(s);
+	const char *items[] = {t->version == 2   ? "ID3v2.2"
+	                       : t->version == 3 ? "ID3v2.3"
+	                                         : "ID3v2.4",
+	        t->v1 && !t->v11 ? "ID3v1" : "ID3v1.1", "ID3v2.3"};
+	fw89_sheet(s, fw89_tr("files.tag_version"), items, t->version ? 2 : 3,
+	        !t->version && t->v1 ? 1 : 0, version_chosen);
+}
+static void pause_answered(fw89_screen *s, bool yes) {
+	if (!yes || !tags_of(s)) {
+		leave(s);
+		return;
+	}
+	fw89_audio_pause();
+	ask_version(s);
+}
+void files_tags(fw89_screen *s, const char *path, bool returns) {
 	struct files *f = files_of(s);
 	struct files_folder *d = fw89_screen_data(s);
 	if (strcasecmp(fw89_path_extension(path), "mp3") || files_drive_readonly(files_drive_of(path)) ||
 	        files_busy(f))
 		return;
+	d->returns = returns;
 	free(d->tags);
 	struct tags *t = d->tags = calloc(1, sizeof(*t));
 	if (!t)
@@ -588,10 +642,16 @@ void files_tags(fw89_screen *s, const char *path) {
 		fw89_error_show(fw89_tr("files.tag_error"));
 		return;
 	}
-	const char *items[] = {t->version == 2   ? "ID3v2.2"
-	                       : t->version == 3 ? "ID3v2.3"
-	                                         : "ID3v2.4",
-	        t->v1 && !t->v11 ? "ID3v1" : "ID3v1.1", "ID3v2.3"};
-	fw89_sheet(s, fw89_tr("files.tag_version"), items, t->version ? 2 : 3,
-	        !t->version && t->v1 ? 1 : 0, version_chosen);
+	if (played(path) != FW89_PLAYBACK_PLAYING) {
+		ask_version(s);
+		return;
+	}
+	struct fw89_dialog dialog = {.icon = FW89_ICON_PAUSE,
+	        .title = fw89_tr("files.tag_playing"),
+	        .subject = fw89_path_file_name(path),
+	        .text = fw89_tr("files.tag_pause"),
+	        .accept_label = fw89_tr("ui.pause"),
+	        .dismiss_label = fw89_tr("ui.cancel"),
+	        .answered = pause_answered};
+	fw89_dialog_show(s, &dialog);
 }

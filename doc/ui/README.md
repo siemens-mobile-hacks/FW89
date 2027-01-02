@@ -881,8 +881,9 @@ and output stay with the screen while another app is in front.
 - **Play next and Add to queue** with nothing queued play the song or group.
 - **Delete** asks as Files does ("Delete file?" with the name and size). The song leaves the queue at
   once, and the next one plays if it was playing; its lists follow after the scan.
-- **Set as ringtone** is for calls. **Send via Bluetooth** goes on in Files' list of devices; Music is
-  back in front once the song is sent, or with Back.
+- **Set as ringtone** is for calls. **Send via Bluetooth** goes on in Files' list of devices, and
+  *Edit tags* in its questions; Music is back in front once the song is sent or saved, or with Back.
+- **A song that can't be played** is named in a message, as the next one may be on the screen by then.
 
 #### The player of a phone that plays here
 
@@ -1025,7 +1026,8 @@ For MP3 files, Edit tags is available from Options and Music's track information
 Choose the tag generation and a field. Existing ID3v2.2, v2.3 and v2.4 tags keep their version.
 New v2 tags default to v2.4. ID3v1 and v1.1 text edits accept ASCII within the byte limit.
 Saving one generation preserves the other. With both generations present, a v2 change
-that fits v1 can also be saved to both tags. Stop playback of the file before saving.
+that fits v1 can also be saved to both tags. If the song is playing, a question comes first: it is paused, or
+nothing is edited. The player closes the file before it changes. Play then goes on from the same time.
 The new file replaces the song as a whole, so a power cut leaves the old one or the new one. A song that
 is there only as `NAME.mp3.bak`, with its `NAME.mp3.new` beside it, was cut in an older firmware's save.
 It gets its name back when Files lists the folder. So does a file of an app's that is there only as

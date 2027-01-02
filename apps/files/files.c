@@ -333,7 +333,7 @@ static void files_open(fw89_app *app, const char *path) {
 	snprintf(d->focus_name, sizeof(d->focus_name), "%s", fw89_path_file_name(path));
 	fw89_screen_rebuild(d->screen);
 	if (tags)
-		files_tags(d->screen, path);
+		files_tags(d->screen, path, true);
 	else if (send)
 		files_send(d->screen, path);
 }
