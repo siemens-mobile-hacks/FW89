@@ -12,6 +12,8 @@
  *   alone, and a refused write leaves the position.
  * - erase: while a block is erased for a change, the other calls read the volume, and no change to
  *   a full volume erases with the volume held.
+ * - turns: a more urgent thread's change waits for one erase at most when another thread's needs
+ *   several, and finds the volume whole.
  * - priority: whoever waits for the volume while a thread writes, in whatever order they come, that
  *   thread runs at the highest one's priority until it is done, and then at its own again.
  * - nomem: a mount that gets no memory, at any of its allocations, fails with ENOMEM, gives back
@@ -53,7 +55,7 @@ static uint8_t *flash;
 static unsigned long writes;
 static size_t taken, largest;
 static unsigned allocations, refuse, locks, held;
-static void (*beside)(void), (*programming)(void);
+static void (*beside)(void), (*programming)(void), (*woken)(void);
 
 /* The threads: 1 runs the tests; another one runs until it has to wait for a lock. */
 #define OWN 80
@@ -90,12 +92,15 @@ int nxmutex_trylock(mutex_t *m) {
 	return m->sem.holder ? -EAGAIN : nxmutex_lock(m);
 }
 
-/* The threads that waited are gone with it: they don't run on. */
+/* The threads that waited are gone with it: WOKEN does what one of them still had to do. */
 int nxmutex_unlock(mutex_t *m) {
+	const bool waited = m->sem.waitlist.head;
 	CHECK(m->sem.holder == running);
 	m->sem.holder = 0;
 	m->sem.waitlist.head = NULL;
 	held--;
+	if (waited && woken)
+		woken();
 	return 0;
 }
 
@@ -215,6 +220,7 @@ static uint8_t *content(unsigned seed) {
 /* The bytes written before it was refused. */
 static uint32_t put(const char *name, uint32_t size) {
 	struct file f = {.f_inode = &mounted};
+	char buf[4096]; /* content() is also used beside an erase */
 	uint32_t done = 0;
 	int ret = g_sieffs_operations.open(&f, name, O_WRONLY | O_CREAT, 0666);
 	if (ret) {
@@ -223,7 +229,8 @@ static uint32_t put(const char *name, uint32_t size) {
 	}
 	while (done < size) {
 		uint32_t n = size - done < 4096 ? size - done : 4096;
-		ssize_t put = g_sieffs_operations.write(&f, (char *)content(done / 4096), n);
+		memcpy(buf, content(done / 4096), sizeof(buf));
+		ssize_t put = g_sieffs_operations.write(&f, buf, n);
 		CHECK(put > 0 || put == -ENOSPC);
 		if (put <= 0)
 			break;
@@ -390,6 +397,35 @@ static unsigned erases, holding;
 static struct file reader;
 #define KEPT_SIZE 200000u
 
+static void wait_for(bool change) {
+	struct stat st;
+	if (setjmp(asleep))
+		return;
+	if (change)
+		g_sieffs_operations.unlink(&mounted, "none");
+	else
+		g_sieffs_operations.stat(&mounted, "none", &st);
+	CHECK(!"the volume was free");
+}
+
+/* A thread more urgent than the one that writes, which replaces a file when it gets its turn. */
+#define URGENT 7
+static bool urgent_waits;
+static unsigned turns;
+
+static void urgent_change(void) {
+	CHECK(!held && urgent_waits);
+	urgent_waits = false;
+	running = URGENT;
+	CHECK(put("turn.new", 300) == 300);
+	CHECK(!turns || !g_sieffs_operations.unlink(&mounted, "turn"));
+	CHECK(!g_sieffs_operations.rename(&mounted, "turn.new", "turn"));
+	whole("turn", 300);
+	whole("kept", KEPT_SIZE);
+	running = 1;
+	turns++;
+}
+
 /* A block is about to be erased: with the volume free, whatever another thread may read. */
 static void read_beside(void) {
 	static unsigned n;
@@ -403,7 +439,7 @@ static void read_beside(void) {
 		holding++;
 		return;
 	}
-	uint32_t at = n++ * 4096 % (KEPT_SIZE - 4096);
+	uint32_t at = n++ % (KEPT_SIZE / 4096) * 4096;
 	reader.f_pos = at;
 	CHECK(g_sieffs_operations.read(&reader, buf, sizeof(buf)) == sizeof(buf));
 	CHECK(!memcmp(buf, content(at / 4096), sizeof(buf)));
@@ -416,6 +452,53 @@ static void read_beside(void) {
 	CHECK(!g_sieffs_operations.closedir(&mounted, dir));
 	CHECK(space() < 4000000);
 	CHECK(held == 1);
+	if (woken && running == 1) {
+		CHECK(!urgent_waits); /* since the erase before */
+		urgent_waits = true;
+		running = URGENT;
+		threads[URGENT].sched_priority = OWN + 20;
+		wait_for(true);
+		running = 1;
+	}
+}
+
+/* A change needs several erases on a full volume with a little to gain in every block. */
+static void test_turns(void) {
+	char name[32];
+	unsigned n = 0;
+	fresh("");
+	CHECK(put("kept", KEPT_SIZE) == KEPT_SIZE);
+	CHECK(!g_sieffs_operations.mkdir(&mounted, "d000", 0777));
+	do {
+		snprintf(name, sizeof(name), "d000/small%u", n);
+		put(name, 300);
+		snprintf(name, sizeof(name), "d000/large%u", n++);
+	} while (put(name, 40000) == 40000);
+	while (n--) {
+		snprintf(name, sizeof(name), "d000/small%u", n);
+		g_sieffs_operations.unlink(&mounted, name);
+	}
+	reader = (struct file){.f_inode = &mounted};
+	CHECK(!g_sieffs_operations.open(&reader, "kept", O_RDONLY, 0));
+	beside = read_beside;
+	woken = urgent_change;
+	do
+		snprintf(name, sizeof(name), "d000/more%u", ++n);
+	while (put(name, 4096) == 4096);
+	printf("%s: %u erases, %u turns between\n", drive->name, erases, turns);
+	CHECK(turns > 20 && !urgent_waits && threads[1].sched_priority == OWN);
+	woken = NULL;
+	beside = NULL;
+	CHECK(!g_sieffs_operations.close(&reader));
+	unmount();
+	mount("");
+	whole("kept", KEPT_SIZE);
+	whole("turn", 300);
+	while (--n) {
+		snprintf(name, sizeof(name), "d000/more%u", n);
+		whole(name, 4096);
+	}
+	unmount();
 }
 
 static void test_erase(void) {
@@ -457,17 +540,6 @@ static void test_erase(void) {
 #define WAITERS 4
 static unsigned order;
 static int highest, highest_change;
-
-static void wait_for(bool change) {
-	struct stat st;
-	if (setjmp(asleep))
-		return;
-	if (change)
-		g_sieffs_operations.unlink(&mounted, "none");
-	else
-		g_sieffs_operations.stat(&mounted, "none", &st);
-	CHECK(!"the volume was free");
-}
 
 static void others_wait(void) {
 	int last = OWN + 60;
@@ -547,6 +619,8 @@ int main(int argc, char **argv) {
 		test_pieces();
 	} else if (!strcmp(argv[2], "erase")) {
 		test_erase();
+	} else if (!strcmp(argv[2], "turns")) {
+		test_turns();
 	} else if (!strcmp(argv[2], "priority")) {
 		test_priority();
 	} else if (!strcmp(argv[2], "protect")) {

@@ -11,7 +11,7 @@ protection off. doc/usb.md, "The FAT16 view of a sieffs volume", has the rules.
 diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
 --- a/fs/sieffs/sieffs_vfs.c
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -828,7 +828,8 @@
+@@ -821,7 +821,8 @@
  }
  
  int usb_volume_apply(FAR const char *mount, enum usb_change change,
@@ -21,7 +21,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
  {
    FAR struct sieffs_mountpt_s *fs;
    FAR struct inode *node;
-@@ -854,7 +855,11 @@
+@@ -847,7 +848,11 @@
            case USB_PUT:
            case USB_PUT_PHONE_WINS:
              ret = usb_snapshot_put(&fs->usb, from, path,
@@ -34,7 +34,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
              break;
  
            case USB_RECASE:
-@@ -1635,7 +1640,8 @@
+@@ -1625,7 +1630,8 @@
   * its type is DTYPE_UNKNOWN. Returns 1, 0 at the end, or a negated errno.
   */
  
@@ -44,7 +44,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
  {
    FAR struct sieffs_mountpt_s *fs;
    FAR struct sieffs_dir_s *sd;
-@@ -1678,13 +1684,15 @@
+@@ -1668,13 +1674,15 @@
          }
      }
    while (ret > 0 && usb_owned(fs) &&

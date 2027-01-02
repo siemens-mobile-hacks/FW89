@@ -4,7 +4,8 @@ copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "
 
 fs/sieffs: a block is erased with the volume free for readers. The reclaims a changing call makes due
 are done before it, in the two halves of sieffs_gc_begin() and sieffs_gc_end(); a second lock keeps
-other changing calls out meanwhile.
+other changing calls out meanwhile. Between two reclaims a more urgent
+thread's change goes first.
 
 Why: an erase takes about a second, and every read of the volume waited for it: music from /data
 stopped and the menus stood still while a file was copied to a full volume. doc/storage.md, "Reading
@@ -13,7 +14,7 @@ while a block is erased", has the design.
 diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
 --- a/fs/sieffs/sieffs_vfs.c
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -130,11 +130,28 @@ struct sieffs_dir_s
+@@ -122,11 +122,28 @@ struct sieffs_dir_s
    char                  path[SIEFFS_PATH_MAX];
  };
  
@@ -44,7 +45,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    FAR struct inode     *drv;
    FAR struct mtd_dev_s *mtd;
    struct mtd_geometry_s geo;
-@@ -164,18 +181,13 @@ struct sieffs_mountpt_s
+@@ -156,18 +173,13 @@ struct sieffs_mountpt_s
   * Private Functions
   ****************************************************************************/
  
@@ -65,7 +66,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
  
    if (ret != -EAGAIN)
      {
-@@ -183,48 +195,61 @@ static int volume_lock(FAR struct sieffs_mountpt_s *fs)
+@@ -175,48 +187,61 @@ static int volume_lock(FAR struct sieffs_mountpt_s *fs)
      }
  
    flags = enter_critical_section();
@@ -151,7 +152,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (raised)
      {
        nxsched_set_param(0, &param);
-@@ -234,6 +259,23 @@ static bool volume_unlock(FAR struct sieffs_mountpt_s *fs)
+@@ -226,6 +251,23 @@ static bool volume_unlock(FAR struct sieffs_mountpt_s *fs)
    return raised;
  }
  
@@ -175,7 +176,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
  /****************************************************************************
   * Private Function Prototypes
   ****************************************************************************/
-@@ -415,6 +457,104 @@ static int sieffs_lock_nointr(FAR struct sieffs_mountpt_s *fs)
+@@ -407,6 +449,118 @@ static int sieffs_lock_nointr(FAR struct sieffs_mountpt_s *fs)
    return ret;
  }
  
@@ -203,15 +204,9 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
 +  return ret < 0 ? ret : 1;
 +}
 +
-+/* The locks of a call that can write, up to AMOUNT bytes of a file, after
-+ * the reclaims it would otherwise do itself with the volume held.  What
-+ * goes wrong in one, the call itself finds.
-+ */
++/* The locks of a call that can write */
 +
-+#define RECLAIMS_MAX 8
-+
-+static int sieffs_change_begin(FAR struct sieffs_mountpt_s *fs,
-+                               uint32_t amount, bool nointr)
++static int sieffs_change_lock(FAR struct sieffs_mountpt_s *fs, bool nointr)
 +{
 +  int ret;
 +
@@ -230,15 +225,9 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
 +  if (ret < 0)
 +    {
 +      raising_unlock(&fs->change, NULL);
-+      return ret;
 +    }
 +
-+  for (int i = 0; i < RECLAIMS_MAX &&
-+       sieffs_reclaim(fs, SIEFFS_GC_CHANGE, amount) == 1; i++)
-+    {
-+    }
-+
-+  return OK;
++  return ret;
 +}
 +
 +/* True when a thread of higher priority waited. */
@@ -248,6 +237,32 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
 +  bool raised = volume_unlock(fs);
 +
 +  return raising_unlock(&fs->change, NULL) || raised;
++}
++
++/* The locks of a call that can write, up to AMOUNT bytes of a file, after
++ * the reclaims it would otherwise do itself with the volume held.  What
++ * goes wrong in one, the call itself finds.  After each the volume is as
++ * whole as between two calls: a more urgent thread's change goes first.
++ */
++
++#define RECLAIMS_MAX 8
++
++static int sieffs_change_begin(FAR struct sieffs_mountpt_s *fs,
++                               uint32_t amount, bool nointr)
++{
++  int ret = sieffs_change_lock(fs, nointr);
++
++  for (int i = 0; ret >= 0 && i < RECLAIMS_MAX &&
++       sieffs_reclaim(fs, SIEFFS_GC_CHANGE, amount) == 1; i++)
++    {
++      if (fs->change.raised != 0)
++        {
++          sieffs_change_end(fs);
++          ret = sieffs_change_lock(fs, nointr);
++        }
++    }
++
++  return ret;
 +}
 +
 +/* The locks of a call that writes, or of one that only reads. */
@@ -280,7 +295,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
  /****************************************************************************
   * Name: sieffs_path
   *
-@@ -603,7 +743,7 @@ static int usb_volume_lock(FAR const char *path, FAR struct inode **node,
+@@ -595,7 +749,7 @@ static int usb_volume_lock(FAR const char *path, FAR struct inode **node,
            desc.node->u.i_mops == &g_sieffs_operations)
          {
            *fs = desc.node->i_private;
@@ -289,7 +304,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
          }
  
        if (ret < 0)
-@@ -654,12 +794,13 @@ int usb_volume_claim(FAR const char *path, bool claim)
+@@ -643,12 +797,13 @@ int usb_volume_claim(FAR const char *path, bool claim)
          {
            volume_unlock(fs);
            sieffs_lock_nointr(fs);
@@ -304,7 +319,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    inode_release(node);
    return ret;
  }
-@@ -733,7 +874,7 @@ int usb_volume_apply(FAR const char *mount, enum usb_change change,
+@@ -712,7 +867,7 @@ int usb_volume_apply(FAR const char *mount, enum usb_change change,
        ret = ret > 0 ? ret : sieffs_errno(fs, ret);
      }
  
@@ -313,7 +328,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    inode_release(node);
    return ret;
  }
-@@ -743,10 +884,20 @@ int usb_volume_apply(FAR const char *mount, enum usb_change change,
+@@ -721,10 +876,20 @@ int usb_volume_apply(FAR const char *mount, enum usb_change change,
  
  static int sieffs_access(FAR struct sieffs_mountpt_s *fs)
  {
@@ -336,7 +351,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
        return -EBUSY;
      }
  
-@@ -776,13 +927,13 @@ int platform_volume_tidy(FAR const char *path, uint32_t room)
+@@ -754,13 +919,13 @@ int platform_volume_tidy(FAR const char *path, uint32_t room)
            ret = sieffs_access(fs);
            if (ret >= 0)
              {
@@ -352,7 +367,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
              }
          }
  
-@@ -818,21 +969,28 @@ int platform_volume_pack(FAR const char *path, uint32_t blocks,
+@@ -796,21 +961,28 @@ int platform_volume_pack(FAR const char *path, uint32_t blocks,
            if (ret >= 0)
              {
                uint32_t dead = 0;
@@ -384,7 +399,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
              }
          }
  
-@@ -854,6 +1012,8 @@ static int sieffs_vfs_open(FAR struct file *filep, FAR const char *relpath,
+@@ -832,6 +1004,8 @@ static int sieffs_vfs_open(FAR struct file *filep, FAR const char *relpath,
    FAR struct sieffs_mountpt_s *fs = inode->i_private;
    FAR struct sieffs_file_s *sf;
    char path[SIEFFS_PATH_MAX];
@@ -393,7 +408,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    int oflag;
    int ret;
  
-@@ -895,7 +1055,7 @@ static int sieffs_vfs_open(FAR struct file *filep, FAR const char *relpath,
+@@ -873,7 +1047,7 @@ static int sieffs_vfs_open(FAR struct file *filep, FAR const char *relpath,
      }
  
    sieffs_path(path, relpath);
@@ -402,7 +417,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret < 0)
      {
        fs_heap_free(sf->piece);
-@@ -935,7 +1095,7 @@ static int sieffs_vfs_open(FAR struct file *filep, FAR const char *relpath,
+@@ -913,7 +1087,7 @@ static int sieffs_vfs_open(FAR struct file *filep, FAR const char *relpath,
        fs_heap_free(sf);
      }
  
@@ -411,7 +426,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    return ret;
  }
  
-@@ -948,10 +1108,12 @@ static int sieffs_vfs_close(FAR struct file *filep)
+@@ -926,10 +1100,12 @@ static int sieffs_vfs_close(FAR struct file *filep)
    FAR struct inode *inode = filep->f_inode;
    FAR struct sieffs_mountpt_s *fs = inode->i_private;
    FAR struct sieffs_file_s *sf = filep->f_priv;
@@ -425,7 +440,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret < 0)
      {
        return ret;
-@@ -973,7 +1135,7 @@ static int sieffs_vfs_close(FAR struct file *filep)
+@@ -949,7 +1125,7 @@ static int sieffs_vfs_close(FAR struct file *filep)
        fs->opened--;
      }
  
@@ -434,7 +449,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (last)
      {
        fs_heap_free(sf->piece);
-@@ -995,7 +1157,7 @@ static ssize_t sieffs_vfs_read(FAR struct file *filep, FAR char *buffer,
+@@ -971,7 +1147,7 @@ static ssize_t sieffs_vfs_read(FAR struct file *filep, FAR char *buffer,
    FAR struct sieffs_file_s *sf = filep->f_priv;
    ssize_t ret;
  
@@ -443,7 +458,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret < 0)
      {
        return ret;
-@@ -1003,7 +1165,7 @@ static ssize_t sieffs_vfs_read(FAR struct file *filep, FAR char *buffer,
+@@ -979,7 +1155,7 @@ static ssize_t sieffs_vfs_read(FAR struct file *filep, FAR char *buffer,
  
    if (sf->piece == NULL && usb_owned(fs) && sf->epoch != fs->usb.epoch)
      {
@@ -452,7 +467,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
        return -ESTALE;
      }
  
-@@ -1014,7 +1176,7 @@ static ssize_t sieffs_vfs_read(FAR struct file *filep, FAR char *buffer,
+@@ -990,7 +1166,7 @@ static ssize_t sieffs_vfs_read(FAR struct file *filep, FAR char *buffer,
        filep->f_pos = sf->file.pos;
      }
  
@@ -461,7 +476,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    return ret > 0 ? ret : sieffs_errno(fs, ret);
  }
  
-@@ -1032,6 +1194,7 @@ int platform_volume_extents(int fd, FAR uint32_t (*piece)[2], uint32_t max,
+@@ -1008,6 +1184,7 @@ int platform_volume_extents(int fd, FAR uint32_t (*piece)[2], uint32_t max,
                              uint32_t tail_max, FAR uint32_t *tail_len)
  {
    FAR struct sieffs_mountpt_s *fs;
@@ -469,7 +484,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    FAR struct file *filep;
    FAR sieffs_file_t *file;
    uint32_t end = 0;
-@@ -1056,14 +1219,15 @@ int platform_volume_extents(int fd, FAR uint32_t (*piece)[2], uint32_t max,
+@@ -1032,14 +1209,15 @@ int platform_volume_extents(int fd, FAR uint32_t (*piece)[2], uint32_t max,
      }
  
    fs  = filep->f_inode->i_private;
@@ -487,7 +502,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    while ((ret = sieffs_extent(file, pos, &off, &len)) == SIEFFS_OK && len > 0)
      {
        if (off == SIEFFS_SCATTERED)
-@@ -1104,7 +1268,7 @@ int platform_volume_extents(int fd, FAR uint32_t (*piece)[2], uint32_t max,
+@@ -1080,7 +1258,7 @@ int platform_volume_extents(int fd, FAR uint32_t (*piece)[2], uint32_t max,
      }
  
    ret = ret < 0 ? sieffs_errno(fs, ret) : *count > max ? -E2BIG : OK;
@@ -496,7 +511,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    file_put(filep);
    return ret;
  }
-@@ -1135,7 +1299,7 @@ static ssize_t sieffs_vfs_write(FAR struct file *filep, FAR const char *buffer,
+@@ -1111,7 +1289,7 @@ static ssize_t sieffs_vfs_write(FAR struct file *filep, FAR const char *buffer,
        size_t n;
        size_t left;
  
@@ -505,7 +520,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
        if (ret < 0)
          {
            return ret;
-@@ -1181,7 +1345,7 @@ static ssize_t sieffs_vfs_write(FAR struct file *filep, FAR const char *buffer,
+@@ -1157,7 +1335,7 @@ static ssize_t sieffs_vfs_write(FAR struct file *filep, FAR const char *buffer,
            ret = sieffs_errno(fs, ret);
          }
  
@@ -514,7 +529,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
          {
            nxsched_usleep(WRITE_YIELD_US);
          }
-@@ -1219,7 +1383,7 @@ static off_t sieffs_vfs_seek(FAR struct file *filep, off_t offset, int whence)
+@@ -1195,7 +1373,7 @@ static off_t sieffs_vfs_seek(FAR struct file *filep, off_t offset, int whence)
        return pos;
      }
  
@@ -523,7 +538,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret < 0)
      {
        return ret;
-@@ -1232,7 +1396,7 @@ static off_t sieffs_vfs_seek(FAR struct file *filep, off_t offset, int whence)
+@@ -1208,7 +1386,7 @@ static off_t sieffs_vfs_seek(FAR struct file *filep, off_t offset, int whence)
        filep->f_pos = sf->file.pos;
      }
  
@@ -532,7 +547,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    return ret >= 0 ? ret : sieffs_errno(fs, ret);
  }
  
-@@ -1253,7 +1417,7 @@ static int sieffs_vfs_truncate(FAR struct file *filep, off_t length)
+@@ -1229,7 +1407,7 @@ static int sieffs_vfs_truncate(FAR struct file *filep, off_t length)
        return -EINVAL;
      }
  
@@ -541,7 +556,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret < 0)
      {
        return ret;
-@@ -1268,7 +1432,7 @@ static int sieffs_vfs_truncate(FAR struct file *filep, off_t length)
+@@ -1244,7 +1422,7 @@ static int sieffs_vfs_truncate(FAR struct file *filep, off_t length)
      }
  
    ret = sieffs_errno(fs, ret);
@@ -550,7 +565,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    return ret;
  }
  
-@@ -1288,7 +1452,7 @@ static int sieffs_vfs_sync(FAR struct file *filep)
+@@ -1264,7 +1442,7 @@ static int sieffs_vfs_sync(FAR struct file *filep)
    FAR struct sieffs_file_s *sf = filep->f_priv;
    int ret;
  
@@ -559,7 +574,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret < 0)
      {
        return ret;
-@@ -1296,7 +1460,7 @@ static int sieffs_vfs_sync(FAR struct file *filep)
+@@ -1272,7 +1450,7 @@ static int sieffs_vfs_sync(FAR struct file *filep)
  
    ret = sieffs_errno(fs, sieffs_flush(&sf->file));
  
@@ -568,7 +583,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    return ret;
  }
  
-@@ -1819,7 +1983,8 @@ static int sieffs_vfs_bind(FAR struct inode *driver, FAR const void *data,
+@@ -1795,7 +1973,8 @@ static int sieffs_vfs_bind(FAR struct inode *driver, FAR const void *data,
  
    fs->drv = driver;
    fs->mtd = driver->u.i_mtd;
@@ -578,7 +593,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
  
    ret = MTD_IOCTL(fs->mtd, MTDIOC_GEOMETRY, (unsigned long)&fs->geo);
    if (ret >= 0)
-@@ -1924,7 +2089,8 @@ static int sieffs_vfs_bind(FAR struct inode *driver, FAR const void *data,
+@@ -1900,7 +2079,8 @@ static int sieffs_vfs_bind(FAR struct inode *driver, FAR const void *data,
    if (ret < 0)
      {
        sieffs_release(fs);
@@ -588,7 +603,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
        fs_heap_free(fs);
        return ret;
      }
-@@ -1947,14 +2113,14 @@ static int sieffs_vfs_unbind(FAR void *handle, FAR struct inode **driver,
+@@ -1923,14 +2103,14 @@ static int sieffs_vfs_unbind(FAR void *handle, FAR struct inode **driver,
    /* Open files point into the volume, and the driver's table of files open
     * for writing at them: umount() is EBUSY until they are closed. */
  
@@ -605,7 +620,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (opened > 0)
      {
        return opened;
-@@ -1967,7 +2133,8 @@ static int sieffs_vfs_unbind(FAR void *handle, FAR struct inode **driver,
+@@ -1943,7 +2123,8 @@ static int sieffs_vfs_unbind(FAR void *handle, FAR struct inode **driver,
      }
  
    sieffs_release(fs);
@@ -615,7 +630,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    fs_heap_free(fs);
    return OK;
  }
-@@ -2045,7 +2212,7 @@ static int sieffs_nameop(FAR struct inode *mountpt, FAR const char *relpath,
+@@ -2021,7 +2202,7 @@ static int sieffs_nameop(FAR struct inode *mountpt, FAR const char *relpath,
    int ret;
  
    sieffs_path(path, relpath);
@@ -624,7 +639,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret < 0)
      {
        return ret;
-@@ -2054,7 +2221,7 @@ static int sieffs_nameop(FAR struct inode *mountpt, FAR const char *relpath,
+@@ -2030,7 +2211,7 @@ static int sieffs_nameop(FAR struct inode *mountpt, FAR const char *relpath,
    sieffs_clock(fs);
    ret = usb_shared(fs) ? shared(&fs->usb, path) : op(&fs->vol, path);
    ret = sieffs_errno(fs, ret);
@@ -633,7 +648,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    return ret;
  }
  
-@@ -2092,7 +2259,7 @@ static int sieffs_vfs_rename(FAR struct inode *mountpt,
+@@ -2068,7 +2249,7 @@ static int sieffs_vfs_rename(FAR struct inode *mountpt,
  
    sieffs_path(old, oldrelpath);
    sieffs_path(new, newrelpath);
@@ -642,7 +657,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret < 0)
      {
        return ret;
-@@ -2102,7 +2269,7 @@ static int sieffs_vfs_rename(FAR struct inode *mountpt,
+@@ -2078,7 +2259,7 @@ static int sieffs_vfs_rename(FAR struct inode *mountpt,
    ret = usb_shared(fs) ? usb_snapshot_rename(&fs->usb, old, new) :
          sieffs_rename(&fs->vol, old, new);
    ret = sieffs_errno(fs, ret);
@@ -651,7 +666,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    return ret;
  }
  
-@@ -2165,7 +2332,7 @@ static int sieffs_chstat(FAR struct inode *mountpt, FAR const char *relpath,
+@@ -2141,7 +2322,7 @@ static int sieffs_chstat(FAR struct inode *mountpt, FAR const char *relpath,
      }
  
    sieffs_path(path, relpath);
@@ -660,7 +675,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret < 0)
      {
        return ret;
-@@ -2197,6 +2364,6 @@ static int sieffs_chstat(FAR struct inode *mountpt, FAR const char *relpath,
+@@ -2173,6 +2354,6 @@ static int sieffs_chstat(FAR struct inode *mountpt, FAR const char *relpath,
      }
  
    ret = sieffs_errno(fs, ret);

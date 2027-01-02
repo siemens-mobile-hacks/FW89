@@ -488,8 +488,10 @@ keeps it out with a lock of its own.
 
 The NuttX glue (`fs/sieffs/sieffs_vfs.c`) does this before each changing call: while the next record
 would need a reclaim, it reclaims in halves and lets the volume go for the erase; readers still wait
-while the first half moves records. A reclaim that is only found necessary inside a call, such as
-one that replaces a large file in a single write, still erases inside it, with the volume held.
+while the first half moves records. A change to an almost full volume can need several reclaims.
+After each the volume is whole again, and the change of a more urgent thread that waits goes first. A
+reclaim that is only found necessary inside a call, such as one that replaces a large file in a single
+write, still erases inside it, with the volume held.
 
 **The chip.** `flashmap_erase()` publishes the block it erases and polls it. A read of `/data` then
 goes one of three ways (`flashmap_read_beside()`):
@@ -581,7 +583,8 @@ times`). With the switch on the music must not stop, the copied files must read 
 
 `flashmap.cfi_intel` runs a writer and two readers against a model of the EL71's chip, switched at
 any point and in the middle of copies, and the faults above; `sieffs.binding.erase.*` reads the volume
-during each erase of a full drive. In the emulator `nor-data` reads a file while a block is
+during each erase of a full drive, and `sieffs.binding.turns.*` replaces a file between the erases of
+another thread's change. In the emulator `nor-data` reads a file while a block is
 erased, with erase suspend both on and off. It checks the bytes, independently of whether
 the file and the erase happen to share a partition.
 
