@@ -167,6 +167,107 @@ expect alarm/alarm
 key soft_right
 key end
 
+# The other keys: the digit of the page is its row, and a digit that doesn't dial keeps its hold.
+ui app-open shortcuts idle
+key 1
+expect shortcuts/target
+shot kinds-idle
+key 3
+expect shortcuts/targets
+shot actions
+key soft_right
+expect shortcuts/target
+key 1
+expect shortcuts/targets
+type 2527                    # Alarm
+key center
+expect shortcuts/idle
+shot idle-page-digit
+key end
+expect home
+key 1
+expect alarm/alarm
+key soft_right
+expect home
+key 1:long
+expect shortcuts/target
+key soft_right
+expect home
+key 2
+expect dial
+key end
+expect home
+key hash
+expect dial
+key end
+expect home
+key send                     # no Calls here: the dialler
+expect dial
+key end
+expect home
+
+# 0 and * held, with another target.
+ui app-open model
+ui model place 30 app:alarm
+ui model place 29 app:alarm
+key end
+key 0
+expect alarm/alarm
+key soft_right
+key star
+expect alarm/alarm
+key soft_right
+key 0:long
+expect dial
+shot held-zero
+key end
+key star:long
+expect home+toast
+key star:long
+expect home+toast
+
+# The main menu keeps a key: first another one gets it.
+ui app-open shortcuts idle
+key down
+key down
+key soft_left
+key down
+key center
+expect shortcuts/idle+error
+shot keep-menu
+key center
+key down
+key center
+expect shortcuts/target
+key 3
+expect shortcuts/targets
+key center
+expect shortcuts/idle
+key up
+key soft_left
+key down
+key center
+expect shortcuts/idle
+shot idle-page-moved
+key end
+key center
+expect home
+key up
+expect menu
+key end
+ui app-open shortcuts idle
+key soft_left
+key down
+key down
+key center
+expect shortcuts/idle+dialog
+key soft_left
+key end
+key center
+expect menu
+key end
+expect home
+
 # What was stored before Shortcuts: Speed dial as an app, Main menu as a page of Display.
 ui app-open model
 ui model place 12 app:speeddial

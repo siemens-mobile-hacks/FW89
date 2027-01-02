@@ -1132,6 +1132,13 @@ void ui_call_open_dialler(const char *digit) {
 	}
 }
 
+/* Digit KEY held on the idle screen, where its press did nothing yet. */
+void ui_call_speed_dial(unsigned key) {
+	const char digit[2] = {(char)('0' + key)};
+	ui_call_open_dialler(digit);
+	speed_key(key);
+}
+
 void ui_call_open_list(void) {
 	if (!have_app("calls") || fw89_app_start("calls", "dialled") != 0)
 		ui_call_open_dialler(NULL);

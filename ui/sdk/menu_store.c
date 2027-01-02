@@ -2,7 +2,7 @@
 /*
  * Only the places the user changed are in the file, FW89_FOLDER_APPS/mainmenu/layout, so an update
  * that gives a place a new default reaches everyone who left it alone. Firmware that doesn't know
- * the softkeys' places skips them.
+ * the idle screen's keys skips them.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -29,6 +29,19 @@ static const char *const defaults[FW89_PLACES] = {
         "app:apps", "app:music", "app:gallery",
         "", "app:files", "app:settings",
         [FW89_PLACE_SOFT_LEFT] = "app:music", [FW89_PLACE_SOFT_RIGHT] = "app:files",
+        [FW89_PLACE_CENTER] = FW89_TARGET_MENU, [FW89_PLACE_UP] = "",
+        [FW89_PLACE_DOWN] = FW89_TARGET_ACTION "now-playing",
+        [FW89_PLACE_LEFT] = FW89_TARGET_ACTION "previous",
+        [FW89_PLACE_RIGHT] = FW89_TARGET_ACTION "next",
+#ifdef FW89_NO_PHONE
+        [FW89_PLACE_SEND] = "",
+#else
+        [FW89_PLACE_SEND] = FW89_TARGET_ACTION "call-list",
+#endif
+        [FW89_PLACE_DIGITS] = FW89_TARGET_DIAL "1", FW89_TARGET_DIAL "2", FW89_TARGET_DIAL "3",
+        FW89_TARGET_DIAL "4", FW89_TARGET_DIAL "5", FW89_TARGET_DIAL "6",
+        FW89_TARGET_DIAL "7", FW89_TARGET_DIAL "8", FW89_TARGET_DIAL "9",
+        FW89_TARGET_DIAL "*", FW89_TARGET_DIAL "0", FW89_TARGET_DIAL "#",
 };
 
 /* A phone whose END opens the switcher has the Phone menu there: END doesn't lead to it. */
@@ -128,7 +141,8 @@ int menu_store_set(const struct menu_change *c, unsigned n) {
 		return unread;
 	for (unsigned i = 0; i < n; i++)
 		if (c[i].place >= FW89_PLACES || c[i].place == FW89_MENU_OTHER ||
-		        fw89_target_is(c[i].id, FW89_TARGET_NUMBER))
+		        fw89_target_is(c[i].id, FW89_TARGET_NUMBER) ||
+		        (c[i].place < FW89_MENU_PLACES && fw89_target_is(c[i].id, FW89_TARGET_ACTION)))
 			return -EINVAL;
 	int err = 0;
 	for (unsigned i = 0; i < FW89_PLACES; i++)

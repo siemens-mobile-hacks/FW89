@@ -2,7 +2,7 @@
 /*
  * Targets (fw89/system/target.h; doc/ui/README.md, "Targets"): what they are called, whether they
  * are there, and opening them; the pages of Settings, the main menu's places and the idle screen's
- * softkeys.
+ * keys.
  */
 #include <fw89/system/bus.h>
 #include <errno.h>
@@ -22,6 +22,7 @@
 #include <fw89/system/target.h>
 
 #include "ui/core.h"
+#include "ui/keys.h"
 #include "../sdk/menu_store.h"
 
 /* --- The pages of Settings -------------------------------------------------------------------- */
@@ -180,6 +181,69 @@ void fw89_settings_page_where(const char *id, char *buf, size_t len) {
 		snprintf(buf, len, "%s", ui_tr("settings.name"));
 }
 
+/* --- What the idle screen's keys can do ------------------------------------------------------- */
+
+#define SMALL(name) (UI_DENSITY_COMPACT ? name "_short" : name)
+
+enum { ANY, DIGIT, PHONE, FULL };
+
+static const struct {
+	const char *id, *name;
+	uint16_t icon;
+	uint8_t needs;
+} idle_actions[] = {
+        {FW89_TARGET_DIAL, SMALL("shortcuts.dial"), FW89_ICON_DEVICE_MOBILE, DIGIT},
+        {FW89_TARGET_MENU, "mainmenu.name", FW89_ICON_SQUARES_FOUR, ANY},
+        {FW89_TARGET_ACTION "call-list", "shortcuts.call_list", FW89_ICON_DEVICE_MOBILE, PHONE},
+        {FW89_TARGET_ACTION "switcher", "keys.act.switcher_short", FW89_ICON_CARDS, ANY},
+        {FW89_TARGET_ACTION "now-playing", "music.now_playing", FW89_ICON_MUSIC_NOTES, FULL},
+        {FW89_TARGET_ACTION "play-pause", "keys.key.play_pause", FW89_ICON_PLAY, FULL},
+        {FW89_TARGET_ACTION "next", "keys.act.next", FW89_ICON_SKIP_FORWARD, FULL},
+        {FW89_TARGET_ACTION "previous", "keys.act.previous", FW89_ICON_SKIP_BACK, FULL},
+        {FW89_TARGET_ACTION "volume-up", "keys.key.volume_up", FW89_ICON_SPEAKER_HIGH, FULL},
+        {FW89_TARGET_ACTION "volume-down", "keys.key.volume_down", FW89_ICON_SPEAKER_LOW, FULL},
+        {FW89_TARGET_ACTION "lock", SMALL("keys.act.lock"), FW89_ICON_LOCK_SIMPLE, ANY},
+        {FW89_TARGET_ACTION "screen-off", "keys.act.screen_off", FW89_ICON_POWER, ANY},
+};
+#define N_IDLE_ACTIONS (sizeof(idle_actions) / sizeof(idle_actions[0]))
+
+static bool idle_action_here(unsigned i) {
+	return idle_actions[i].needs == PHONE  ? UI_HAS_GSM
+	       : idle_actions[i].needs == FULL ? !UI_SHELL_ONLY
+	                                       : true;
+}
+
+static void look_action(const char *id, struct fw89_target_look *out) {
+	out->missing = true;
+	for (unsigned i = 0; i < N_IDLE_ACTIONS; i++) {
+		const char *sign = idle_actions[i].needs == DIGIT ? fw89_target_is(id, idle_actions[i].id) : NULL;
+		if ((!sign && strcmp(id, idle_actions[i].id)) || !idle_action_here(i))
+			continue;
+		const char *name = ui_tr(idle_actions[i].name), *at = sign ? strstr(name, "{v}") : NULL;
+		if (at)
+			snprintf(out->name, sizeof(out->name), "%.*s%s%s", (int)(at - name), name, sign, at + 3);
+		else
+			snprintf(out->name, sizeof(out->name), "%s", name);
+		out->icon = idle_actions[i].icon;
+		out->missing = false;
+		return;
+	}
+}
+
+bool fw89_idle_action_at(unsigned place, unsigned index, struct fw89_target *out) {
+	bool digit = place >= FW89_PLACE_DIGITS && place < FW89_PLACES;
+	for (unsigned i = 0; i < N_IDLE_ACTIONS; i++) {
+		bool dial = idle_actions[i].needs == DIGIT;
+		if ((dial && !digit) || !idle_action_here(i) || index--)
+			continue;
+		memset(out, 0, sizeof(*out));
+		snprintf(out->id, sizeof(out->id), "%s%.1s", idle_actions[i].id,
+		        dial ? &"123456789*0#"[place - FW89_PLACE_DIGITS] : "");
+		return true;
+	}
+	return false;
+}
+
 /* --- Looking one up --------------------------------------------------------------------------- */
 
 /* snprintf's formatting costs more than the copy, and the menu does a dozen each time it opens. */
@@ -262,6 +326,8 @@ void fw89_target_look(const struct fw89_target *t, struct fw89_target_look *out)
 		out->missing = !p;
 		if (p)
 			snprintf(out->name, sizeof(out->name), "%s", ui_tr(p->name));
+	} else if (fw89_target_is(id, FW89_TARGET_ACTION)) {
+		look_action(id, out);
 	} else {
 		out->missing = t->id[0] != 0; /* a kind of a later version */
 	}
@@ -362,10 +428,12 @@ int fw89_target_open(const struct fw89_target *t) {
 		return open_java(t, s);
 	if ((s = fw89_target_is(id, FW89_TARGET_PAGE)))
 		return open_page(t, s);
+	if (fw89_target_is(id, FW89_TARGET_ACTION) && ui_idle_action(id))
+		return 0;
 	return gone(t, "target.no_page");
 }
 
-/* --- The main menu's places and the idle screen's softkeys ------------------------------------ */
+/* --- The main menu's places and the idle screen's keys ---------------------------------------- */
 
 bool fw89_menu_get(unsigned place, struct fw89_target *out) {
 	const char *id, *name;
@@ -411,7 +479,7 @@ int fw89_menu_reset(void) {
 	return menu_store_reset(0, FW89_MENU_PLACES);
 }
 
-int fw89_softkeys_reset(void) {
+int fw89_idle_keys_reset(void) {
 	return menu_store_reset(FW89_PLACE_SOFT_LEFT, FW89_PLACES - FW89_PLACE_SOFT_LEFT);
 }
 

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* The main menu's places and the idle screen's softkeys: the defaults, and what the user changed of
+/* The main menu's places and the idle screen's keys: the defaults, and what the user changed of
    them. */
 #pragma once
 

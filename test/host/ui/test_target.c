@@ -236,6 +236,29 @@ static void softkeys(void) {
 	menu_store_forget();
 }
 
+/* The other keys of the idle screen, which alone can have actions. */
+static void idle_keys(void) {
+	static char id[FW89_TARGET_ID_MAX], name[FW89_TARGET_NAME_MAX];
+	CHECK(place_is(FW89_PLACE_CENTER, FW89_TARGET_MENU, false) && place_is(FW89_PLACE_UP, "", false));
+	CHECK(place_is(FW89_PLACE_SEND, "act:call-list", false));
+	CHECK(place_is(FW89_PLACE_DIGITS, "act:dial:1", false));
+	CHECK(place_is(FW89_PLACE_DIGITS + 9, "act:dial:*", false));
+	CHECK(place_is(FW89_PLACES - 1, "act:dial:#", false));
+	CHECK(set(1, FW89_TARGET_MENU, "") == -EINVAL && !set(FW89_PLACE_UP, FW89_TARGET_MENU, "Menu"));
+
+	/* Every place changed, with the longest targets: the file is still read whole. */
+	memset(id, 'x', sizeof(id) - 1);
+	memcpy(id, "java:", 5);
+	memset(name, 'n', sizeof(name) - 1);
+	for (unsigned i = 0; i < FW89_PLACES; i++)
+		CHECK(i == FW89_MENU_OTHER || !set(i, id, name));
+	menu_store_forget();
+	for (unsigned i = 0; i < FW89_PLACES; i++)
+		CHECK(i == FW89_MENU_OTHER || place_is(i, id, true));
+	CHECK(!reset_menu() && !reset_softkeys() && size_of("mainmenu/layout") < 0);
+	menu_store_forget();
+}
+
 /* Reading at every start leaves a drive without FW89's folder as it is. */
 enum fw89_card_state fw89_card_get_state(void) {
 	return FW89_CARD_NONE;
@@ -266,6 +289,7 @@ int main(int argc, char *argv[]) {
 	speed();
 	menu();
 	softkeys();
+	idle_keys();
 	no_folder();
 	printf("%s test_target\n", failures ? "FAIL" : "PASS");
 	return failures ? 1 : 0;

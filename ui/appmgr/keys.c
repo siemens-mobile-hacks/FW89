@@ -153,7 +153,7 @@ static unsigned place(int role, bool hold) {
 }
 
 /* The action of a choice's id; UI_ACT_COUNT for one of a later version. */
-static enum ui_act act_of(const char *id) {
+enum ui_act ui_keys_act_of(const char *id) {
 	for (unsigned a = 0; a < UI_ACT_COUNT; a++) {
 		size_t n = strlen(actions[a].id);
 		/* Those that ask what to open are a kind of target. */
@@ -196,7 +196,7 @@ enum ui_act ui_keys_act(int role, bool hold, struct fw89_target *t) {
 		return UI_ACT_NOTHING;
 	load();
 	const struct choice *c = &choices[place(role, hold)];
-	enum ui_act a = c->id ? act_of(c->id) : UI_ACT_COUNT;
+	enum ui_act a = c->id ? ui_keys_act_of(c->id) : UI_ACT_COUNT;
 	if (a == UI_ACT_COUNT)
 		return default_act(role, hold);
 	if (t) {
@@ -226,7 +226,7 @@ static int save(const struct choice *c) {
 
 int fw89_keys_set(int role, bool hold, const struct fw89_target *t) {
 	struct choice next[PLACES] = {0};
-	enum ui_act a = act_of(t->id);
+	enum ui_act a = ui_keys_act_of(t->id);
 	int err = 0;
 	if (!ui_keys_has(role) || (!hold && softkey(role)) || a == UI_ACT_COUNT)
 		return -EINVAL;
