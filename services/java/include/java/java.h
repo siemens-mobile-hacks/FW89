@@ -258,6 +258,8 @@ size_t java_midp_heap_bytes(void);
 /* Starts the daemon's thread (services/init, before the UI; FW89_JAVA builds only). 0 or
    -errno. */
 int javad_start(void);
+/* Makes the folder games go into, once the UI is up: at the first start it formats /data. */
+void javad_folders(void);
 /* Ends the daemon's thread and closes and unlinks its endpoint's queues. -EBUSY while a run
    exists (its VM still uses the endpoint, a stuck one too). 0 or -errno. */
 int javad_stop(void);

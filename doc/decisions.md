@@ -408,7 +408,7 @@ Settings → Storage → Erase drives turns the data region into one empty FW89 
 confirmation. Nothing is erased unless every volume unmounts, and never a chip-protected block or
 one that shares a read-while-write partition with code FW89 runs. Installed packages survive. RAM
 boots don't have it: they write only the stock volumes. SGOLD2 phones don't offer it at start,
-because they format an erased region themselves. See [storage.md](storage.md#erase-drives).
+because they format an erased region without a question (D125). See [storage.md](storage.md#erase-drives).
 
 ### D125. A drive whose last format was cut stays read-only until the user decides
 
@@ -416,7 +416,9 @@ FW89 never formats a stock volume without the user's yes. Such a drive mounts em
 once a boot the UI asks **Format** or **Not now**, and Settings → Storage offers it again. A drive
 that is read-only for another reason isn't offered. On SGOLD the question comes only if every block
 of the volume but at most one has its label and none has a finished header; after any other cut the
-next start offers the setup with one empty drive. See
+next start offers the setup with one empty drive. An entirely erased region holds nothing to ask
+about: NewSGold phones format it at the first start, in the UI and not at the mount, because that takes
+minutes on a chip without a blank check, and a black screen for so long looks like a dead phone. See
 [storage.md](storage.md#a-format-that-was-cut).
 
 ### D134. A format skips a block only when its erase is known to have completed

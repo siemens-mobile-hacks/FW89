@@ -213,12 +213,14 @@ class Board:
         for what, cmd in (('empty', None),
                           ('100 files of 64 bytes', ('fs fill /data/s 100 64', r'fs: fill .*')),
                           ('one 1 MiB file', ('fs write /data/big 1048576 3', r'fs: write .*'))):
-            # The first on the erased region, which the boot formats; the others on the empty
+            # The first on the erased region, which the UI formats; the others on the empty
             # volume a format writes (tools/fw89.py), without waiting for one each time.
-            # An S75 erases its 381 blocks of 128 KiB (no blank check): about 320 s.
-            data = self.boot(empty, 120) if cmd else self.boot(erased, 600)
-            if not cmd and not any('formatting' in ln for ln in data):
-                raise Failure(f'an erased region mounted without a format: {data}')
+            # An S75 erases its 317 blocks of 128 KiB (no blank check): about 270 s.
+            data = self.boot(empty if cmd else erased)
+            if not cmd and emu('wait', self.name, '--serial',
+                               'storage: /data: formatted for the first time, read-write',
+                               '--timeout', 600, check=False).returncode:
+                raise Failure(f'the erased region was not formatted: {data}')
             if cmd and any('formatting' in ln for ln in data):
                 raise Failure(f'the empty volume was formatted again: {data}')
             if cmd:

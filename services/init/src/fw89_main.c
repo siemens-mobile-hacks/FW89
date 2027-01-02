@@ -346,6 +346,12 @@ static void *start_later(void *arg) {
 
 #endif
 
+static void folders(void) {
+#ifdef FW89_JAVA
+	javad_folders();
+#endif
+}
+
 int fw89_main(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
@@ -390,6 +396,7 @@ int fw89_main(int argc, char *argv[]) {
 	if (mode == POWERD_MODE_CHARGE || mode == POWERD_MODE_ALARM) {
 		printf("fw89_main: ui %d\n", ui_start());
 		fflush(stdout);
+		folders();
 #ifdef FW89_SGOLD_FULL
 		storaged_start();
 #endif
@@ -407,6 +414,7 @@ int fw89_main(int argc, char *argv[]) {
 #endif
 	{
 		int ui = ui_start();
+		folders();
 #ifdef FW89_SGOLD_FULL
 		/* The S66 card is behind the display bridge, which ui_start brings up. */
 		storaged_start();

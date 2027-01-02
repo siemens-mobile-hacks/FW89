@@ -6,8 +6,8 @@
 
 #include <platform/sgold_storage.h>
 
-/* Erase drives' progress and per-block timing, shared by fw89_data.c and fw89_sgold_storage.c
- * (fw89_storage_progress.c). One reset at a time. */
+/* Erase drives' progress and per-block timing, shared by fw89_data.c, fw89_sgold_storage.c and
+ * fw89_storage_cut.c (fw89_storage_progress.c). One reset or format at a time. */
 uint32_t storage_progress_ms(void);
 void storage_progress_begin(unsigned total, unsigned block_kib);
 /* A block finished: erased (timed) or found blank and skipped. */

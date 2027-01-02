@@ -344,8 +344,12 @@ void storage_progress_phase(enum fw89_storage_phase phase) {
 void storage_progress_end(int result) {
 	(void)result;
 }
-void storage_cut_check(const char *device, const char *point, const char *options, bool writable) {
-	(void)device, (void)point, (void)options, (void)writable;
+void storage_cut_check(const char *device, const char *point, const char *options, bool writable,
+        unsigned blocks, bool blank) {
+	(void)device, (void)point, (void)options, (void)writable, (void)blocks, (void)blank;
+}
+void storage_cut_block(uint32_t started_ms, bool erased) {
+	(void)started_ms, (void)erased;
 }
 
 static bool lock_times_out;

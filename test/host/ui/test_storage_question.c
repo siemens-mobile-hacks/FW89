@@ -30,7 +30,7 @@ struct ui_power ui_power;
 bool ui_call_shown;
 static enum ui_sysmodal modal;
 static int keys[2], cut = 1, formatted, off;
-static bool failed, readonly, slot = true;
+static bool failed, readonly, slot = true, first;
 static char shown[1024]; /* the last label with more than a few words */
 static int lang;
 
@@ -91,6 +91,19 @@ unsigned fw89_storage_cut(const char *points[], unsigned max) {
 	return (unsigned)cut;
 }
 
+bool fw89_storage_first(void) {
+	return first;
+}
+
+void sdk_port_init(struct bus *bus) {
+	(void)bus;
+}
+
+static bool lit_over_text;
+void ui_port_lit(void) {
+	lit_over_text = !strcmp(shown, ui_tr("settings.drive_prepare"));
+}
+
 bool fw89_storage_failed(void) {
 	return failed;
 }
@@ -105,8 +118,10 @@ bool fw89_storage_readonly(void) {
 
 int fw89_storage_format_cut(const char *point) {
 	assert(!strcmp(point, "/cache"));
+	assert(!strcmp(shown, ui_tr("settings.drive_prepare")));
 	formatted++;
 	cut = 0;
+	first = false;
 	return 0;
 }
 
@@ -339,6 +354,26 @@ int main(int argc, char **argv) {
 	assert(ui_cut_due());
 	modal = UI_SYS_BATTERY_EMPTY;
 	assert(!ui_cut_due());
+
+	/* Format says what it does and how long it takes. */
+	ui_cut_prompt();
+	ask((const int[]){FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_ROLE_CENTER, 0});
+	assert(formatted == 1);
+
+	/* A blank drive at the first start: no question, and the light comes with the text. Later
+	 * starts do nothing. */
+	for (lang = 0; lang < UI_LANG_COUNT; lang++) {
+		cut = 1;
+		first = true;
+		formatted = 0;
+		lit_over_text = false;
+		ui_format_first(keys[0], NULL);
+		assert(formatted == 1 && lit_over_text);
+		ui_format_first(keys[0], NULL);
+		assert(formatted == 1);
+	}
+	lang = 0;
+	cut = 1;
 
 	/* Every language's question is whole. */
 	for (lang = 0; lang < UI_LANG_COUNT; lang++) {

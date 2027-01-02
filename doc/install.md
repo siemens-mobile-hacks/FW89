@@ -139,7 +139,10 @@ has an empty apps area.
    always written together.
 4. Read the ranges back and compare them with the files before the first start. A full read must
    equal the backup everywhere outside those ranges.
-5. Start the phone. The first start takes longer. After it, the phone differs from the backup in
+5. Start the phone. The first start takes longer: with a blank data region (a phone whose drives were
+   erased, not one with the stock's files) FW89 formats it first and shows how far it is. That is about
+   5 minutes on the S75 and other phones whose flash has no blank check, and seconds on the EL71, E71 and
+   S68. Keep the battery in. After it, the phone differs from the backup in
    its data region, in EXIT (the crash and turn-off log, which FW89 keeps in the stock's format) and
    perhaps in the two EEFULL fields above.
 

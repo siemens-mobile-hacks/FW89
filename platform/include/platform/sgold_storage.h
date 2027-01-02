@@ -54,7 +54,7 @@ enum fw89_storage_phase {
 	FW89_STORAGE_PHASE_CHECK
 };
 
-/* The progress of a reset or a resize, safe from any thread: blocks done of the total, updated per
+/* The progress of a reset, a resize or fw89_storage_format_cut(), safe from any thread: blocks done of the total, updated per
  * block; done == total from the format on. IDLE until a first erase; after a reset its last phase
  * stays until the next begins erasing. */
 void fw89_storage_progress(unsigned *done, unsigned *total, enum fw89_storage_phase *phase);
@@ -76,7 +76,11 @@ bool fw89_storage_readonly(void);
 /* The mount points of the drives in that state, in mount order: how many, at most max. */
 unsigned fw89_storage_cut(const char *points[], unsigned max);
 
-/* Destructive: only after the user's yes. Finishes the format of the drive at point, one
- * fw89_storage_cut() names, and mounts it read-write. -ENOENT when it is not one, -EBUSY when it
+/* The drive fw89_storage_cut() names was found erased and has no format yet: nothing on it can be
+ * lost. */
+bool fw89_storage_first(void);
+
+/* Destructive: only after the user's yes, or when fw89_storage_first(). Formats the drive at point,
+ * one fw89_storage_cut() names, and mounts it read-write. -ENOENT when it is not one, -EBUSY when it
  * is in use (nothing written), else what the format returned. */
 int fw89_storage_format_cut(const char *point);
