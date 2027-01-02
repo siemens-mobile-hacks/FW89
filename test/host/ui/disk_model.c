@@ -23,6 +23,8 @@
  *                     bt away N: nobody answers
  *   jar PATH NAME VERSION  a MIDlet of that name in a jar of 2 KiB; run PATH: it runs, until Files
  *                     closes it
+ *   package PATH app|library  a .pkg89 with an app or with libraries only, and a phone that installs
+ *                     them
  *   sent N            for "until": N files went over
  *   settled           for "until": no copy runs, or it asks something
  *   pause             a copy stops after its first bytes until it is cancelled (fop.c, PAUSE_FILE)
@@ -31,6 +33,7 @@
 #include <fw89/system/app.h>
 #include <fw89/system/bluetooth.h>
 #include <fw89/system/fop.h>
+#include <fw89/system/store.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -312,6 +315,21 @@ int __wrap_fw89_bluetooth_transfer(unsigned id, bool cancel) {
 	return 100;
 }
 
+/* --- Packages ------------------------------------------------------------------------------- */
+
+static char package[256];
+static bool library;
+
+bool __wrap_fw89_store_available(void);
+bool __wrap_fw89_store_available(void) {
+	return package[0];
+}
+
+bool __wrap_fw89_store_is_library(const char *path);
+bool __wrap_fw89_store_is_library(const char *path) {
+	return library && !strcmp(path, package);
+}
+
 /* --- Java ----------------------------------------------------------------------------------- */
 
 static char runs[256];
@@ -531,6 +549,12 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		return jar(argv[1], argv[2], argv[3]);
 	if (argc == 2 && !strcmp(argv[0], "run")) {
 		snprintf(runs, sizeof(runs), "%s", argv[1]);
+		return 0;
+	}
+	if (argc == 3 && !strcmp(argv[0], "package")) {
+		put(argv[1], "PK");
+		snprintf(package, sizeof(package), "%s", argv[1]);
+		library = !strcmp(argv[2], "library");
 		return 0;
 	}
 	if (argc == 2 && !strcmp(argv[0], "sent"))

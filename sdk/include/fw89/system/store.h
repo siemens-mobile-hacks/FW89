@@ -80,6 +80,8 @@ int fw89_store_title(const char *what, char *out, size_t len);
 /* About how much of the apps area the module or .pkg89 at PATH takes once installed, or 0: its
  * package doesn't say. */
 uint32_t fw89_store_needs(const char *path);
+/* Whether the .pkg89 at PATH has only libraries: nothing to run without installing it. */
+bool fw89_store_is_library(const char *path);
 /* The index of NAME (a program, app or library), or -ENOENT. */
 int fw89_store_find(const char *name);
 /* NAME is installed. Without the ordered walk of fw89_store_find, so a screen can ask for every tile.

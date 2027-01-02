@@ -854,6 +854,18 @@ void appstore_space(const struct appstore *s, uint32_t *free_bytes, uint32_t *to
 			*free_bytes -= s->rec[i].size;
 }
 
+uint32_t appstore_room(const struct appstore *s, const char *bundle) {
+	uint32_t room, total;
+	appstore_space(s, &room, &total);
+	for (unsigned i = 0; i < s->n; i++) {
+		const struct appstore_module *m = &s->rec[i];
+		if (s->live[i] && !readonly_at(s, m->addr) &&
+		        !strcmp(m->kind == APPSTORE_RESOURCES ? m->name : m->bundle, bundle))
+			room += m->size;
+	}
+	return room;
+}
+
 /* --- Windows ---------------------------------------------------------------------------------- */
 
 /* A free slot of SIZE bytes in a window, away from every live module's (EXCEPT keeps its own). */

@@ -27,6 +27,39 @@ key up
 key up
 shot sound
 key soft_right
+# --- The clock stays as it was, and so does a speed
+key end
+ui app-open settings
+ui settings open page:time
+expect settings/date-time
+key down
+key down
+key down
+key center
+expect settings/date-time+error
+text @files.err_phone_full
+key soft_right
+shot full-clock
+key soft_right
+ui settings open page:processor
+expect settings/processor
+shot full-processor          # an SGOLD phone that started at 104 MHz because of it
+key up
+key center
+expect settings/processor+error
+text @files.err_phone_full
+key soft_right
+expect settings/processor
+key soft_right
+# --- powerd couldn't save the brightness
+key end
+host-only powerd unsaved
+expect home+error
+text @files.err_phone_full
+key soft_right
+key center
+key hash
+expect settings/settings
 # --- The wallpaper can't be put back either
 key 1
 expect settings/appearance

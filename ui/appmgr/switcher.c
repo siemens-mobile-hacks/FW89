@@ -35,6 +35,11 @@ static const char *name_of(const struct fw89_app *a) {
 	return a->label[0] ? a->label : ui_tr(a->def->name);
 }
 
+/* NULL: its title is still in the language from before a change, which only its next build alters. */
+static const char *title_of(const fw89_screen *s) {
+	return s->title_data || s->title_lang == ui_lang_get() ? s->title : NULL;
+}
+
 /* The screen it is on; nothing on its main screen, which has its name. */
 static const char *where(const struct fw89_app *a) {
 	fw89_screen *t = ui_ussd_over(a) ? ui_ussd_screen() : a->top;
@@ -42,7 +47,7 @@ static const char *where(const struct fw89_app *a) {
 		return t->progress.title;
 	if (t && t->ov == UI_OV_DIALOG && t->dialog.d.title)
 		return t->dialog.d.title;
-	const char *at = !t ? NULL : t->def->switcher_subtitle ? t->def->switcher_subtitle(t) : t->title;
+	const char *at = !t ? NULL : t->def->switcher_subtitle ? t->def->switcher_subtitle(t) : title_of(t);
 	return at && strcmp(at, name_of(a)) ? at : "";
 }
 

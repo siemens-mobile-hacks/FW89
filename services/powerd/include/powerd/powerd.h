@@ -15,6 +15,8 @@
  *   POWERD_EVT_ALERT    struct powerd_alert: show the low-battery or battery-empty dialog
  *   POWERD_EVT_MODE     struct powerd_mode: another mode, enum powerd_mode_id
  *   POWERD_EVT_SHUTDOWN struct powerd_shutdown: switching off now
+ *   POWERD_EVT_UNSAVED  struct powerd_req: the setting .id couldn't be saved (.value the negative
+ *                       errno) and has its saved value again
  * Requests (payload struct powerd_req unless noted; replies carry status 0 or a negative errno):
  *   POWERD_REQ_VIBRATE .id strength 0..100, .value milliseconds (-1 until cancelled).
  *                      Zero in either field cancels this sender's pulse. With

@@ -80,13 +80,16 @@ static void build(fw89_screen *s) {
 	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
-static const char *failed(unsigned place) {
-	return fw89_tr(softkey(place) ? "tools.failed" : "mainmenu.failed");
+static const char *failed(unsigned place, int err) {
+	return fw89_tr(err == -ENOSPC   ? "files.err_phone_full"
+	               : softkey(place) ? "tools.failed"
+	                                : "mainmenu.failed");
 }
 
 static const char *store(const struct fw89_target *t, void *ctx) {
 	(void)ctx;
-	return fw89_menu_set(selected, t) ? failed(selected) : NULL;
+	int ret = fw89_menu_set(selected, t);
+	return ret ? failed(selected, ret) : NULL;
 }
 
 static void change(fw89_app *app) {
@@ -112,7 +115,7 @@ static void activate(fw89_screen *s, unsigned i) {
 
 static void changed(fw89_screen *s, int err) {
 	if (err)
-		fw89_error_show(failed(selected));
+		fw89_error_show(failed(selected, err));
 	fw89_screen_rebuild(s);
 }
 
@@ -234,9 +237,10 @@ static const char *folder_add(const struct fw89_target *t, void *ctx) {
 		if (!strcmp(f->items[i].id, t->id))
 			return fw89_tr("extras.twice");
 	f->items[f->count++] = *t;
-	if (folder_save(f)) {
+	int ret = folder_save(f);
+	if (ret) {
 		f->count--;
-		return fw89_tr("mainmenu.failed");
+		return failed(0, ret);
 	}
 	return NULL;
 }
@@ -259,7 +263,9 @@ static bool folder_rename_done(
 	        !folder_find((uintptr_t)fw89_screen_data(s), &place, &t))
 		return false;
 	strcpy(t.name, value);
-	if (fw89_menu_set(place, &t))
+	int ret = fw89_menu_set(place, &t);
+	*why = failed(0, ret);
+	if (ret)
 		return false;
 	fw89_app_set_switcher_name(fw89_screen_app(s), value);
 	return true;
@@ -280,11 +286,12 @@ static void folder_remove(fw89_screen *s, unsigned i) {
 	struct fw89_target old = f->items[i];
 	f->count--;
 	memmove(f->items + i, f->items + i + 1, (f->count - i) * sizeof(old));
-	if (folder_save(f)) {
+	int ret = folder_save(f);
+	if (ret) {
 		memmove(f->items + i + 1, f->items + i, (f->count - i) * sizeof(old));
 		f->items[i] = old;
 		f->count++;
-		fw89_error_show(fw89_tr("mainmenu.failed"));
+		fw89_error_show(failed(0, ret));
 	}
 	fw89_screen_rebuild(s);
 }
@@ -347,13 +354,19 @@ static bool folder_name(fw89_screen *s, const char *value, const char **why, voi
 	while (id < FW89_MENU_PLACES && used[id])
 		id++;
 	char path[128];
-	if (id == FW89_MENU_PLACES || folder_path(path, id) || fw89_file_replace(path, "", 0))
+	if (id == FW89_MENU_PLACES || folder_path(path, id))
+		return false;
+	int ret = fw89_file_replace(path, "", 0);
+	*why = failed(0, ret);
+	if (ret)
 		return false;
 	struct fw89_target was;
 	bool any = fw89_menu_get(place, &was);
 	snprintf(t.id, sizeof(t.id), "folder:%u", id);
 	strcpy(t.name, value);
-	if (fw89_menu_set(place, &t))
+	ret = fw89_menu_set(place, &t);
+	*why = failed(0, ret);
+	if (ret)
 		return false;
 	if (any)
 		fw89_menu_left(&was);

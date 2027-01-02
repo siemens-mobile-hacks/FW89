@@ -600,6 +600,11 @@ class AppStore(unittest.TestCase):
             args += ['install', p, ',']
         out = self.ok(img, *args, 'space')
         self.assertEqual(out.count(' installed'), 6, out)
+        # What a package could take: the free bytes, and its own when it is there.
+        free = int(re.search(r'space (\d+) of', out).group(1))
+        out = self.ok(img, 'room', 'pad0', ',', 'room', 'big')
+        self.assertIn(f'room {free + 65536}\n', out)
+        self.assertIn(f'room {free}\n', out)
         # Each takes one 64 KiB block. Every other one goes: the free space is in pieces, none
         # big enough for the big one, which takes three: pad1 has to move.
         big = self.build('big', 'pad.c', defines=['-DNAME="big"', '-DPAD=150000'])

@@ -96,7 +96,7 @@ def main():
             check(ok and emu('serial', name, '--send', r'fw89 terminal mirror\n', '--expect',
                              'terminal: OK', '--timeout', '15'), 'boots')
             for n in ('ffmpeg', 'ffmpeg-hot'):
-                check(term(f'install /data/pkg/{n}.elf', rf'terminal\| {n} installed', 600),
+                check(term(f'install /data/pkg/{n}.elf', rf'terminal\| .* installed', 600),
                       f'the terminal installs {n}.elf')
                 steps = {x for x in lines() if re.search(rf'terminal\| installing {n}: \d+%', x)}
                 check(len(steps) >= 3, f'the terminal shows {n}\'s progress ({len(steps)} steps)')

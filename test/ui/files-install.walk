@@ -137,3 +137,15 @@ key soft_left
 until disk settled
 expect j2me/run
 shot too-long-run
+key soft_right
+# --- A package: run it without installing it or install it; one of libraries has nothing to run
+ui disk package /data/clock.pkg89 app
+ui files open /data/clock.pkg89
+expect files/folder+sheet
+shot package
+key soft_right
+ui disk package /data/codecs.pkg89 library
+ui files open /data/codecs.pkg89
+expect files/folder+dialog
+shot package-library
+key soft_right

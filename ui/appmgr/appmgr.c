@@ -1972,7 +1972,7 @@ static void grid_title(fw89_screen *s) {
 
 static void menu_saved(fw89_screen *s, int err) {
 	if (err)
-		ui_error_show(ui_tr("mainmenu.failed"));
+		ui_error_show(ui_tr(err == -ENOSPC ? "files.err_phone_full" : "mainmenu.failed"));
 	fw89_screen_rebuild(s);
 }
 

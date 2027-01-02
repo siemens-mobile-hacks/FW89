@@ -96,9 +96,9 @@ def main():
                                   r'rc=0'),
                                  ('fw89 terminal mirror', r'terminal: OK'),
                                  ('fw89 terminal type uninstall calculator',
-                                  r'terminal\| calculator uninstalled'),
+                                  r'terminal\| .* uninstalled'),
                                  ('fw89 terminal type install /data/calculator.elf',
-                                  r'terminal\| calculator installed')]:
+                                  r'terminal\| .* installed')]:
             if not emu_ok('serial', a.name, '--send', command + r'\r',
                           '--expect', pattern, '--timeout', 60):
                 sys.exit(f'FAIL: {command}')

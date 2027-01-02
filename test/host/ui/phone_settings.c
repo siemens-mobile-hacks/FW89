@@ -6,6 +6,7 @@
 #include <string.h>
 #include <fw89/fs.h>
 #include <fw89/settings.h>
+#include <settings/settings.h>
 
 #include "ui/core.h"
 
@@ -19,14 +20,50 @@ int __wrap_ui_icons_store(int group, const char *id) {
 	return 0;
 }
 
+/* The phone's own settings (sdk_ui.c) have no file here: what is set counts as stored, unless the
+   disk is full. */
+static const struct settings *phone;
+struct settings *__real_settings_open(const struct settings_ns *ns, const char *dir, struct bus *bus);
+struct settings *__wrap_settings_open(const struct settings_ns *ns, const char *dir, struct bus *bus);
+int __real_settings_set_int(struct settings *s, uint16_t key, int32_t value);
+int __wrap_settings_set_int(struct settings *s, uint16_t key, int32_t value);
+int __real_settings_set_bool(struct settings *s, uint16_t key, bool value);
+int __wrap_settings_set_bool(struct settings *s, uint16_t key, bool value);
+
+struct settings *__wrap_settings_open(const struct settings_ns *ns, const char *dir, struct bus *bus) {
+	struct settings *s = __real_settings_open(ns, dir, bus);
+	if (ns->id == SETTINGS_NS_SYSTEM)
+		phone = s;
+	return s;
+}
+
+static int stored(const struct settings *s, int ret) {
+	return getenv("FW89_TEST_SETTINGS_FULL") ? -ENOSPC : s == phone ? 0 : ret;
+}
+
+int __wrap_settings_set_int(struct settings *s, uint16_t key, int32_t value) {
+	return stored(s, __real_settings_set_int(s, key, value));
+}
+
+int __wrap_settings_set_bool(struct settings *s, uint16_t key, bool value) {
+	return stored(s, __real_settings_set_bool(s, key, value));
+}
+
+bool __wrap_fw89_system_speed_held(void);
+bool __wrap_fw89_system_speed_held(void) {
+	return getenv("FW89_TEST_SETTINGS_FULL");
+}
+
 static bool written[FW89_SYSTEM_SETTING_SWITCHER_LIST + 1];
 static int32_t values[FW89_SYSTEM_SETTING_SWITCHER_LIST + 1];
 
 int __wrap_fw89_system_setting_set(enum fw89_system_setting id, int32_t value) {
 	if (id <= 0 || id > FW89_SYSTEM_SETTING_SWITCHER_LIST)
 		return -EINVAL;
-	if (getenv("FW89_TEST_SETTINGS_FULL"))
-		return -ENOSPC;
+	if (getenv("FW89_TEST_SETTINGS_FULL")) {
+		int ret = __real_fw89_system_setting_set(id, value);
+		return ret >= 0 || ret == -ENOSYS ? -ENOSPC : ret; /* audiod and powerd are full too */
+	}
 	if (id == FW89_SYSTEM_SETTING_TIME_ZONE_MINUTES || id == FW89_SYSTEM_SETTING_TIME_REGION) {
 		bool region = id == FW89_SYSTEM_SETTING_TIME_REGION;
 		ui_status.zone =
@@ -46,6 +83,10 @@ int __wrap_fw89_system_setting_set(enum fw89_system_setting id, int32_t value) {
 }
 
 int __wrap_fw89_system_setting_get(enum fw89_system_setting id, int32_t *value) {
+	if (id == FW89_SYSTEM_SETTING_CPU_MAX_MHZ && __wrap_fw89_system_speed_held()) {
+		*value = 104;
+		return 0;
+	}
 	if (id <= 0 || id > FW89_SYSTEM_SETTING_SWITCHER_LIST || !written[id])
 		return __real_fw89_system_setting_get(id, value);
 	*value = values[id];

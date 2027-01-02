@@ -209,7 +209,8 @@ int fw89_store_package(const char *name, struct fw89_store_package *out) {
 const char *fw89_store_titled(
         const char *title, const char *target, const char *why, char *out, size_t len) {
 	size_t n = strcspn(target, ".");
-	if (strncmp(why, target, n) || (why[n] && why[n] != ' ' && why[n] != '.'))
+	if (!strncmp(why, title, strlen(title)) || strncmp(why, target, n) ||
+	        (why[n] && why[n] != ' ' && why[n] != '.'))
 		snprintf(out, len, "%s", why);
 	else
 		snprintf(out, len, "%s%s", title, why + n + strcspn(why + n, " "));

@@ -62,6 +62,7 @@ static int32_t vals[SYS_COUNT] = {
         [FW89_SYSTEM_SETTING_AUTOMATIC_TIME] = 1,
         [FW89_SYSTEM_SETTING_BATTERY_PERCENT] = FW89_BATTERY_PERCENT_INSIDE_ICON,
 };
+static fw89_screen *storage, *sound, *display, *power; /* while they are open; power: Backlight, Keypad lock */
 static int setting; /* inside st_set: the id whose FW89_EVENT_SYSTEM_SETTING needs no reading back */
 
 static void load(int id) {
@@ -74,6 +75,10 @@ int32_t st_get(int id) {
 	return id > 0 && id < SYS_COUNT ? vals[id] : 0;
 }
 
+static void save_error(int err) {
+	fw89_error_show(fw89_tr(err == -ENOSPC ? "files.err_phone_full" : "settings.save_failed"));
+}
+
 int st_set(int id, int32_t value) {
 	setting = id;
 	int ret = fw89_system_setting_set(id, value);
@@ -83,12 +88,10 @@ int st_set(int id, int32_t value) {
 	else {
 		load(id);
 		if (id != FW89_SYSTEM_SETTING_CPU_MAX_MHZ && (id < FW89_SYSTEM_SETTING_T9 || id >= FW89_SYSTEM_SETTING_AUTOMATIC_TIME))
-			fw89_error_show(fw89_tr("settings.save_failed"));
+			save_error(ret);
 	}
 	return ret;
 }
-
-static fw89_screen *storage, *sound; /* while they are open */
 
 static void on_event(const struct fw89_event *ev, void *ctx) {
 	(void)ctx;
@@ -100,6 +103,10 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 		datetime_changed();
 		if (sound)
 			fw89_list_refresh_visible_rows(sound);
+		if (display)
+			fw89_list_refresh_visible_rows(display);
+		if (power)
+			fw89_list_refresh_visible_rows(power);
 	}
 #ifndef FW89_NO_PHONE
 	phone_event(ev);
@@ -386,8 +393,9 @@ static void widgets_build(fw89_screen *s) {
 static void widget_chosen(fw89_screen *s, int index) {
 	if (index < 0)
 		return;
-	if (fw89_idle_set(fw89_list_focused_row(s) == 0, index))
-		fw89_error_show(fw89_tr("settings.save_failed"));
+	int ret = fw89_idle_set(fw89_list_focused_row(s) == 0, index);
+	if (ret)
+		save_error(ret);
 	else
 		fw89_list_refresh_visible_rows(s);
 }
@@ -534,10 +542,11 @@ static void wallpaper_chosen(fw89_screen *s, int i) {
 		        .title = fw89_tr("settings.wallpaper"), .chosen = wallpaper_picked};
 		fw89_file_pick(fw89_screen_app(s), &pick, NULL);
 	} else if (i == 1) {
-		if (fw89_wallpaper_set(NULL) == 0)
+		int ret = fw89_wallpaper_set(NULL);
+		if (ret == 0)
 			fw89_toast_show(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
 		else
-			fw89_error_show(fw89_tr("settings.save_failed"));
+			save_error(ret);
 	}
 }
 
@@ -619,7 +628,18 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->tail = FW89_ROW_TAIL_ARROW;
 }
 
+static void power_destroy(fw89_screen *s) {
+	if (power == s)
+		power = NULL;
+}
+
+static void display_destroy(fw89_screen *s) {
+	(void)s;
+	display = NULL;
+}
+
 static void display_build(fw89_screen *s) {
+	display = s;
 	fw89_screen_set_title(s, fw89_tr("settings.display"));
 	fw89_screen_set_list(s, D_COUNT, FW89_ROW_MIXED, display_row, 0);
 	back_softkeys(s, true);
@@ -638,7 +658,8 @@ static void display_activate(fw89_screen *s, unsigned row) {
 }
 
 static const struct fw89_screen_definition display_def = {
-        .id = "display", .build = display_build, .key = display_key, .row_chosen = display_activate};
+        .id = "display", .build = display_build, .key = display_key, .row_chosen = display_activate,
+        .destroy = display_destroy};
 
 static void switcher_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
@@ -670,6 +691,7 @@ static void backlight_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 }
 
 static void backlight_build(fw89_screen *s) {
+	power = s;
 	unsigned focus = 0;
 	for (unsigned i = 0; i < N_BACKLIGHTS; i++)
 		if (backlights[i] == st_get(FW89_SYSTEM_SETTING_BACKLIGHT_SECONDS))
@@ -688,7 +710,8 @@ static void backlight_activate(fw89_screen *s, unsigned row) {
 }
 
 static const struct fw89_screen_definition backlight_def = {
-        .id = "backlight", .build = backlight_build, .row_chosen = backlight_activate};
+        .id = "backlight", .build = backlight_build, .row_chosen = backlight_activate,
+        .destroy = power_destroy};
 
 static void percent_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
@@ -912,6 +935,7 @@ static void keypad_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 }
 
 static void keypad_build(fw89_screen *s) {
+	power = s;
 	unsigned focus = 1;
 	for (unsigned i = 0; i < N_AUTOLOCKS; i++)
 		if (autolocks[i] == st_get(FW89_SYSTEM_SETTING_AUTO_LOCK_SECONDS))
@@ -932,7 +956,8 @@ static void keypad_activate(fw89_screen *s, unsigned row) {
 }
 
 static const struct fw89_screen_definition keypad_def = {
-        .id = "keypad-lock", .build = keypad_build, .row_chosen = keypad_activate};
+        .id = "keypad-lock", .build = keypad_build, .row_chosen = keypad_activate,
+        .destroy = power_destroy};
 
 /* --- Storage -------------------------------------------------------------------------------- */
 
@@ -1196,18 +1221,29 @@ static const char *mhz_text(char *buf, size_t len, const char *key, int32_t mhz)
 	return st_subst(buf, len, key, n);
 }
 
+#define CPU_HELD_ROW 3 /* under 104 MHz */
+
+/* The speed of row i, or N_CPU_CAPS for the other rows. */
+static unsigned cpu_row(unsigned i) {
+	bool held = fw89_system_speed_held();
+	if (i == 0 || (held && i == CPU_HELD_ROW))
+		return N_CPU_CAPS;
+	return i - 1 - (held && i > CPU_HELD_ROW);
+}
+
 static void processor_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char label[N_CPU_CAPS][40];
-	if (i == 0) {
-		r->kind = FW89_ROW_SECTION;
-		r->label = fw89_tr("settings.cpu_max");
+	unsigned at = cpu_row(i);
+	if (at >= N_CPU_CAPS) {
+		r->kind = i ? FW89_ROW_NOTE : FW89_ROW_SECTION;
+		r->label = fw89_tr(i ? "settings.cpu_held" : "settings.cpu_max");
 		return;
 	}
 	r->kind = FW89_ROW_DOUBLE;
 	/* 52 MHz only where the work allows: the SIM, calls and data lift it to 104 (D70). The narrow
 	   screen has no room for "(best effort)" on the label: its second line says it. */
-	const bool best = cpu_caps[i - 1] == 52;
+	const bool best = cpu_caps[at] == 52;
 	const bool narrow = fw89_theme_size(FW89_SIZE_SCREEN_W) < 200;
 	const char *key = best && !narrow ? "settings.mhz_best" : "settings.mhz";
 #if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
@@ -1220,34 +1256,33 @@ static void processor_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static const char *const subs[N_CPU_CAPS] = {"settings.cpu_fastest", "settings.cpu_saving",
 	        "settings.cpu_slowest"};
 #endif
-	r->second_line = fw89_tr(best && narrow ? "settings.cpu_best_slowest" : subs[i - 1]);
-	radio(r, mhz_text(label[i - 1], sizeof(label[i - 1]), key, cpu_caps[i - 1]),
-	        st_get(FW89_SYSTEM_SETTING_CPU_MAX_MHZ) == cpu_caps[i - 1]);
+	r->second_line = fw89_tr(best && narrow ? "settings.cpu_best_slowest" : subs[at]);
+	radio(r, mhz_text(label[at], sizeof(label[at]), key, cpu_caps[at]),
+	        st_get(FW89_SYSTEM_SETTING_CPU_MAX_MHZ) == cpu_caps[at]);
 }
 
 static void processor_build(fw89_screen *s) {
-	unsigned focus = 1;
-	for (unsigned i = 0; i < N_CPU_CAPS; i++)
-		if (cpu_caps[i] == st_get(FW89_SYSTEM_SETTING_CPU_MAX_MHZ))
-			focus = 1 + i;
+	unsigned focus = 1, n = 1 + N_CPU_CAPS + fw89_system_speed_held();
+	for (unsigned i = 0; i < n; i++)
+		if (cpu_row(i) < N_CPU_CAPS && cpu_caps[cpu_row(i)] == st_get(FW89_SYSTEM_SETTING_CPU_MAX_MHZ))
+			focus = i;
 	fw89_screen_set_title(s, fw89_tr("settings.processor"));
-	fw89_screen_set_list(s, 1 + N_CPU_CAPS, FW89_ROW_MIXED, processor_row, focus);
+	fw89_screen_set_list(s, n, FW89_ROW_MIXED, processor_row, focus);
 	back_softkeys(s, true);
 }
 
 static void processor_apply(fw89_screen *s, unsigned row) {
-	if (row < 1 || row > N_CPU_CAPS)
+	unsigned at = cpu_row(row);
+	bool held = fw89_system_speed_held();
+	if (at >= N_CPU_CAPS)
 		return;
-	int32_t mhz = cpu_caps[row - 1];
-	if (st_set(FW89_SYSTEM_SETTING_CPU_MAX_MHZ, mhz) < 0) {
-		/* Saving the preference can fail after a successful clock change. */
-		if (st_get(FW89_SYSTEM_SETTING_CPU_MAX_MHZ) != mhz) {
-			fw89_error_show(fw89_tr("settings.cpu_failed"));
-			fw89_screen_rebuild(s);
-			return;
-		}
-	}
-	fw89_list_set_focused_row(s, row);
+	int ret = st_set(FW89_SYSTEM_SETTING_CPU_MAX_MHZ, cpu_caps[at]);
+	if (ret < 0)
+		fw89_error_show(fw89_tr(ret == -ENOSPC ? "files.err_phone_full" : "settings.cpu_failed"));
+	if (ret < 0 || held)
+		fw89_screen_rebuild(s);
+	else
+		fw89_list_set_focused_row(s, row);
 }
 
 static void processor_activate(fw89_screen *s, unsigned row) {

@@ -365,6 +365,8 @@ by itself. Every package can be uninstalled, FW89's own included.
 The phone doesn't go off in the middle: *Switch off* and *Restart* say to wait, and an empty battery's
 switch-off waits for the job's end ([powerd.md](powerd.md#alerts-and-switch-off)).
 
+What the phone says about a package names its title; the log and the terminal's `packages` have its name.
+
 The UI does each write as a job (`fw89_store_job_start`), on a thread at priority 55: below the UI,
 powerd and the log writer, above the Java VM and programs. A flash program is polled and NuttX
 schedules without time slices, so at powerd's priority a long install would starve it until the
@@ -372,13 +374,15 @@ watchdog switches the phone off. It would also starve the log writer, which can 
 that others wait for (NuttX's priority inheritance is off). The job also sleeps for a tick every
 100 ms.
 
-1. **Close.** Every installed app and program that runs is closed, then whatever in the core holds
+1. **Room.** A package that the apps area can't take, even in place of its installed copy, is refused
+   before anything is closed. A file of several packages isn't looked at here: step 3 does it.
+2. **Close.** Every installed app and program that runs is closed, then whatever in the core holds
    an installed library is stopped: mediad's playback (the queue and position stay), other audiod
    streams, a MIDlet. Each step waits up to 10 s. Threads that a closed app or program left running
    get up to 30 s. If something doesn't go, nothing is written ("Couldn't close X: nothing was
    changed"). FW89's built-in apps are never closed. An app that starts a job which removes or
    replaces itself is refused.
-2. **Check, room, link, write, finish** (`enum appstore_step`). The bar shows time: spent, against
+3. **Check, room, link, write, finish** (`enum appstore_step`). The bar shows time: spent, against
    an estimate from sizes, the chip's typical times and the measured rate of each step. The console
    has one line per step (`store: step write 9120 ms, 0 erases, 2028 KiB programmed`).
 
@@ -454,7 +458,7 @@ Settings → Storage → Erase drives keeps installed packages, also with a smal
 Opening a `.pkg89` in Files asks **Run without installing** or **Install**. Running it links the
 package into RAM and writes no flash; it is gone after a restart. The terminal has
 `load FILE [name]`. A phone without an apps area (a RAM boot) offers only this. A `.pkg89` of packages
-asks which one to run.
+asks which one to run. A package of libraries only has nothing to run: Files offers only **Install**.
 
 An app's `.elf` opened from Files takes the place of the phone's app of the same name, installed or
 built in, until it closes. That app must be closed first.

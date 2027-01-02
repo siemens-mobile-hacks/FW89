@@ -46,8 +46,9 @@
  *                        -ERRNO (ENETDOWN, ENETUNREACH, EBUSY, ...), or 0 again
  *   saw TEXT             the stand-in's next request must be TEXT ("dial 8916", "hangup", ...);
  *                        "screen off" then sends powerd's POWERD_EVT_SCREEN off to the UI
- *   svc sound              svc telephony, and one for audiod: "saw" also gets "ring TONE level L
+ *   svc sound [sgold]      svc telephony, and one for audiod: "saw" also gets "ring TONE level L
  *                        loops N", "ring off", "beep ID level L" and the ringing's vibration.
+ *                        sgold: powerd offers the SL65's vibration patterns, not the EL71's
  *   headset volume 0..20  audiod's event for a headset's own volume keys
  *   song-error TITLE|-   (host) mediad goes on to the song TITLE (-: one that isn't in the library), which
  *                        audiod can't open
@@ -55,6 +56,7 @@
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   powerd screen off|on                              powerd's screen event
  *   powerd autolock                                   powerd's event for the automatic lock
+ *   powerd unsaved                                    the disk was too full for the brightness
  *   card mounted|failed|removed   (host) storaged's event about the memory card
  *   slider open|between|closed   the slider reaches that position
  *   headset short|hold   the wired headset's button
@@ -366,6 +368,7 @@ static int failures;
 static struct bus *tel_bus, *powerd_bus, *storaged_bus, *audiod_bus;
 static bool headset_in;
 static bool sounds; /* "svc sound": what rings is told to "saw" too */
+static bool sgold_patterns; /* "svc sound sgold" */
 static struct storaged_usb_status usb;
 static char usb_unsaved[STORAGED_USB_NAMES];
 static struct storaged_format card_format;
@@ -559,6 +562,10 @@ static void powerd_serve(void) {
 		}
 		if (m.h.type == POWERD_REQ_PATTERNS && asked) {
 			struct powerd_req req = {.id = POWERD_PATTERN_STANDARD, .value = 0xFC};
+			if (sgold_patterns)
+				req = (struct powerd_req){.id = POWERD_PATTERN_QUICK,
+				        .value = 1 << POWERD_PATTERN_PULSE | 1 << POWERD_PATTERN_SWELL |
+				                 1 << POWERD_PATTERN_QUICK};
 
 			bus_reply(powerd_bus, &m, 0, &req, sizeof(req));
 			continue;
@@ -1287,7 +1294,8 @@ int main(int argc, char *argv[]) {
 		}
 		if (!ac)
 			continue;
-		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "sound")) {
+		if (!strcmp(av[0], "svc") && ac >= 2 && !strcmp(av[1], "sound")) {
+			sgold_patterns = ac == 3 && !strcmp(av[2], "sgold");
 			if (sound_start(true) < 0)
 				fail(walk, lineno, "no stand-ins");
 			continue;
@@ -1674,6 +1682,13 @@ int main(int argc, char *argv[]) {
 		} else if (!strcmp(av[0], "powerd") && ac == 2 && !strcmp(av[1], "autolock")) {
 			ui_sdk_bus_in(&(struct bus_msg){.h = {.sender = BUS_EP_POWERD, .kind = BUS_K_EVENT,
 			                                        .type = POWERD_EVT_AUTOLOCK}});
+			advance(100);
+		} else if (!strcmp(av[0], "powerd") && ac == 2 && !strcmp(av[1], "unsaved")) {
+			struct bus_msg m = {.h = {.sender = BUS_EP_POWERD, .kind = BUS_K_EVENT,
+			                          .type = POWERD_EVT_UNSAVED}};
+			memcpy(m.data, &(struct powerd_req){POWERD_SET_BRIGHTNESS, -ENOSPC},
+			        sizeof(struct powerd_req));
+			ui_sdk_bus_in(&m);
 			advance(100);
 		} else if (!strcmp(av[0], "powerd") && ac >= 3) {
 			static const char *const alerts[] = {"none", "low", "empty"};

@@ -73,6 +73,7 @@
 	X(POWERD_REQ_ALARM,        0x0210) /* an alarm rings in a phone that isn't on, or is over */ \
 	X(POWERD_REQ_PATTERNS,     0x0211) /* the vibration patterns this phone offers */ \
 	X(POWERD_REQ_MAIN,         0x0212) /* the idle screen is in front, or isn't any more */ \
+	X(POWERD_REQ_UNSAVED,      0x0213) /* powerd's file writer to powerd: a setting wasn't saved */ \
 	X(POWERD_EVT_CHARGER,      0x0240) /* BUS_TOPIC_BATTERY: platform/power.h power_charger_event */ \
 	X(POWERD_EVT_BATTERY,      0x0241) /* BUS_TOPIC_BATTERY, with the rest of powerd's events */ \
 	X(POWERD_EVT_SCREEN,       0x0242) \
@@ -80,6 +81,7 @@
 	X(POWERD_EVT_ALERT,        0x0244) \
 	X(POWERD_EVT_MODE,         0x0245) \
 	X(POWERD_EVT_SHUTDOWN,     0x0246) \
+	X(POWERD_EVT_UNSAVED,      0x0247) \
 	X(MEDIAD_REQ_STATUS,       0x0301) /* payloads: struct mediad_msg (mediad/msg.h) */ \
 	X(MEDIAD_REQ_RESCAN,       0x0302) \
 	X(MEDIAD_REQ_COUNT,        0x0303) \

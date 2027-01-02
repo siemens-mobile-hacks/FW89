@@ -148,6 +148,13 @@ static void *writer(void *arg) {
 				W.dirty |= 1u << id;
 				W.held = true;
 				pthread_cond_broadcast(&W.idle);
+			} else if (ret < 0 && id < KEYS && !(W.dirty & 1u << id)) {
+				W.value[id] = W.set ? settings_get_int(W.set, (uint16_t)id) : powerd_setting_key(id)->def;
+				pthread_mutex_unlock(&W.lock);
+				struct powerd_req req = {.id = id, .value = ret};
+				if (W.bus)
+					bus_send(W.bus, BUS_EP_POWERD, POWERD_REQ_UNSAVED, &req, sizeof(req));
+				pthread_mutex_lock(&W.lock);
 			}
 			continue;
 		}

@@ -1150,6 +1150,10 @@ void files_open_package(fw89_screen *s, const char *path) {
 		run_chosen_file(s);
 		return;
 	}
+	if (fw89_store_is_library(path)) {
+		files_ask_install_package(s, path);
+		return;
+	}
 	if (fw89_store_title(path, title, sizeof(title)))
 		snprintf(title, sizeof(title), "%s", fw89_path_file_name(path));
 	fw89_sheet(s, title, items, 2, 0, open_package_chosen);
@@ -2232,17 +2236,17 @@ struct files_info {
 
 static void info_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct files_info *in = fw89_screen_data(s);
-	static char line[FOP_PATH_MAX + 96];
-	snprintf(line, sizeof(line), "%s  %s", fw89_tr(in->label[i]), in->value[i]);
-	r->label = line;
-	r->label_scrolls = true;
+	r->label = fw89_tr(in->label[i]);
+	r->second_line = in->value[i];
+	r->second_line_large = true;
+	r->second_line_scrolls = true;
 }
 
 static void info_build(fw89_screen *s) {
 	struct files_info *in = fw89_screen_data(s);
 	files_front(s);
 	fw89_screen_set_title(s, fw89_tr("files.info_title"));
-	fw89_screen_set_list(s, in->n, FW89_ROW_DENSE, info_row, 0);
+	fw89_screen_set_list(s, in->n, FW89_ROW_DOUBLE, info_row, 0);
 	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 

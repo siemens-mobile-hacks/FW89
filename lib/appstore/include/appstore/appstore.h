@@ -351,6 +351,8 @@ const char *appstore_resource_at(const struct appstore *s, const struct appstore
 
 /* Bytes the area could still take after compaction, and in all. */
 void appstore_space(const struct appstore *s, uint32_t *free, uint32_t *total);
+/* The most that package BUNDLE can take up: the free bytes and what is installed of it. */
+uint32_t appstore_room(const struct appstore *s, const char *bundle);
 
 /* Maps a module's variables and hot code, and those of the libraries it uses, for running it
  * (counted). 0 or a negative errno (not READY, or out of memory). */

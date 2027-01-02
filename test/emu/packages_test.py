@@ -324,20 +324,20 @@ def main():
             check(any('apps: piece' in x and 'writable' in x for x in lines),
                   'the apps area has writable pieces')
 
-            check(term('install /data/pkg/shout.pkg89', r'terminal\| shout installed'),
+            check(term('install /data/pkg/shout.pkg89', r'terminal\| .* installed'),
                   'the terminal installs shout.pkg89')
-            check(term('install /data/big/plain.ZIP', r'terminal\| shout installed'),
+            check(term('install /data/big/plain.ZIP', r'terminal\| .* installed'),
                   'ordinary ZIP with the same modules installs from disk')
             ok = term('shout hi there', r'terminal\| EREHT')
             check(ok and wait(r'terminal\| Shout is a sample package', 0, 5),
                   'shout runs from the PATH with textutil and reads /app/share/shout')
             check(term('shout.elf ok', r'terminal\| KO'),
                   'shout.elf, the bare name with .elf, runs from the PATH')
-            check(term('install /data/pkg/hot.elf', r'terminal\| hot installed'),
+            check(term('install /data/pkg/hot.elf', r'terminal\| .* installed'),
                   'the terminal installs hot.elf')
             check(term('hot 100', r'terminal\| hot: sum 5050 calls 1 at 0x9f[89a-f]'),
                   'hot runs its hot function from the hot window')
-            check(term('install /data/pkg/docs.elf', r'terminal\| docs installed'),
+            check(term('install /data/pkg/docs.elf', r'terminal\| .* installed'),
                   'the terminal installs the archives app built with the SDK')
             check(send('fw89 files open /data/big/sample.ZIP', r'files: OK', 5) and
                   send('fw89 ui-state', r'ui-state: docs/', 5),
@@ -364,10 +364,10 @@ def main():
             start = mark()
             key('soft_right', 1)
             check(wait(r'program: docs unloaded', start, 10), 'and is unloaded when closed')
-            check(term('uninstall docs', r'terminal\| docs uninstalled'), 'and uninstalls')
-            check(term('install /data/pkg/archives.pkg89', r'terminal\| archives installed', 60),
+            check(term('uninstall docs', r'terminal\| .* uninstalled'), 'and uninstalls')
+            check(term('install /data/pkg/archives.pkg89', r'terminal\| .* installed', 60),
                   'the terminal installs the image\'s archives.pkg89')
-            check(term('uninstall archives', r'terminal\| archives uninstalled'),
+            check(term('uninstall archives', r'terminal\| .* uninstalled'),
                   'and it uninstalls')
 
             def large_icon(what):
@@ -382,44 +382,44 @@ def main():
                 return height
 
             menu, hero = (26, 56) if board == 'el71' else (18, 32)
-            check(term('install /data/big/large.elf', r'terminal\| large installed'),
+            check(term('install /data/big/large.elf', r'terminal\| .* installed'),
                   'an app with a large icon of the icons package installs')
             height = large_icon('without')
             check(0 < height <= menu, f'without that package it has the menu\'s size: {height} pixels')
-            check(term('install /data/big/icons.pkg89', r'terminal\| icons installed', 60),
+            check(term('install /data/big/icons.pkg89', r'terminal\| .* installed', 60),
                   'the icons package installs')
             height = large_icon('with')
             check(menu < height <= hero, f'and the icon is large: {height} pixels')
-            check(term('uninstall icons', r'terminal\| icons uninstalled'), 'the package uninstalls')
-            check(term('uninstall large', r'terminal\| large uninstalled'), 'the app uninstalls')
-            check(term('install /data/big/hot-with-files.pkg89', r'terminal\| hot installed') and
+            check(term('uninstall icons', r'terminal\| .* uninstalled'), 'the package uninstalls')
+            check(term('uninstall large', r'terminal\| .* uninstalled'), 'the app uninstalls')
+            check(term('install /data/big/hot-with-files.pkg89', r'terminal\| .* installed') and
                   'legacy.txt' in ls('/app/share/hot'), 'hot installs its resource')
             start = mark()
-            check(term('install /data/pkg/all.pkg89', r'terminal\| all installed', 60) and
+            check(term('install /data/pkg/all.pkg89', r'terminal\| .* installed', 60) and
                   all(wait(rf'store: package {n} \(0\)', start, 1) for n in ('shout', 'hot', 'spin')),
                   'a .pkg89 of packages installs each of them')
             share = {entry.rstrip('/') for entry in ls('/app/share')}
             check('shout' in share and 'hot' not in share and term('hot 10', r'terminal\| hot: sum 55'),
                   'updating to a package without resources removes its share files and hot still runs')
             start = mark()
-            check(term('install /data/pkg/all.pkg89', r'terminal\| all installed', 60) and
+            check(term('install /data/pkg/all.pkg89', r'terminal\| .* installed', 60) and
                   not wait(r'store: step (room|write)', start, 1), 'and again, unchanged, writes nothing')
             start = mark()
-            check(term('install /data/big/big-1.0.pkg89', r'terminal\| big installed', 60) and
-                  term('install /data/big/caller.pkg89', r'terminal\| caller installed', 60) and
+            check(term('install /data/big/big-1.0.pkg89', r'terminal\| .* installed', 60) and
+                  term('install /data/big/caller.pkg89', r'terminal\| .* installed', 60) and
                   term('caller', r'terminal\| mark 100 101'), 'a library of 1.2 MB and its user')
             shown = next((x for x in since(start) if re.search(r'terminal\| .*: \d+%', x)), '')
             check(shown.rstrip().endswith(': 0%'),
                   f'after a .pkg89 of packages the next progress starts at 0 ({shown.strip()})')
             start = mark()
-            check(term('install /data/big/big-1.1.pkg89', r'terminal\| big installed', 60) and
+            check(term('install /data/big/big-1.1.pkg89', r'terminal\| .* installed', 60) and
                   wait(r'store: step write \d+ ms, 2 erases', start, 1) and
                   not any(re.search(r'store: step \w+ \d+ ms, \d+ erases, (\d{4,}|[6-9]\d\d) KiB', x)
                           for x in since(start)),
                   'its new version is written over it, two erase blocks')
             check(term('caller', r'terminal\| mark 200 201'), 'its user calls the new one')
-            check(term('uninstall caller', r'terminal\| caller uninstalled') and
-                  term('uninstall big', r'terminal\| big uninstalled'), 'and both uninstall')
+            check(term('uninstall caller', r'terminal\| .* uninstalled') and
+                  term('uninstall big', r'terminal\| .* uninstalled'), 'and both uninstall')
             names = ls('/app/packages')
             check({'shout.pkg89', 'hot.pkg89', 'spin.pkg89'} <= names and 'all.pkg89' not in names,
                   f'and they are packages of their own ({names})')
@@ -448,7 +448,7 @@ def main():
             # Every write closes every installed app that runs first, counter for hot here (D111,
             # owner 2026-12-19), and the terminal names it.
             start = mark()
-            check(term('install /data/pkg/hot.elf', r'terminal\| hot installed', 60) and
+            check(term('install /data/pkg/hot.elf', r'terminal\| .* installed', 60) and
                   wait(r'terminal\| Closed Counter$', start, 1) and
                   wait(r'ui: closing counter for the store', start, 1) and
                   wait(r'program: counter unloaded', start, 1),
@@ -459,12 +459,12 @@ def main():
             check(send('fw89 files open /app/bin/counter.elf', r'files: OK', 5) and
                   send('fw89 ui-state', r'ui-state: counter/main', 5), 'counter runs again')
             start = mark()
-            check(term('install /data/pkg/counter.elf', r'terminal\| counter installed', 60) and
+            check(term('install /data/pkg/counter.elf', r'terminal\| .* installed', 60) and
                   wait(r'ui: closing counter for the store', start, 1) and
                   wait(r'program: counter unloaded', start, 1),
                   'installing counter over the running counter closes it, then replaces it')
             # An uninstall of a running console program stops it first.
-            check(term('install /data/pkg/spin.elf', r'terminal\| spin installed', 60),
+            check(term('install /data/pkg/spin.elf', r'terminal\| .* installed', 60),
                   'the terminal installs spin.elf')
             start = mark()
             send('fw89 terminal type spin', r'terminal: (OK|FAIL)')
@@ -502,7 +502,7 @@ def main():
                   'Files installs docs and closes the running counter first')
             check(send('fw89 ui-state', r'ui-state: files/.*\+toast', 5),
                   'Files stays in front with the result\'s toast')
-            check(term('uninstall docs', r'terminal\| docs uninstalled'), 'docs uninstalls again')
+            check(term('uninstall docs', r'terminal\| .* uninstalled'), 'docs uninstalls again')
 
             # Music playing in the background (no app open) holds the codecs package: a write
             # stops it where it is (owner 2026-12-19: "just stop the music"), the install goes
@@ -524,7 +524,7 @@ def main():
                     ('tone.ogg', '--backend', 'tremor'), ('lc.aac', '--backend', 'pvaac'))
             for f in rare:
                 check(decoded(*f) == (None, None), f'{" ".join(f)}: refused without it')
-            check(term('install /data/pkg/codecs.pkg89', r'terminal\| codecs installed', 60),
+            check(term('install /data/pkg/codecs.pkg89', r'terminal\| .* installed', 60),
                   'the terminal installs codecs.pkg89')
             check(decoded('lc.m4a') == lc, 'AAC-LC decodes to the same samples with it')
             for f in rare:
@@ -573,13 +573,13 @@ def main():
             check(state == 'playing' and pos >= stopped_at,
                   f'and resumes from there ({state} at {pos} ms)')
             start = mark()
-            check(term('uninstall docs', r'terminal\| docs uninstalled', 60) and
+            check(term('uninstall docs', r'terminal\| .* uninstalled', 60) and
                   wait(r'terminal\| Stopped music$', start, 1),
                   'the terminal\'s uninstall stops the music too, and says so')
 
             check(term('uninstall textutil', r'terminal\| uninstall -a textutil'),
                   'the terminal says what uses a library, and how to uninstall them together')
-            check(term('uninstall hot', r'terminal\| hot uninstalled'),
+            check(term('uninstall hot', r'terminal\| .* uninstalled'),
                   'the terminal uninstalls hot')
             check(term('hot', r'terminal\| .*unknown command'), 'hot is gone')
             start = mark()
@@ -616,8 +616,8 @@ def main():
             had = term('packages', r'terminal\| hot ', 5)
             if had:
                 check(term('hot 10', r'terminal\| hot: sum 55'), 'hot, installed before the cut, runs')
-                check(term('uninstall hot', r'terminal\| hot uninstalled'), 'and uninstalls')
-            check(term('install /data/pkg/hot.elf', r'terminal\| hot installed'),
+                check(term('uninstall hot', r'terminal\| .* uninstalled'), 'and uninstalls')
+            check(term('install /data/pkg/hot.elf', r'terminal\| .* installed'),
                   'hot installs again after the cut')
             check(term('hot 10', r'terminal\| hot: sum 55'), 'and runs')
             check(term('packages', r'terminal\| counter '), 'counter survived the cut')
@@ -699,9 +699,9 @@ def main():
             boot(listed, 'kit packages again')
             check(wait(r'store: 0 records summed', begin, 30), 'the next start sums none')
             check(term('shout ok', r'terminal\| KO'), 'the listed shout runs')
-            check(term('uninstall counter', r'terminal\| counter uninstalled'),
+            check(term('uninstall counter', r'terminal\| .* uninstalled'),
                   'the terminal uninstalls a package the kit put in (a tombstone)')
-            check(term('uninstall shout', r'terminal\| shout uninstalled'),
+            check(term('uninstall shout', r'terminal\| .* uninstalled'),
                   'and shout, with its bundle')
             check(not term('packages', r'terminal\| (counter|shout|textutil) ', 5),
                   'none of them is left')

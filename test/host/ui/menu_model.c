@@ -5,6 +5,7 @@
  *   reset              no saved layout and speed dial, the package and the program there
  *   restart            forgets the layout and the keys' choices in memory, as a restart
  *   puzzle on|off, duel on|off
+ *   full on|off        no file can be written any more, for a full disk
  *   place N TARGET     puts it at that place of the menu
  *   fill-folder        fill the first user folder with twelve different pages
  *   listed LABEL       for "until": the list in front has that row
@@ -25,12 +26,20 @@
 #include <fw89/system/store.h>
 #include <fw89/system/target.h>
 
+#include <safefile/safefile.h>
+
 #include "../../../ui/sdk/menu_store.h"
 #include "sdk_port.h"
 #include "ui/core.h"
 #include "ui/keys.h"
 
-static bool puzzle;
+static bool puzzle, full;
+
+int __real_safefile_begin(struct safefile *f, const char *path);
+int __wrap_safefile_begin(struct safefile *f, const char *path);
+int __wrap_safefile_begin(struct safefile *f, const char *path) {
+	return full ? -ENOSPC : __real_safefile_begin(f, path);
+}
 
 static const char *root(void) {
 	const char *dir = getenv("MENU_MODEL_DIR");
@@ -203,6 +212,8 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 	}
 	if (!strcmp(what, "puzzle"))
 		puzzle = on;
+	else if (!strcmp(what, "full"))
+		full = on;
 	else if (!strcmp(what, "duel"))
 		set_duel(on);
 	else if (!strcmp(what, "place") && argc == 3)

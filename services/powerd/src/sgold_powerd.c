@@ -400,13 +400,17 @@ static void apply(uint32_t act, uint32_t now) {
 	}
 }
 
+static void configure(uint32_t now) {
+	struct policy_cfg cfg;
+	read_cfg(&cfg);
+	apply(policy_configure(&pol, &cfg, now), now);
+}
+
 static int set_setting(int id, int32_t value, uint32_t now) {
 	int ret = powerd_setting_set(id, value);
 	if (ret < 0)
 		return ret;
-	struct policy_cfg cfg;
-	read_cfg(&cfg);
-	apply(policy_configure(&pol, &cfg, now), now);
+	configure(now);
 	return 0;
 }
 
@@ -532,6 +536,10 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 			return;
 		case POWERD_REQ_SET:
 			ret = set_setting(req.id, req.value, now);
+			break;
+		case POWERD_REQ_UNSAVED:
+			configure(now);
+			bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_UNSAVED, &req, sizeof(req));
 			break;
 		case POWERD_REQ_SWITCH_ON:
 			if (status.mode != POWERD_MODE_NORMAL) {

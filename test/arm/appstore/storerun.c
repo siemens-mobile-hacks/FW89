@@ -841,6 +841,8 @@ static int command(struct appstore *s, int argc, char **argv) {
 		uint32_t free_bytes, total;
 		appstore_space(s, &free_bytes, &total);
 		printf("space %lu of %lu\n", (unsigned long)free_bytes, (unsigned long)total);
+	} else if (!strcmp(cmd, "room") && argc >= 2) {
+		printf("room %lu\n", (unsigned long)appstore_room(s, argv[1]));
 	} else if (!strcmp(cmd, "run") && argc >= 2) {
 		const struct appstore_module *m = appstore_find(s, argv[1]);
 		if (!m) {

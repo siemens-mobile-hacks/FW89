@@ -209,7 +209,7 @@ foreach(board el71 s75)
 	target_compile_definitions(${sname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
 		SCHEMES_DIR="${schemes}" ICONS_DIR="${schemes}/icons" ICONS_ROM_DIR="${icon_rom}")
 	target_compile_options(${sname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
-	target_link_options(${sname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_system_setting_set,--wrap=fw89_system_setting_get,--wrap=fw89_system_setting_reset_all,--wrap=fw89_fs_space,--wrap=ui_theme_store,--wrap=ui_icons_store,--wrap=fw89_wallpaper_set)
+	target_link_options(${sname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_system_setting_set,--wrap=settings_open,--wrap=settings_set_int,--wrap=settings_set_bool,--wrap=fw89_system_speed_held,--wrap=fw89_system_setting_get,--wrap=fw89_system_setting_reset_all,--wrap=fw89_fs_space,--wrap=ui_theme_store,--wrap=ui_icons_store,--wrap=fw89_wallpaper_set)
 	target_link_options(${sname} PRIVATE -Wl,--wrap=fw89_sim_get_lock_state,--wrap=fw89_sim_fixed_dialing_count
 		-Wl,--wrap=fw89_sim_fixed_dialing_get_entry,--wrap=fw89_sim_fixed_dialing_set_enabled,--wrap=fw89_sim_fixed_dialing_set_entry
 		-Wl,--wrap=phone_access_get,--wrap=phone_access_set,--wrap=phone_network_search,--wrap=phone_network_choose
@@ -302,6 +302,22 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.settings_full.${board} PROPERTIES ENVIRONMENT
 		"FW89_TEST_SETTINGS_FULL=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
+	set(full_screens ${board})
+	if(board STREQUAL "s75")
+		list(APPEND full_screens square)
+	endif()
+	foreach(screen ${full_screens})
+		foreach(lang en ru)
+			foreach(walk settings-full vibration-sgold)
+				string(REPLACE "-" "_" name ${walk})
+				add_test(NAME ui.texts_${lang}_${name}.${screen} COMMAND ${sname} --texts ${lang}
+					--walk "${FW89_ROOT}/test/ui/${walk}.walk" --data
+					--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-${walk}-${screen}")
+				set_tests_properties(ui.texts_${lang}_${name}.${screen} PROPERTIES ENVIRONMENT
+					"$<$<STREQUAL:${screen},square>:FW89_TEST_SQUARE=1>;$<$<STREQUAL:${walk},settings-full>:FW89_TEST_SETTINGS_FULL=1>;ASAN_OPTIONS=detect_leaks=0")
+			endforeach()
+		endforeach()
+	endforeach()
 	# The colour schemes (test/ui/themes.walk), installed in a directory of the build that the tests
 	# with a list of them don't use at once.
 	add_test(NAME ui.themes_clean.${board} COMMAND "${CMAKE_COMMAND}" -E rm -rf "${schemes}")
@@ -354,7 +370,7 @@ foreach(board el71 s75)
 	target_include_directories(${ename} PRIVATE ${dirs})
 	target_compile_definitions(${ename} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${ename} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
-	target_link_options(${ename} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_system_setting_set,--wrap=fw89_system_setting_get,--wrap=fw89_system_setting_reset_all,--wrap=fw89_fs_space,--wrap=ui_theme_store,--wrap=ui_icons_store,--wrap=fw89_wallpaper_set)
+	target_link_options(${ename} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_system_setting_set,--wrap=settings_open,--wrap=settings_set_int,--wrap=settings_set_bool,--wrap=fw89_system_speed_held,--wrap=fw89_system_setting_get,--wrap=fw89_system_setting_reset_all,--wrap=fw89_fs_space,--wrap=ui_theme_store,--wrap=ui_icons_store,--wrap=fw89_wallpaper_set)
 	target_link_libraries(${ename} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	add_test(NAME ui.editor.${board} COMMAND ${ename} --walk "${FW89_ROOT}/test/ui/editor.walk"
@@ -423,7 +439,8 @@ foreach(board el71 s75)
 		"-Wl,--wrap=fw89_fs_space,--wrap=fw89_bluetooth_is_supported,--wrap=fw89_bluetooth_get_radio_status"
 		"-Wl,--wrap=fw89_bluetooth_details,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_start"
 		"-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_transfer"
-		"-Wl,--wrap=java_running,--wrap=java_end")
+		"-Wl,--wrap=java_running,--wrap=java_end"
+		"-Wl,--wrap=fw89_store_available,--wrap=fw89_store_is_library")
 	target_link_libraries(${dname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	add_test(NAME ui.files_gallery.${board} COMMAND "${Python3_EXECUTABLE}"
@@ -829,14 +846,14 @@ foreach(board el71 s75)
 		ICONS_DIR="${menu_dir}/icons" ICONS_ROM_DIR="${icon_rom}")
 	target_compile_options(${uname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${uname} PRIVATE ${UI_SANITIZE}
-		-Wl,--wrap=fw89_system_setting_set,--wrap=fw89_system_setting_get,--wrap=fw89_system_setting_reset_all,--wrap=fw89_fs_space
+		-Wl,--wrap=fw89_system_setting_set,--wrap=settings_open,--wrap=settings_set_int,--wrap=settings_set_bool,--wrap=fw89_system_speed_held,--wrap=fw89_system_setting_get,--wrap=fw89_system_setting_reset_all,--wrap=fw89_fs_space
 		-Wl,--wrap=ui_theme_store,--wrap=ui_icons_store,--wrap=fw89_wallpaper_set
 		-Wl,--wrap=fw89_bluetooth_is_supported,--wrap=fw89_bluetooth_get_radio_status,--wrap=fw89_bluetooth_devices
 		-Wl,--wrap=fw89_bluetooth_set_enabled,--wrap=fw89_bluetooth_start_search,--wrap=fw89_bluetooth_stop_search
 		-Wl,--wrap=fw89_bluetooth_start,--wrap=fw89_bluetooth_disconnect,--wrap=fw89_bluetooth_ssh_control,--wrap=fw89_store_has
 		-Wl,--wrap=fw89_bluetooth_bond,--wrap=fw89_bluetooth_mode,--wrap=fw89_bluetooth_options
 		-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_details,--wrap=fw89_bluetooth_local
-		-Wl,--wrap=fw89_store_item,--wrap=fw89_store_find,--wrap=ui_file_launch)
+		-Wl,--wrap=fw89_store_item,--wrap=fw89_store_find,--wrap=ui_file_launch,--wrap=safefile_begin)
 	target_link_libraries(${uname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	set(menu_env "FW89_TEST_BT=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
@@ -848,6 +865,10 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix menu-rows-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.menu.${board} PROPERTIES ENVIRONMENT "${menu_env}")
+	add_test(NAME ui.full_disk.${board} COMMAND ${uname} --walk "${FW89_ROOT}/test/ui/full-disk.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/full-disk-${board}" --data --prefix full-disk-)
+	set_tests_properties(ui.full_disk.${board} PROPERTIES ENVIRONMENT
+		"${menu_env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/full-disk-${board}")
 	set_tests_properties(ui.menu_rows.${board} PROPERTIES ENVIRONMENT
 		"${menu_env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/menu-rows-${board}")
 	add_test(NAME ui.shortcuts.${board} COMMAND ${uname} --walk "${FW89_ROOT}/test/ui/shortcuts.walk"

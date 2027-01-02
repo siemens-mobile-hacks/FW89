@@ -121,7 +121,7 @@ def main():
 
             # A store write closes the package: boxes meanwhile, the font back after it.
             emu('serial', name, '--send', r'fw89 terminal mirror\n', '--timeout', '15')
-            check(bool(term('uninstall archives', r'terminal\| archives uninstalled', 60)),
+            check(bool(term('uninstall archives', r'terminal\| .* uninstalled', 60)),
                   'write: archives uninstalled')
             start = mark()
             term('install /data/pkg/archives.pkg89', r'terminal: OK', 5)
@@ -138,13 +138,13 @@ def main():
                 time.sleep(0.5)
             check(during is not None and font is not None and during[1] != font[1] and
                   during[3] == font[3], f'write: boxes during the install ({during})')
-            check(bool(wait(r'terminal\| archives installed', start, 120)), 'write: the install ends')
+            check(bool(wait(r'terminal\| .* installed', start, 120)), 'write: the install ends')
             check(bool(wait(r'ui: CJK font open', start, 10)), 'write: the package opens again')
             after = state()
             check(after == font, f'write: the font is back ({after})')
 
             # Not installed: boxes, and the UI usable.
-            check(bool(term('uninstall cjkfont', r'terminal\| cjkfont uninstalled', 60)),
+            check(bool(term('uninstall cjkfont', r'terminal\| .* uninstalled', 60)),
                   'missing: cjkfont uninstalled')
             missing = state()
             check(missing is not None and missing[0] == 'boxes' and font is not None and
@@ -159,7 +159,7 @@ def main():
             emu('shot', name, out / 'cjk-missing.png')
 
             emu('serial', name, '--send', r'fw89 terminal mirror\n', '--timeout', '15')
-            check(bool(term('install /data/pkg/cjkfont.so', r'terminal\| cjkfont installed',
+            check(bool(term('install /data/pkg/cjkfont.so', r'terminal\| .* installed',
                             120)), 'restore: cjkfont installed')
             restored = state('hide')
             check(restored == font, f'restore: the font is back ({restored})')

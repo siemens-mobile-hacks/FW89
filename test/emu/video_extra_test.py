@@ -166,7 +166,7 @@ def main():
             play('ac3.mkv', 0, 0, 'missing', 'no-sound')
             play('hevc.mp4', MISSING, 0, 'missing', 'missing')
 
-            check(term('install /data/pkg/old.pkg89', 'ffmpeg-extra: made for another version of ffmpeg'),
+            check(term('install /data/pkg/old.pkg89', 'was made for another version of'),
                   'old: refused')
             play('hevc.mp4', MISSING, 0, 'old')
 

@@ -417,6 +417,7 @@ struct fw89_screen {
 	bool tabs, second_tab;
 	const struct fw89_gallery *gallery;
 	bool title_data;
+	uint8_t title_lang; /* enum ui_lang: the language title was set in */
 	char *sk_left, *sk_right;
 	uint16_t sk_icon;
 	enum ui_body body;

@@ -860,13 +860,17 @@ static void status(struct powerd_status *s) {
 	pthread_mutex_unlock(&P.lock);
 }
 
+static void configure(uint32_t now) {
+	struct policy_cfg cfg;
+	read_cfg(&cfg);
+	apply(policy_configure(&P.pol, &cfg, now), now);
+}
+
 static int set_setting(int id, int32_t value, uint32_t now) {
 	int ret = powerd_setting_set(id, value);
 	if (ret < 0)
 		return ret;
-	struct policy_cfg cfg;
-	read_cfg(&cfg);
-	apply(policy_configure(&P.pol, &cfg, now), now);
+	configure(now);
 	return 0;
 }
 
@@ -1017,6 +1021,10 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 			return;
 		case POWERD_REQ_SET:
 			ret = set_setting(req.id, req.value, now);
+			break;
+		case POWERD_REQ_UNSAVED:
+			configure(now);
+			publish(POWERD_EVT_UNSAVED, &req, sizeof(req));
 			break;
 		case POWERD_REQ_INHIBIT:
 			apply(policy_inhibit(&P.pol, req.value != 0, now), now);

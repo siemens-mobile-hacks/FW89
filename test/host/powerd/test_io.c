@@ -21,7 +21,8 @@
 
 #include "io.c"
 
-static atomic_bool busy;
+static atomic_bool busy, full;
+static atomic_int unsaved; /* POWERD_REQ_UNSAVED's errno */
 static atomic_int saved = -1;
 static const struct settings_key key = {.def = 1, .min = 0, .max = 100};
 const struct settings_ns powerd_settings_ns, powerd_battery_ns;
@@ -42,6 +43,15 @@ int bus_call(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *da
 	return -ENOENT;
 }
 
+int bus_send(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *data, size_t len) {
+	struct powerd_req req;
+	assert(b && dst == BUS_EP_POWERD && type == POWERD_REQ_UNSAVED && len == sizeof(req));
+	memcpy(&req, data, sizeof(req));
+	assert(req.id == 1 && powerd_setting_get(1) != 50);
+	unsaved = req.value;
+	return 0;
+}
+
 struct settings *settings_open(const struct settings_ns *ns, const char *dir, struct bus *bus) {
 	(void)ns;
 	(void)dir;
@@ -58,6 +68,8 @@ int settings_set_int(struct settings *s, uint16_t id, int32_t value) {
 	assert(id == 1);
 	if (busy)
 		return -EBUSY;
+	if (full)
+		return -ENOSPC;
 	saved = value;
 	return 0;
 }
@@ -65,7 +77,7 @@ int settings_set_int(struct settings *s, uint16_t id, int32_t value) {
 int32_t settings_get_int(struct settings *s, uint16_t id) {
 	(void)s;
 	(void)id;
-	return key.def;
+	return saved < 0 ? key.def : saved;
 }
 
 bool platform_log_enabled(void) {
@@ -102,7 +114,7 @@ static void expect_log(const char *want) {
 
 int main(void) {
 	unlink(POWERD_CHARGE_LOG);
-	powerd_io_start(NULL);
+	powerd_io_start((struct bus *)&busy);
 	powerd_charge_log_line("a", 1000);
 	assert(powerd_io_flush(5000) == 0);
 	expect_log("a\n");
@@ -126,6 +138,18 @@ int main(void) {
 	assert(saved == 42);
 	assert(powerd_io_flush(5000) == 0);
 	expect_log("a\nb\nc\n");
+
+	/* A full disk: the saved value holds again, and powerd hears of it. */
+	full = true;
+	assert(powerd_setting_set(1, 50) == 0);
+	assert(powerd_io_flush(5000) == 0);
+	assert(powerd_setting_get(1) == 42 && unsaved == -ENOSPC);
+	full = false;
+	assert(powerd_setting_set(1, 50) == 0);
+	assert(powerd_io_flush(5000) == 0);
+	assert(saved == 50 && powerd_setting_get(1) == 50);
+	assert(powerd_setting_set(1, 42) == 0);
+	assert(powerd_io_flush(5000) == 0);
 
 	/* The battery's state, in its own file, goes the same way, a changed one only. */
 	powerd_state_save(1, 77);

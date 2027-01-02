@@ -56,6 +56,8 @@ start and kept in memory; a change holds at once. Its save and the charging log'
 `powerd-io` thread at 80, the background writers' level:
 
 - The log's queue holds 16 lines. A full queue drops lines, and the next line says how many.
+- A setting that can't be saved (a full `/data`) gets its saved value back: `powerd-io` tells
+  powerd, which applies it and publishes `POWERD_EVT_UNSAVED`, and the UI says so.
 - While a USB host holds `/data` (-EBUSY), queued lines and settings stay queued and are tried again
   every 5 s, and once more at the switch-off.
 - At switch-off and restart powerd waits up to 6 s for the queue (one block's reclaim takes about

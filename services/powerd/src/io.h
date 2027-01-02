@@ -5,7 +5,8 @@
  * no file: the charging log's lines and the settings' saves go to a writer thread at
  * POWERD_IO_PRIORITY, the background writers' level (the Files app's jobs, D111's installs), so
  * neither powerd's flash writes starve the UI nor a file system held by another thread stalls
- * powerd. The settings' values live in memory; a change holds at once and is saved after.
+ * powerd. The settings' values live in memory; a change holds at once and is saved after, and one
+ * that can't be saved is taken back.
  */
 #ifndef FW89_POWERD_IO_H
 #define FW89_POWERD_IO_H
@@ -39,7 +40,8 @@ void powerd_io_start(struct bus *bus);
 /* The value in memory: the saved one, a change not saved yet, or the key's default. */
 int32_t powerd_setting_get(int id);
 /* Range-checks value (POWERD_VALUE_DEFAULT: the key's default), holds it and queues its save:
-   0, -ENOENT for an unknown id or -ERANGE. */
+   0, -ENOENT for an unknown id or -ERANGE. If the save fails, the saved value holds again and
+   powerd gets POWERD_REQ_UNSAVED. */
 int powerd_setting_set(int id, int32_t value);
 
 /* What powerd keeps of the battery (key: enum powerd_state): the value read by powerd_io_start(), 0 none,

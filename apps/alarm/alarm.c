@@ -26,7 +26,7 @@ static fw89_screen *view;
 
 static bool saved(int err) {
 	if (err < 0)
-		fw89_error_show(fw89_tr("alarm.save_failed"));
+		fw89_error_show(fw89_tr(err == -ENOSPC ? "files.err_phone_full" : "alarm.save_failed"));
 	return err >= 0;
 }
 

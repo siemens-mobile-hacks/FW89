@@ -970,6 +970,12 @@ void ui_power_rest(void) {
 		lv_timer_pause(lv_anim_get_timer());
 }
 
+static int sys_power_id(int id) {
+	return id == FW89_SYSTEM_SETTING_BRIGHTNESS    ? POWERD_SET_BRIGHTNESS
+	       : id == FW89_SYSTEM_SETTING_BACKLIGHT_SECONDS ? POWERD_SET_BACKLIGHT_S
+	                                    : POWERD_SET_AUTOLOCK_S;
+}
+
 static bool powerd_in(const struct bus_msg *m) {
 	if (m->h.kind != BUS_K_EVENT)
 		return false;
@@ -1009,6 +1015,17 @@ static bool powerd_in(const struct bus_msg *m) {
 			trial_leave();
 			history_checkpoint(true);
 			ui_power_shutdown_shown(sd.restart != 0);
+			return true;
+		}
+		case POWERD_EVT_UNSAVED: {
+			struct powerd_req r;
+			memcpy(&r, m->data, sizeof(r));
+			for (int id = FW89_SYSTEM_SETTING_BRIGHTNESS; id <= FW89_SYSTEM_SETTING_AUTO_LOCK_SECONDS; id++)
+				if (sys_power_id(id) == r.id) {
+					ui_setting_event(id);
+					ui_error_show(ui_tr(
+					        r.value == -ENOSPC ? "files.err_phone_full" : "settings.save_failed"));
+				}
 			return true;
 		}
 		default:
@@ -1904,12 +1921,6 @@ void ui_setting_event(int id) {
 	deliver(&ev);
 }
 
-static int sys_power_id(int id) {
-	return id == FW89_SYSTEM_SETTING_BRIGHTNESS    ? POWERD_SET_BRIGHTNESS
-	       : id == FW89_SYSTEM_SETTING_BACKLIGHT_SECONDS ? POWERD_SET_BACKLIGHT_S
-	                                    : POWERD_SET_AUTOLOCK_S;
-}
-
 /* mediad's legacy encoding: 0 or 1 sets it, MEDIAD_LEGACY_GET reads it. */
 static int legacy_call(uint8_t value, int32_t *out) {
 	struct mediad_msg req, reply;
@@ -1921,6 +1932,7 @@ static int legacy_call(uint8_t value, int32_t *out) {
 	return ret;
 }
 
+static bool speed_held; /* fw89_system_speed_held() */
 #if defined(FW89_SGOLD_FULL)
 /* 208 MHz is outside the PMB8875's rating (doc/hw/sgold-s66-clocks.md "208 MHz"): a phone that
    stops within TRIAL_MS of applying it starts the next time at 104 MHz, the cap set back, instead
@@ -1982,10 +1994,11 @@ static bool trial_kept(void) {
 	if (fw89_storage_state() == FW89_STORAGE_RAM)
 		return false;
 #endif
+	int ret = sys_store(SYS_CPU_TRIAL, 1);
+	speed_held = ret == -ENOSPC;
 	/* lib/settings reports a value it couldn't write to a read-only /data as stored. */
 	struct statfs st;
-	return sys_store(SYS_CPU_TRIAL, 1) == 0 && statfs(FW89_VAR_SETTINGS, &st) == 0 &&
-	       st.f_fsid.val[1] != 1;
+	return ret == 0 && statfs(FW89_VAR_SETTINGS, &st) == 0 && st.f_fsid.val[1] != 1;
 }
 
 static int cpu_apply(enum cpu_level cap) {
@@ -2161,6 +2174,8 @@ int fw89_system_setting_set(enum fw89_system_setting id, int32_t value) {
 			if (value < 0 || value >= UI_LANG_COUNT)
 				return -ERANGE;
 			ret = sys_store(SYS_LANGUAGE, value);
+			if (ret < 0)
+				return ret;
 			ui_lang_set((enum ui_lang)value);
 			ui_rebuild_all();
 			break;
@@ -2168,6 +2183,8 @@ int fw89_system_setting_set(enum fw89_system_setting id, int32_t value) {
 			if (!is_bool(value))
 				return -ERANGE;
 			ret = sys_store(SYS_CLOCK_24H, value);
+			if (ret < 0)
+				return ret;
 			ui_status.h24 = value;
 			ui_status_changed();
 			break;
@@ -2200,12 +2217,16 @@ int fw89_system_setting_set(enum fw89_system_setting id, int32_t value) {
 			if (value < 0 || value > FW89_VOLUME_MAX)
 				return -ERANGE;
 			ret = sys_store(SYS_KEY_TONES, value);
+			if (ret < 0)
+				return ret;
 			sdk_audio_set_tones((unsigned)value);
 			break;
 		case FW89_SYSTEM_SETTING_KEY_CLICKS:
 			if (!is_bool(value))
 				return -ERANGE;
 			ret = sys_store(SYS_KEY_CLICKS, value);
+			if (ret < 0)
+				return ret;
 			key_clicks = value;
 			break;
 		case FW89_SYSTEM_SETTING_SLIDER_LOCK:
@@ -2237,6 +2258,8 @@ int fw89_system_setting_set(enum fw89_system_setting id, int32_t value) {
 			if (value < FW89_BATTERY_PERCENT_HIDDEN || value > FW89_BATTERY_PERCENT_INSIDE_ICON)
 				return -ERANGE;
 			ret = sys_store(SYS_BATTERY_PERCENT, value);
+			if (ret < 0)
+				return ret;
 			ui_status.battery_percent = (uint8_t)value;
 			ui_status_changed();
 			break;
@@ -2252,6 +2275,8 @@ int fw89_system_setting_set(enum fw89_system_setting id, int32_t value) {
 			bool cpu = id == FW89_SYSTEM_SETTING_CPU_WIDGET;
 			bool *flag = cpu ? &ui_status.cpu : &ui_status.ram;
 			ret = sys_store(cpu ? SYS_CPU_WIDGET : SYS_RAM_WIDGET, value);
+			if (ret < 0)
+				return ret;
 			if (*flag != (bool)value) {
 				*flag = value;
 				ui_status_changed();
@@ -2262,10 +2287,16 @@ int fw89_system_setting_set(enum fw89_system_setting id, int32_t value) {
 			enum cpu_level cap = cpu_cap(value);
 			if (cap == CPU_LEVELS)
 				return -ERANGE;
-			ret = cpu_apply(cap);
+			int32_t was = sys_int(SYS_CPU_MAX);
+			ret = sys_store(SYS_CPU_MAX, value);
 			if (ret < 0)
 				return ret;
-			ret = sys_store(SYS_CPU_MAX, value);
+			ret = cpu_apply(cap);
+			if (ret < 0) {
+				sys_store(SYS_CPU_MAX, was);
+				return ret;
+			}
+			speed_held = false;
 			break;
 		}
 		case FW89_SYSTEM_SETTING_EQUALIZER:
@@ -2309,6 +2340,10 @@ void ui_zone_network(int min, int64_t utc_min) {
 	zone_set(z);
 	ui_setting_event(FW89_SYSTEM_SETTING_TIME_ZONE_MINUTES);
 	ui_setting_event(FW89_SYSTEM_SETTING_TIME_REGION);
+}
+
+bool fw89_system_speed_held(void) {
+	return speed_held;
 }
 
 int fw89_system_setting_reset_all(void) {

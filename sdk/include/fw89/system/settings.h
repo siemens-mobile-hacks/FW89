@@ -14,6 +14,10 @@ int fw89_system_setting_set(enum fw89_system_setting id, int32_t value);
    reset). */
 int fw89_system_setting_reset_all(void);
 
+/* SGOLD: the phone started at 104 MHz because its full memory couldn't keep the mark that guards a
+   start at 208 MHz, and no speed has been chosen since. */
+bool fw89_system_speed_held(void);
+
 #ifdef __cplusplus
 }
 #endif
