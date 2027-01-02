@@ -18,7 +18,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static bool front = true, card_there = true;
+static bool front = true, card_there = true, told;
 static fw89_event_callback card_event;
 static void (*cancelled)(fw89_screen *s); /* of the progress dialog */
 
@@ -42,6 +42,13 @@ bool fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *
 }
 bool fw89_device_has_card_slot(void) {
 	return true;
+}
+const char *fw89_card_missing(bool named, const char **hint) {
+	(void)named, (void)hint;
+	return card_there ? NULL : "missing";
+}
+void fw89_card_missing_show(void) {
+	told = true;
 }
 const char *fw89_path_file_name(const char *path) {
 	const char *s = strrchr(path, '/');
@@ -160,6 +167,12 @@ static void test_card_goes(bool behind) {
 	CHECK(at("drives"));
 	front = true;
 	fw89_screen_rebuild(the_app.top);
+	struct fw89_row r = {0};
+	drives_row(the_app.top, 1, &r);
+	CHECK(r.dimmed && !strcmp(r.second_line, "missing"));
+	told = false;
+	the_app.top->def->row_chosen(the_app.top, 1);
+	CHECK(told && at("drives"));
 	card(true);
 	read_card();
 	CHECK(at("folder") && the_app.top->rows == 2);

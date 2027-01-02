@@ -526,8 +526,20 @@ static const char *const setting_hints[] = {"files.restore_hint", "files.screen_
 static const char *const fields[] = {
         "files.name_label", "files.extension", "files.size", "files.modified"};
 static const char *const directions[] = {"files.ascending", "files.descending"};
-static unsigned setting(unsigned i) {
-	return i >= CARD && !fw89_device_has_card_slot() ? i + 1 : i;
+static bool has_setting(unsigned i) {
+	return i == CONFIG ? files_drive_ready(DRIVE_CONFIG) : i != CARD || fw89_device_has_card_slot();
+}
+static unsigned settings_count(void) {
+	unsigned n = 0;
+	for (unsigned i = 0; i < NSETTINGS; i++)
+		n += has_setting(i);
+	return n;
+}
+static unsigned setting(unsigned row) {
+	unsigned i = 0;
+	while (!has_setting(i) || row--)
+		i++;
+	return i;
 }
 static void form_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct files_form *a = editing(s);
@@ -588,7 +600,7 @@ static void form_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static void form_build(fw89_screen *s) {
 	struct files_form *a = editing(s);
 	fw89_screen_set_title(s, tr(a->mode));
-	unsigned n = a->mode == SORT ? 3 + !!a->mask[0] : NSETTINGS - !fw89_device_has_card_slot();
+	unsigned n = a->mode == SORT ? 3 + !!a->mask[0] : settings_count();
 	fw89_screen_set_list(s, n, FW89_ROW_DOUBLE, form_row, 0);
 	fw89_screen_set_softkeys(s, fw89_tr("files.save"), FW89_ICON_CHECK, fw89_tr("ui.cancel"));
 }

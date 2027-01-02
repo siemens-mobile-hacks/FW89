@@ -99,6 +99,18 @@ int fw89_editor_get_text(fw89_screen *s, char *buf, size_t len) {
 fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_definition *def, void *ctx) {
 	return fw89_editor_push(app, def, ctx);
 }
+static bool at_start;
+void fw89_editor_go_to_start(fw89_screen *s) {
+	CHECK(s == the_app.top);
+	at_start = true;
+}
+static uint8_t card_state = FW89_CARD_MOUNTED;
+const char *fw89_card_missing(bool named, const char **hint) {
+	CHECK(!named);
+	if (hint)
+		*hint = "hint";
+	return card_state == FW89_CARD_MOUNTED ? NULL : card_state == FW89_CARD_FAILED ? "unreadable" : "missing";
+}
 /* Without one there is no file of the app's own: nothing is kept between two files. */
 static const char *own_dir, *large_dir;
 int fw89_app_path_of(const char *id, const char *name, char *out, size_t cap) {
@@ -140,8 +152,10 @@ static int end_update(fw89_file_update *u, bool keep) {
 	free(u);
 	return err;
 }
+static int commit_error;
 int fw89_file_update_commit(fw89_file_update *u) {
-	return end_update(u, true);
+	int err = end_update(u, !commit_error);
+	return commit_error ? commit_error : err;
 }
 void fw89_file_update_cancel(fw89_file_update *u) {
 	end_update(u, false);
@@ -206,6 +220,7 @@ static struct viewer *v;
 
 static void card(int state) {
 	struct fw89_event ev = {.type = FW89_EVENT_CARD};
+	card_state = (uint8_t)state;
 	ev.data.card.state = state;
 	card_event(&ev, card_ctx);
 }
@@ -280,7 +295,11 @@ static void test_next_file(const char *dir) {
 	CHECK(!sheet_title[0] && viewing(a));
 
 	/* Stay: the text goes on in its editor and is saved in its file. */
+	options(v);
+	CHECK(!strstr(sheet_items, "extras.undo") && strstr(sheet_items, "|tools.edit|viewer.go_offset|"));
+	at_start = false;
 	edit_text(a, "first, longer");
+	CHECK(at_start);
 	open_over(arg);
 	CHECK(!strcmp(sheet_items, "files.save|contacts.discard_ok|"));
 	sheet_chosen(the_app.top, -1);
@@ -292,7 +311,9 @@ static void test_next_file(const char *dir) {
 	/* What the save replaced is a large file of the app's, until it is undone. */
 	snprintf(undo, sizeof(undo), "%s/undo0", large);
 	CHECK(holds(undo, "first"));
-	undo_edit(v);
+	options(v);
+	CHECK(strstr(sheet_items, "|tools.edit|extras.undo|viewer.go_offset|ui.no_wrap|"));
+	sheet_chosen(the_app.top, 9);
 	CHECK(viewing(a) && holds(a, "first") && access(undo, F_OK));
 
 	/* Save, then the other file, to edit or to read. */
@@ -321,6 +342,16 @@ static void test_next_file(const char *dir) {
 	open_over(b);
 	sheet_chosen(the_app.top, 1);
 	CHECK(viewing(b) && holds(a, "another's"));
+
+	/* No room: that is said, and the text stays. */
+	edit_text(a, "mine");
+	open_over(b);
+	commit_error = -ENOSPC;
+	sheet_chosen(the_app.top, 0);
+	commit_error = 0;
+	CHECK(!strcmp(last_error, "files.err_phone_full") && editing(a) && holds(a, "another's"));
+	open_over(b);
+	sheet_chosen(the_app.top, 1);
 
 	/* A large file is saved in steps. */
 	char start[32];
@@ -379,7 +410,7 @@ int main(int argc, char **argv) {
 		CHECK(top > 0 && v->fd >= 0);
 		app->pause(&the_app);
 		card(FW89_CARD_NONE);
-		CHECK(v->fd < 0 && !strcmp(shown, "files.no_card"));
+		CHECK(v->fd < 0 && !strcmp(shown, "missing") && !strcmp(hint, "hint"));
 		CHECK(!view_key(v->s, &right));
 		card(FW89_CARD_NONE);
 		shown[0] = 0;

@@ -27,6 +27,8 @@ struct archive_result {
 	struct member *members; /* ARCHIVE_LIST's; the caller's to free */
 	unsigned count;
 	char dest[512]; /* ARCHIVE_EXTRACT's new folder */
+	unsigned damaged; /* files left out of it, and the first of them */
+	char first_damaged[256];
 };
 
 /* NULL with *err set when it can't start. */

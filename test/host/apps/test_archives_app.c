@@ -65,6 +65,15 @@ int fw89_archive_read(const char *path, const char *dest, int index,
 	}
 	if (dest)
 		card_kept = card_open;
+	if (strstr(path, "invalid"))
+		return -EINVAL;
+	if (dest && strstr(path, "hurt")) {
+		visitor(ctx, "dir/first", 0);
+		visitor(ctx, "dir/first", -4);
+		if (strstr(path, "twice"))
+			visitor(ctx, "other", -4);
+		return -EBADMSG;
+	}
 	if (strstr(path, "many"))
 		return -EFBIG;
 	return dest ? -EIO : visitor(ctx, "a", 1);
@@ -83,6 +92,11 @@ int fw89_archive_zip(const char *path, bool (*cancel)(void *ctx), void *ctx) {
 int fw89_format_file_size(uint64_t bytes, char *buf, size_t len) {
 	snprintf(buf, len, "%u", (unsigned)bytes);
 	return 0;
+}
+
+const char *fw89_trn(const char *key, long n, char *buf, size_t len) {
+	snprintf(buf, len, "%ld %s", n, key);
+	return buf;
 }
 
 const char *fw89_app_translate(fw89_app *app, const char *key) {
@@ -240,6 +254,24 @@ int main(void) {
 	app->open(&the_app, "/data/many.zip");
 	finish();
 	CHECK(d->err == -EFBIG && !strcmp(empty_line, "documents.too_many"));
+	app->open(&the_app, "/data/invalid.zip");
+	finish();
+	CHECK(!strcmp(empty_line, "documents.error") && !strcmp(empty_hint, "documents.damaged"));
+
+	/* What is damaged of it: how many, and the first. */
+	app->open(&the_app, "/data/hurt.zip");
+	finish();
+	d->index = -1;
+	strcpy(d->at, "/data");
+	start(d, ARCHIVE_EXTRACT);
+	finish();
+	CHECK(!strcmp(dialog_text, "1 documents.damaged_files\ndir/first"));
+	app->open(&the_app, "/data/hurt twice.zip");
+	finish();
+	d->index = -1;
+	start(d, ARCHIVE_EXTRACT);
+	finish();
+	CHECK(!strcmp(dialog_text, "2 documents.damaged_files\ndocuments.first_damageddir/first"));
 
 	/* Nor does an extraction that can't start hide the list. */
 	app->open(&the_app, "/data/b.zip");

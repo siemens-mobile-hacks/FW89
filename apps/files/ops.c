@@ -105,15 +105,6 @@ static void add_line(char *text, size_t len, const char *line) {
 	snprintf(text + n, len - n, "%s%s", n ? "\n" : "", line);
 }
 
-static void result_dialog(const struct files_op *o, const char *title, const char *text) {
-	struct fw89_dialog d = {.icon = FW89_ICON_WARNING,
-	        .tone = FW89_DIALOG_WARNING,
-	        .title = title,
-	        .text = text,
-	        .dismiss_label = fw89_tr("ui.ok")};
-	fw89_dialog_show(o->from, &d);
-}
-
 static const char *op_cant(int kind) {
 	return kind == FOP_COPY   ? "files.cant_copy"
 	       : kind == FOP_MOVE ? "files.cant_move"
@@ -155,7 +146,7 @@ static void show_part(const struct files_op *o, const struct fop_progress *p) {
 	if (p->old_left[0])
 		add_line(text, sizeof(text),
 		        files_subst(line, sizeof(line), "files.old_left", "name", p->old_left));
-	result_dialog(o, fw89_tr(err == -ECANCELED ? "files.stopped" : op_cant(o->kind)), text);
+	files_warn(o->from, fw89_tr(err == -ECANCELED ? "files.stopped" : op_cant(o->kind)), text);
 }
 
 /* What a copy or move came to: a toast when all of it is done, else a dialog with what is where. */
@@ -223,7 +214,7 @@ static void show_result(const struct files_op *o, const struct fop_progress *p) 
 			add_line(line, sizeof(line), text);
 		fw89_toast_show(line, FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
 	} else {
-		result_dialog(o, title, text);
+		files_warn(o->from, title, text);
 	}
 }
 
@@ -376,10 +367,11 @@ bool files_busy(struct files *f) {
 	return f->op.op != NULL;
 }
 
-/* DST is where it is to go (fop_start_list), or NULL. CANT is the title of an error. */
+/* DST is where it is to go (fop_start_list), or NULL. KIND is what it is for: FOP_SCAN for Info. */
 static void scan_list(fw89_screen *s, struct fop_list *list, const char *dst, files_scanned done,
-        const char *cant) {
+        int kind) {
 	struct files *f = files_of(s);
+	const char *cant = kind == FOP_SCAN ? "files.info_title" : op_cant(kind);
 	char first[FOP_PATH_MAX], count[48];
 	if (files_busy(f))
 		return;
@@ -402,17 +394,22 @@ static void scan_list(fw89_screen *s, struct fop_list *list, const char *dst, fi
 	        .cant = cant,
 	        .list = fop_list_hold(list)};
 	strcpy(f->op.src, first);
-	fw89_progress_dialog_show(s, FW89_ICON_FOLDER_OPEN, fw89_tr("files.info_title"), op_cancelled);
+	fw89_progress_dialog_show(s, FW89_ICON_FOLDER_OPEN,
+	        fw89_tr(kind == FOP_COPY     ? "files.copy"
+	                : kind == FOP_MOVE   ? "files.move"
+	                : kind == FOP_DELETE ? "files.delete"
+	                                     : "files.info_title"),
+	        op_cancelled);
 	fw89_progress_update(s,
 	        list->n > 1 ? fw89_trn("files.items", (int)list->n, count, sizeof(count))
 	                    : fop_list_name(list, 0),
 	        "…", 0, NULL);
 }
 
-static void scan_folder(fw89_screen *s, const char *path, files_scanned done, const char *cant) {
+static void scan_folder(fw89_screen *s, const char *path, files_scanned done, int kind) {
 	struct fop_list *list = fop_list_of(path, true);
 	if (list)
-		scan_list(s, list, NULL, done, cant);
+		scan_list(s, list, NULL, done, kind);
 	fop_list_put(list);
 }
 
@@ -665,19 +662,35 @@ static fw89_screen *pick_over(fw89_screen *s) {
 	return from;
 }
 
+static void pick_failed(fw89_screen *s, int err, int drive) {
+	const char *cant = pick_cant(pick_of(s));
+	files_error(pick_over(s), cant, err, drive);
+}
+
+/* The card was taken out after "Copy here". The picker shows the drives then: at is empty, dst isn't. */
+static bool pick_gone(fw89_screen *s) {
+	int to = files_drive_of(pick_of(s)->dst);
+	if (files_drive_ready(to))
+		return false;
+	pick_failed(s, -ENODEV, to);
+	return true;
+}
+
 static void replace_first(fw89_screen *s, bool left) {
 	struct files_pick *p = pick_of(s);
-	if (left)
-		op_start(s, p->from, p->kind, p->list, p->dst, FOP_REPLACE_FIRST, &p->scan);
-	else
+	if (!left)
 		pick_over(s);
+	else if (!pick_gone(s))
+		op_start(s, p->from, p->kind, p->list, p->dst, FOP_REPLACE_FIRST, &p->scan);
 }
 
 /* Starts the copy or move if there is room for it. */
 static void pick_start(fw89_screen *s, enum fop_onto onto) {
 	struct files_pick *p = pick_of(s);
 	uint64_t avail, total, bsize;
-	int to = files_drive_of(p->at);
+	int to = files_drive_of(p->dst);
+	if (pick_gone(s))
+		return;
 	bool rename_only = p->kind == FOP_MOVE && files_drive_of(p->src) == to;
 	if (!rename_only && files_space(to, &avail, &total, &bsize)) {
 		struct fop_scan extra = p->scan;
@@ -709,16 +722,13 @@ static void pick_start(fw89_screen *s, enum fop_onto onto) {
 	op_start(s, p->from, p->kind, p->list, p->dst, onto, &p->scan);
 }
 
-static void pick_failed(fw89_screen *s, int err, int drive) {
-	const char *cant = pick_cant(pick_of(s));
-	files_error(pick_over(s), cant, err, drive);
-}
-
 static void pick_keep_both(fw89_screen *s) {
 	struct files_pick *p = pick_of(s);
-	int err = fop_unique(p->at, fw89_path_file_name(p->src), p->src_dir, p->dst, sizeof(p->dst));
+	char dir[FOP_PATH_MAX];
+	snprintf(dir, sizeof(dir), "%.*s", (int)fw89_path_parent_length(p->dst), p->dst);
+	int err = fop_unique(dir, fw89_path_file_name(p->src), p->src_dir, p->dst, sizeof(p->dst));
 	if (err)
-		pick_failed(s, err, files_drive_of(p->at));
+		pick_failed(s, err, files_drive_of(dir));
 	else
 		pick_start(s, FOP_REFUSE);
 }
@@ -783,9 +793,9 @@ static bool same_path(const char *a, const char *b) {
 
 static void pick_scanned(fw89_screen *s, const char *path, const struct fop_scan *scan) {
 	struct files_pick *p = pick_of(s);
-	if (!p->at[0] || strcmp(path, p->src))
+	if (strcmp(path, p->src) || pick_gone(s))
 		return;
-	int to = files_drive_of(p->at);
+	int to = files_drive_of(p->dst);
 	p->scan = *scan;
 	p->there = files_of(s)->there;
 	if (scan->name_max > files_name_max(to))
@@ -833,7 +843,7 @@ static void pick_here(fw89_screen *s) {
 	}
 	if (p->list->n > 1) {
 		strcpy(p->dst, p->at);
-		scan_list(s, p->list, p->dst, pick_scanned, pick_cant(p));
+		scan_list(s, p->list, p->dst, pick_scanned, p->kind);
 		return;
 	}
 	if (snprintf(p->dst, sizeof(p->dst), "%s/%s", p->at, fw89_path_file_name(p->src)) >=
@@ -842,7 +852,7 @@ static void pick_here(fw89_screen *s) {
 		return;
 	}
 	if (p->src_dir || p->list->clipboard) {
-		scan_list(s, p->list, p->dst, pick_scanned, pick_cant(p));
+		scan_list(s, p->list, p->dst, pick_scanned, p->kind);
 		return;
 	}
 	int err = fop_look(p->src, p->dst, &scan, &files_of(s)->there);
@@ -915,6 +925,11 @@ void files_push_picker(fw89_screen *from, int kind, struct fop_list *list) {
 
 void files_pick_at(fw89_screen *s, int kind, struct fop_list *l, const char *path) {
 	struct files *f = files_of(s);
+	int drive = files_drive_of(path);
+	if (!files_drive_ready(drive)) {
+		files_error(s, op_cant(kind), -ENODEV, drive);
+		return;
+	}
 	files_push_picker(s, kind, l);
 	if (f->front == s || !f->front)
 		return;
@@ -1334,7 +1349,11 @@ static bool edit_done(fw89_screen *s, const char *text, const char **why, void *
 		return false;
 	}
 	int r;
-	if (ed->old[0]) {
+	if (!files_drive_ready(files_drive_of(ed->dir))) {
+		/* Under the mount point of a card that is gone it would be made in RAM. */
+		errno = ENODEV;
+		r = -1;
+	} else if (ed->old[0]) {
 		path_of(from, sizeof(from), ed->dir, ed->old);
 		r = rename(from, to);
 	} else if (ed->file) {
@@ -1477,7 +1496,7 @@ static void send_ended(fw89_screen *s, int result) {
 		of_n(text, sizeof(text), "files.part_sent", sent, n);
 		snprintf(text + strlen(text), sizeof(text) - strlen(text), " %s\n%s",
 		        fw89_tr("files.still_marked"), name);
-		result_dialog(&o, fw89_tr(why), text);
+		files_warn(o.from, fw89_tr(why), text);
 	}
 }
 
@@ -1667,6 +1686,11 @@ static bool archive_name(fw89_screen *s, const char *text, const char **why, voi
 		return false;
 	}
 	struct stat st;
+	int drive = files_drive_of(ed->dir);
+	if (!files_drive_ready(drive)) {
+		*why = files_error_text(dest, sizeof(dest), -ENODEV, drive);
+		return false;
+	}
 	if (stat(ed->dir, &st)) {
 		*why = fw89_tr("files.err_gone");
 		return false;
@@ -1829,15 +1853,20 @@ static const char *const attrs[] = {
         "files.attr_ro", "files.attr_h", "files.attr_s", "files.attr_a"};
 static void attr_choose(fw89_screen *s, int index) {
 	struct files *f = files_of(s);
+	bool one = f->dialog_list->n == 1, file = one && !f->has_dirs;
 	if (index < 0)
 		return;
 	if ((unsigned)index < f->bit_count) {
 		unsigned bit = bits[index];
+		/* A single file is only ever switched; what a folder has needn't be what is in it. */
 		if (f->set & bit) {
 			f->set &= ~bit;
-			f->clear |= bit;
+			if (!file)
+				f->clear |= bit;
 		} else if (f->clear & bit)
 			f->clear &= ~bit;
+		else if (file && f->attributes & bit)
+			f->clear |= bit;
 		else
 			f->set |= bit;
 	} else if ((unsigned)index == f->bit_count || index == (int)f->bit_count + 1) {
@@ -1860,8 +1889,11 @@ static void attr_choose(fw89_screen *s, int index) {
 	const char *items[6];
 	unsigned n = f->bit_count;
 	for (unsigned k = 0; k < n; k++) {
+		bool on = ((f->attributes | f->set) & ~f->clear) & bits[k];
+		bool as_is = one && !((f->set | f->clear) & bits[k]);
 		snprintf(buf[k], sizeof(buf[k]), "%s  %s", fw89_tr(attrs[k]),
-		        fw89_tr(f->set & bits[k]     ? "files.attr_set"
+		        fw89_tr(file || as_is        ? (on ? "music.on" : "music.off")
+		                : f->set & bits[k]   ? "files.attr_set"
 		                : f->clear & bits[k] ? "files.attr_clear"
 		                                     : "files.attr_keep"));
 		items[k] = buf[k];
@@ -1890,6 +1922,7 @@ static void attributes(fw89_screen *s) {
 		fop_list_put(l);
 		return;
 	}
+	f->attributes = (unsigned)value;
 	f->set = f->clear = 0;
 	f->bit_count = mask & FW89_ATTR_HIDDEN ? 4 : 1;
 	f->has_dirs = d->marked ? files_marked_dirs(d) : e->dir;
@@ -2013,7 +2046,7 @@ static void marked_chosen(fw89_screen *s, uint8_t option) {
 			break;
 		case OPT_DELETE:
 			ask_list(f, list);
-			scan_list(s, list, NULL, ask_delete_marked, "files.cant_delete");
+			scan_list(s, list, NULL, ask_delete_marked, FOP_DELETE);
 			break;
 		case OPT_INSTALL:
 			files_install(s, list);
@@ -2023,7 +2056,7 @@ static void marked_chosen(fw89_screen *s, uint8_t option) {
 			break;
 		default:
 			ask_list(f, list);
-			scan_list(s, list, NULL, show_marked_info, "files.info_title");
+			scan_list(s, list, NULL, show_marked_info, FOP_SCAN);
 			break;
 	}
 	fop_list_put(list);
@@ -2082,7 +2115,7 @@ static void option_chosen(fw89_screen *s, int index) {
 			break;
 		case OPT_DELETE:
 			if (e->dir)
-				scan_folder(s, path, ask_delete, "files.cant_delete");
+				scan_folder(s, path, ask_delete, FOP_DELETE);
 			else
 				ask_delete(s, path, NULL);
 			break;
@@ -2308,7 +2341,7 @@ static void show_info(fw89_screen *from, const char *path, const struct fop_scan
 	struct fop_scan scan = {.bytes = (uint64_t)st.st_size, .files = 1};
 	if (dir && !result) {
 		free(in);
-		scan_folder(from, path, show_info, "files.info_title");
+		scan_folder(from, path, show_info, FOP_SCAN);
 		return;
 	}
 	if (dir)

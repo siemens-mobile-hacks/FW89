@@ -1,0 +1,240 @@
+# SPDX-License-Identifier: MIT
+# Files without the card (doc/ui/README.md, "File manager"): why it is missing, and what was begun
+# before it went, on the drives of test/host/ui/disk_model.c (host only: ctest
+# ui.files_gone.<board>).
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+ui disk many
+# --- Can't be read, shared with a PC, not there: on the drive, when it is asked for and in its folder
+ui app-open files
+expect files/drives
+card failed
+text @files.card_failed_short
+shot drives-failed
+key 4
+expect files/drives+error
+shot failed
+key soft_right
+usb connected
+card removed
+text @usb.card
+key 4
+expect files/drives+error
+shot shared
+key soft_right
+usb off
+card mounted
+card removed
+text @files.not_inserted
+key 4
+expect files/drives+toast
+text @files.insert_card
+wait 3000
+card mounted
+key 4
+expect files/folder
+card failed
+text @files.card_failed
+text @files.card_failed_hint
+shot folder-failed
+usb connected
+card removed
+text @usb.card
+text @usb.card_hint
+usb off
+card mounted
+card removed
+text @files.no_card
+# --- A name typed while the card goes: nothing is made under its mount point
+card mounted
+ui files option /card/Many/a.txt ui.select
+key soft_right
+key 7
+expect files/editor
+key 2
+wait 1200
+card removed
+key soft_left
+expect files/folder+dialog
+text @files.cant_create
+text @files.err_removed
+shot new-folder
+key soft_right
+ui disk none /card/Many/A
+card mounted
+key 7:long
+expect files/editor
+key 9
+wait 1200
+usb connected
+card removed
+key soft_left
+expect files/folder+dialog
+text @files.cant_create_file
+text @usb.card
+key soft_right
+usb off
+ui disk none /card/Many/W.txt
+card mounted
+ui files option /card/Many/a.txt files.rename
+expect files/editor
+key 2
+wait 1200
+card removed
+key soft_left
+expect files/folder+dialog
+text @files.cant_rename
+text @files.err_removed
+key soft_right
+ui disk has /card/Many/a.txt new_a
+# --- The question of a paste, and the name of a ZIP
+card mounted
+ui files option /data/note.txt ui.select
+key soft_right
+key 5
+wait 3000
+ui files option /card/Many/a.txt ui.select
+key soft_right
+key send
+expect files/folder+dialog
+card removed
+key soft_left
+expect files/folder+dialog
+text @files.cant_copy
+text @files.err_removed
+key soft_right
+ui disk none /card/Many/note.txt
+card mounted
+ui files option /data/note.txt files.copy
+key left
+key down
+key center                      # Memory card, where the name is taken
+key soft_left
+expect files/copy-to+sheet
+card removed
+key 2                           # Keep both
+expect files/copy-to+dialog
+text @files.cant_copy
+text @files.err_removed
+key soft_right
+key soft_right
+card mounted
+ui files option /data/note.txt files.copy
+key left
+key down
+key center
+key soft_left
+expect files/copy-to+sheet
+card removed
+key 1                           # Replace
+expect files/copy-to+dialog
+text @files.err_removed
+key soft_right
+key soft_right
+ui disk has /card/note.txt new_note
+ui disk none /card/note_(2).txt
+# The same with the question about a full card, and while a folder is counted
+card mounted
+ui disk tree
+ui disk space card 30
+ui files option /data/Big files.copy
+key left
+key down
+key center
+key soft_left
+until disk settled
+key 2                           # Replace
+expect files/copy-to+dialog
+card removed
+key soft_left
+expect files/copy-to+dialog
+text @files.err_removed
+key soft_right
+key soft_right
+ui disk space card -
+ui disk many
+card mounted
+ui files option /data/Trips files.copy
+key left
+key down
+key center
+ui disk hold 1
+key soft_left
+expect files/copy-to+progress
+card removed
+ui disk hold 0
+until disk settled
+expect files/copy-to+dialog
+text @files.err_removed
+key soft_right
+key soft_right
+card mounted
+ui files option /card/Many/a.txt ui.select
+key soft_right
+key 1:long
+key down
+key down
+key center                      # Create ZIP
+expect files/folder+sheet
+key center
+expect files/editor
+card removed
+key soft_left
+expect files/editor+error
+text @files.err_removed
+key soft_right
+key soft_right
+# --- Stopped while another app is in front: said there
+card mounted
+ui disk many
+ui files option /card/Many/Sub files.copy
+key left
+key left
+key center                      # Phone
+ui disk hold 1
+key soft_left
+expect files/copy-to+progress
+key app_switcher
+expect switcher
+key end
+expect home
+ui disk fail write 1
+ui disk hold 0
+await home+error
+shot behind
+key soft_right
+expect home
+ui disk fail write 0
+ui disk none /data/Sub/s1.txt
+ui app-open files
+expect files/folder
+# --- Counting before the question about a folder is part of deleting it
+key soft_right
+ui disk hold 1
+ui files option /card/Many files.delete
+expect files/folder+progress
+text @files.delete
+ui disk hold 0
+until disk settled
+expect files/folder+dialog
+key soft_right
+# --- Attributes: what a file has now, and a press switches it
+ui files option /card/Many/d.txt files.attributes
+expect files/folder+sheet
+shot attributes
+key center
+shot attributes-off
+key soft_right
+ui files option /card/Many/Sub files.attributes
+shot attributes-folder
+key center
+shot attributes-folder-set
+key soft_right
+# --- No drive Config: nothing to show or hide
+key soft_left
+key up
+key center
+expect files/settings
+key down
+key down
+shot settings

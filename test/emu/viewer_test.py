@@ -84,8 +84,7 @@ class Run(files_test.Run):
         if op == 'edit':
             data = EDIT_FILE
             if arg == 'saved':
-                # The first 192 lines occupy 768 bytes in the editor with LF line endings.
-                data = data[:960] + b'a' + data[960:]
+                data = b'A' + data
             got = self.cmd('card sum /card/Text/stream.txt', r'card: (sum|FAIL)[^\n]*\n') or ''
             want = f'card: sum {len(data)} {zlib.crc32(data):08X} us '
             return want in got or self.fail(where, f'stream.txt: {got}, want {want}')

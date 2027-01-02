@@ -12,6 +12,7 @@
 
 #include <fw89/system/jars.h>
 #include <fw89/system/store.h>
+#include <fw89/system/usb.h>
 
 #include "install.h"
 
@@ -133,7 +134,7 @@ const char *files_error_text(char *buf, size_t len, int err, int drive) {
 	char n[16];
 	/* ENODEV: storaged took the card away before the UI heard of it. */
 	if ((drive == DRIVE_CARD && !files_drive_ready(DRIVE_CARD)) || err == -ENODEV)
-		return fw89_tr("files.err_removed");
+		return fw89_tr(fw89_usb_has_card() ? "usb.card" : "files.err_removed");
 	switch (err) {
 		case -ENOSPC:
 			return fw89_tr(drive == DRIVE_CARD ? "files.err_card_full" : "files.err_phone_full");
@@ -163,14 +164,24 @@ const char *files_error_text(char *buf, size_t len, int err, int drive) {
 	}
 }
 
-void files_error(fw89_screen *s, const char *title_key, int err, int drive) {
-	char buf[96];
+void files_warn(fw89_screen *s, const char *title, const char *text) {
 	struct fw89_dialog d = {.icon = FW89_ICON_WARNING,
 	        .tone = FW89_DIALOG_WARNING,
-	        .title = fw89_tr(title_key),
-	        .text = files_error_text(buf, sizeof(buf), err, drive),
+	        .title = title,
+	        .text = text,
 	        .dismiss_label = fw89_tr("ui.ok")};
-	fw89_dialog_show(s, &d);
+	char both[1000];
+	if (!files_of(s)->away) {
+		fw89_dialog_show(s, &d);
+		return;
+	}
+	snprintf(both, sizeof(both), "%s\n%s", title, text);
+	fw89_error_show(both);
+}
+
+void files_error(fw89_screen *s, const char *title_key, int err, int drive) {
+	char buf[96];
+	files_warn(s, fw89_tr(title_key), files_error_text(buf, sizeof(buf), err, drive));
 }
 
 /* --- File types ----------------------------------------------------------------------------- */
@@ -342,6 +353,7 @@ static void files_resume(fw89_app *app) {
 	struct files *f = fw89_app_data(app);
 	struct fw89_status st;
 	fw89_status_get(&st);
+	f->away = false;
 	f->card = st.card;
 	if (f->other)
 		f->other->stale = true;
@@ -354,7 +366,9 @@ static void files_resume(fw89_app *app) {
 
 /* Also when the phone switches off with Files in front. */
 static void files_pause(fw89_app *app) {
-	files_prefs_save(fw89_app_data(app));
+	struct files *f = fw89_app_data(app);
+	f->away = true;
+	files_prefs_save(f);
 }
 
 static void files_destroy(fw89_app *app) {

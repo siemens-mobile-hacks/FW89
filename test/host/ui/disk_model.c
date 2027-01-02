@@ -16,6 +16,7 @@
  *   space DRIVE KIB   what is free on phone or card; "-" as much as needed
  *   fail WHAT N       the Nth write (or unlink, rename, list: an entry of a folder) from now fails,
  *                     writes with "no room"; 0: none
+ *   hold 1|0          a worker waits before its next write or folder, or goes on
  *   has PATH TEXT     the file holds TEXT; none PATH: nothing is there (_ is a space in all)
  *   bt on|off         a radio with one paired phone that takes files; bt hold N: its Nth transfer
  *                     stays at 0 % (0: goes on); bt decline N: is refused
@@ -32,6 +33,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,6 +51,8 @@
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t room[3]; /* 0: enough */
 static int fail_write, fail_unlink, fail_rename, fail_list;
+static atomic_bool held;
+static pthread_t ui_thread;
 
 static const char *root(void) {
 	const char *env = getenv("DISK_MODEL_DIR");
@@ -129,7 +133,12 @@ int __wrap_unlink(const char *path) {
 }
 
 ssize_t __real_write(int fd, const void *buf, size_t len);
+static void wait_held(void) {
+	while (atomic_load(&held) && !pthread_equal(pthread_self(), ui_thread))
+		usleep(1000);
+}
 ssize_t __wrap_write(int fd, const void *buf, size_t len) {
+	wait_held();
 	if (countdown(&fail_write)) {
 		errno = ENOSPC;
 		return -1;
@@ -183,6 +192,7 @@ static int by_name(const struct dirent **a, const struct dirent **b) {
 DIR *__real_opendir(const char *path);
 DIR *__wrap_opendir(const char *path) {
 	char p[1024];
+	wait_held();
 	DIR *d = __real_opendir(real(p, path));
 	if (!d || drive(path) < 0)
 		return d;
@@ -548,6 +558,11 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		pthread_mutex_lock(&lock);
 		*n = atoi(argv[2]);
 		pthread_mutex_unlock(&lock);
+		return 0;
+	}
+	if (argc == 2 && !strcmp(argv[0], "hold")) {
+		ui_thread = pthread_self();
+		atomic_store(&held, argv[1][0] == '1');
 		return 0;
 	}
 	if (argc == 3 && !strcmp(argv[0], "has"))

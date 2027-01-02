@@ -63,7 +63,6 @@ key soft_left
 key up
 key up
 key up
-key up
 key center
 @wait viewer/editor 60
 key 2

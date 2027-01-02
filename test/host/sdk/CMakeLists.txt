@@ -28,7 +28,7 @@ target_include_directories(test_sdk PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_R
 	"${FW89_ROOT}/services/mediad/src" "${FW89_ROOT}/services/audiod/src")
 target_compile_definitions(test_sdk PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 target_compile_options(test_sdk PRIVATE -g -O1 ${SDK_WARNINGS} ${SDK_SANITIZE})
-target_link_options(test_sdk PRIVATE ${SDK_SANITIZE})
+target_link_options(test_sdk PRIVATE ${SDK_SANITIZE} -Wl,--wrap=rename)
 target_link_libraries(test_sdk PRIVATE fw89_settings fw89_safefile fw89_path fw89_text fw89_bus
 	fw89_audiod fw89_mediad fw89_miniz Threads::Threads)
 add_test(NAME sdk.test_sdk COMMAND test_sdk "${CMAKE_CURRENT_BINARY_DIR}/work")

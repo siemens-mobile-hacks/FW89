@@ -6,6 +6,7 @@
  * any size opens at once and takes the same memory.
  */
 #include <fw89/system/app.h>
+#include <fw89/system/card.h>
 #include <fw89/system/ui.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -70,6 +71,7 @@ struct viewer {
 	uint64_t scan_at, match_at;
 	int scan;
 	struct edit *edit;
+	uint8_t rows_of_options[OPT_COUNT]; /* enum opt of each row of the options sheet */
 	fw89_screen *field; /* the editor of the file's text while it is open */
 	char *next;         /* viewer_open()'s argument, until the changed text there is saved or dropped */
 	fw89_app *app;
@@ -351,6 +353,7 @@ struct edit {
 	uint8_t replacement[4096];
 
 	enum edit_op op;
+	int err; /* of writing, a negative errno; 0 when the file isn't the one that was read */
 	int timer;
 	fw89_screen *screen;
 	fw89_file_update *output;
@@ -423,6 +426,7 @@ static bool new_record(struct edit *e) {
 		e->scratch = open(e->pending, O_CREAT | O_TRUNC | O_WRONLY, 0600);
 		if (e->scratch >= 0)
 			return true;
+		e->err = -errno;
 		break;
 	}
 	*e->pending = 0;
@@ -472,7 +476,7 @@ static bool check_text(struct edit *e, size_t n, size_t *consumed) {
 }
 
 static bool emit(struct edit *e, const uint8_t *p, size_t n) {
-	if (n && fw89_file_update_write(e->output, p, n))
+	if (n && (e->err = fw89_file_update_write(e->output, p, n)))
 		return false;
 	e->output_hash = checksum(e->output_hash, p, n);
 	return true;
@@ -491,8 +495,11 @@ static bool splice_block(struct edit *e, size_t n) {
 		return false;
 	if (e->op == SAVE_TEXT && last > first) {
 		size_t count = last - first;
-		if (write(e->scratch, e->block + first, count) != (ssize_t)count)
+		ssize_t put = write(e->scratch, e->block + first, count);
+		if (put != (ssize_t)count) {
+			e->err = put < 0 ? -errno : -ENOSPC;
 			return false;
+		}
 		e->removed_hash = checksum(e->removed_hash, e->block + first, count);
 	}
 	return emit(e, e->block + last, n - last);
@@ -524,22 +531,24 @@ static bool finish_edit(struct viewer *v) {
 		        .max_characters = sizeof(e->text) - 1,
 		        .done = edited};
 		v->field = fw89_prose_push(v->app, &def, v);
+		if (v->field)
+			fw89_editor_go_to_start(v->field);
 		return v->field;
 	}
 	const struct section *r = e->op == SAVE_TEXT ? &e->current : &e->undo_range;
 	if (e->input_hash != r->hash)
 		return false;
 	if (e->scratch >= 0) {
-		int err = close(e->scratch);
+		e->err = close(e->scratch) ? -errno : 0;
 		e->scratch = -1;
-		if (err)
+		if (e->err)
 			return false;
 	}
 	close_file(v);
-	int err = fw89_file_update_commit(e->output);
+	e->err = fw89_file_update_commit(e->output);
 	e->output = NULL;
 	load(v);
-	if (err)
+	if (e->err)
 		return false;
 	discard_record(e->undo);
 	if (e->op == SAVE_TEXT) {
@@ -599,12 +608,24 @@ fail:
 
 static void open_next(struct viewer *v);
 
+/* Why the file wasn't saved. */
+static const char *cant_save(const struct viewer *v) {
+	bool card = fw89_path_is_within(v->path, FW89_FOLDER_CARD);
+	const char *missing = card ? fw89_card_missing(false, NULL) : NULL;
+	int err = v->edit ? v->edit->err : 0;
+	if (missing)
+		return missing;
+	return fw89_tr(err == -ENOSPC          ? (card ? "files.err_card_full" : "files.err_phone_full")
+	               : err == -EROFS && card ? "files.err_readonly"
+	                                       : "extras.cant_save");
+}
+
 static void edit_tick(void *ctx) {
 	struct viewer *v = ctx;
 	struct edit *e = v->edit;
 	if (!edit_step(v)) {
 		forget_next(v);
-		fw89_error_show(fw89_tr(e->op == CHECK_TEXT ? "extras.cant_edit" : "extras.cant_save"));
+		fw89_error_show(e->op == CHECK_TEXT ? fw89_tr("extras.cant_edit") : cant_save(v));
 	} else if (e->timer <= 0 && e->op == SAVE_TEXT && v->next)
 		open_next(v);
 	else if (e->timer <= 0 && e->op == SAVE_TEXT)
@@ -622,6 +643,7 @@ static bool start_edit(struct viewer *v, fw89_screen *s, enum edit_op op) {
 	if (e->timer > 0 || !same_file(v))
 		return false;
 	e->op = op;
+	e->err = 0;
 	e->screen = s;
 	e->at = e->carry = 0;
 	e->input_hash = e->output_hash = e->removed_hash = 2166136261u;
@@ -634,7 +656,7 @@ static bool start_edit(struct viewer *v, fw89_screen *s, enum edit_op op) {
 		snprintf(path, sizeof(path), "%s.tmp", v->path);
 		if (stat(path, &st) == 0 || errno != ENOENT || (op == SAVE_TEXT && !new_record(e)))
 			goto fail;
-		if (fw89_file_update_begin(v->path, &e->output) < 0)
+		if ((e->err = fw89_file_update_begin(v->path, &e->output)))
 			goto fail;
 	}
 	if (v->size <= EDIT_BLOCK)
@@ -680,8 +702,10 @@ static bool edited(fw89_screen *s, const char *text, const char **why, void *con
 			e->length += written;
 		}
 	}
-	if (!start_edit(v, s, SAVE_TEXT))
+	if (!start_edit(v, s, SAVE_TEXT)) {
+		*why = cant_save(v);
 		return false;
+	}
 	/* Keep the draft open until commit. Cancel and I/O errors leave it editable. */
 	*why = NULL;
 	return e->timer <= 0;
@@ -706,12 +730,15 @@ static bool begin_edit(struct viewer *v) {
 	return start_edit(v, v->s, CHECK_TEXT);
 }
 
+static bool can_undo(const struct viewer *v) {
+	return v->edit && *v->edit->undo;
+}
+
 static void undo_edit(struct viewer *v) {
 	struct edit *e = v->edit;
-	if (!e || !*e->undo) {
-		fw89_error_show(fw89_tr("extras.no_undo"));
+	if (!can_undo(v))
 		return;
-	}
+	e->err = 0;
 	if (e->timer > 0 || e->undo_range.size != v->size)
 		goto fail;
 	int fd = open(e->undo, O_RDONLY);
@@ -731,7 +758,7 @@ static void undo_edit(struct viewer *v) {
 		fw89_screen_rebuild(v->s);
 	return;
 fail:
-	fw89_error_show(fw89_tr("extras.cant_save"));
+	fw89_error_show(cant_save(v));
 }
 
 static void open_file(struct viewer *v, const char *path, enum mode mode) {
@@ -871,7 +898,8 @@ static void view_build(fw89_screen *s) {
 	v->field = NULL;
 	fw89_title_data(s, fw89_path_file_name(v->path));
 	if (v->away) {
-		fw89_screen_set_empty_message(s, FW89_ICON_SIM_CARD, fw89_tr("files.no_card"), NULL);
+		const char *hint, *why = fw89_card_missing(false, &hint);
+		fw89_screen_set_empty_message(s, FW89_ICON_SIM_CARD, why ? why : fw89_tr("files.no_card"), hint);
 		fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
@@ -884,7 +912,7 @@ static void view_build(fw89_screen *s) {
 	if (!v->size) {
 		fw89_screen_set_empty_message(s, FW89_ICON_FILE_TEXT, fw89_tr("viewer.empty"), NULL);
 		fw89_screen_set_softkeys(s,
-		        v->hex ? NULL : fw89_tr(v->edit && *v->edit->undo ? "extras.undo" : "tools.edit"),
+		        v->hex ? NULL : fw89_tr(can_undo(v) ? "extras.undo" : "tools.edit"),
 		        FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
@@ -1130,19 +1158,19 @@ static void option_chosen(fw89_screen *s, int index) {
 	}
 }
 
-/* The sheet's title names the encoding the text is shown in: "Options · UTF-8". */
-static void text_option(fw89_screen *s, int index) {
-	if (index < 0)
-		return;
-	option_chosen(s, index == OPT_COUNT - 1   ? OPT_WRAP
-	                 : index == OPT_COUNT - 2 ? OPT_OFFSET
-	                 : index >= OPT_OFFSET    ? index + 2
-	                                          : index);
+static void row_chosen(fw89_screen *s, int index) {
+	if (index >= 0)
+		option_chosen(s, viewer_of(fw89_screen_app(s))->rows_of_options[index]);
 }
 
+/* The sheet's title names the encoding the text is shown in: "Options · UTF-8". */
 static void options(struct viewer *v) {
+	/* Up is for wrapping and Up twice for offsets. */
+	static const uint8_t text[] = {OPT_MODE, OPT_ENCODING, OPT_START, OPT_END, OPT_SIZE, OPT_COLOR,
+	        OPT_CHAPTER, OPT_SEARCH, OPT_EDIT, OPT_UNDO, OPT_OFFSET, OPT_WRAP};
+	static const uint8_t hex[] = {OPT_MODE, OPT_ENCODING, OPT_START, OPT_END, OPT_OFFSET};
 	char title[64];
-	const char *items[OPT_COUNT];
+	const char *items[OPT_COUNT], *rows[OPT_COUNT];
 	if (v->hex)
 		snprintf(title, sizeof(title), "%s", fw89_tr("ui.options"));
 	else
@@ -1159,16 +1187,15 @@ static void options(struct viewer *v) {
 	items[OPT_END] = fw89_tr("viewer.go_end");
 	items[OPT_OFFSET] = fw89_tr("viewer.go_offset");
 	items[OPT_WRAP] = fw89_tr(v->nowrap ? "ui.wrap_lines" : "ui.no_wrap");
-	if (v->hex)
-		fw89_sheet(v->s, title, items, OPT_WRAP, 0, option_chosen);
-	else {
-		/* Keep Up for wrapping and Up twice for offsets. */
-		const char *offset = items[OPT_OFFSET], *wrap = items[OPT_WRAP];
-		memmove(items + OPT_OFFSET, items + OPT_SIZE, (OPT_COUNT - OPT_SIZE) * sizeof(*items));
-		items[OPT_COUNT - 2] = offset;
-		items[OPT_COUNT - 1] = wrap;
-		fw89_sheet(v->s, title, items, OPT_COUNT, 0, text_option);
+	const uint8_t *order = v->hex ? hex : text;
+	unsigned n = 0, count = v->hex ? sizeof(hex) : sizeof(text);
+	for (unsigned i = 0; i < count; i++) {
+		if (order[i] == OPT_UNDO && !can_undo(v))
+			continue;
+		v->rows_of_options[n] = order[i];
+		rows[n++] = items[order[i]];
 	}
+	fw89_sheet(v->s, title, rows, n, 0, row_chosen);
 }
 
 static bool view_key(fw89_screen *s, const struct fw89_key *k) {
@@ -1182,7 +1209,7 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 		return false;
 	if (!v->size) {
 		if (!v->hex && k->role == FW89_KEY_ROLE_SOFT_LEFT) {
-			if (v->edit && *v->edit->undo)
+			if (can_undo(v))
 				undo_edit(v);
 			else if (!begin_edit(v))
 				fw89_error_show(fw89_tr("extras.cant_edit"));

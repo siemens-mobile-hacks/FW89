@@ -223,7 +223,10 @@ static unsigned entries;
 static int64_t bytes, entry_bytes;
 static int wrote(void *ctx, const char *name, int64_t size) {
 	(void)ctx;
-	(void)name;
+	if (size == -4) {
+		printf("%s is damaged\n", name);
+		return 0;
+	}
 	if (size <= 0) {
 		entries++;
 		bytes += entry_bytes;

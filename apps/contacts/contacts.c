@@ -9,6 +9,7 @@
 #include <fw89/system/call.h>
 #include <fw89/system/app.h>
 #include <fw89/system/bus.h>
+#include <fw89/system/card.h>
 #include <fw89/system/fs.h>
 #include <fw89/system/ui.h>
 #include <fw89/system/contacts.h>
@@ -931,10 +932,8 @@ static void list_option(fw89_screen *s, int i) {
 		struct fw89_folder_picker pick = {.title = fw89_tr("contacts.import"), .chosen = file_chosen};
 		fw89_file_pick(st->app, &pick, st);
 	} else if (i == 2) {
-		struct fw89_status status;
-		fw89_status_get(&status);
-		if (fw89_device_has_card_slot() && status.card != FW89_CARD_MOUNTED)
-			fw89_error_show(fw89_tr("contacts.need_card"));
+		if (fw89_device_has_card_slot() && fw89_card_get_state() != FW89_CARD_MOUNTED)
+			fw89_card_missing_show();
 		else if (open_transfer(st, true))
 			start(st->transfer);
 	}

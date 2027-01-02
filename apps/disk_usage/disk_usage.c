@@ -7,6 +7,7 @@
  */
 #include <fw89/system/app.h>
 #include <fw89/system/bus.h>
+#include <fw89/system/card.h>
 #include <fw89/system/fs.h>
 #include <fw89/system/ui.h>
 #include <errno.h>
@@ -513,7 +514,7 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->icon = drives[d].icon;
 	r->label = fw89_tr(drives[d].name);
 	if (!mounted(d)) {
-		r->second_line = fw89_tr("files.not_inserted");
+		r->second_line = fw89_card_missing(true, NULL);
 		r->dimmed = true;
 	} else if (fw89_fs_space(drives[d].root, &avail, &total, NULL) && total) {
 		fw89_format_size(used, sizeof(used), total - avail);
@@ -541,7 +542,7 @@ static void drives_activate(fw89_screen *s, unsigned row) {
 	if (mounted(g.shown[row]))
 		scan(g.shown[row]);
 	else
-		fw89_toast_show(fw89_tr("files.insert_card"), FW89_ICON_SIM_CARD);
+		fw89_card_missing_show();
 }
 
 static const struct fw89_screen_definition drives_def = {

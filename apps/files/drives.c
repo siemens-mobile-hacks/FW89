@@ -6,7 +6,6 @@
 #include <string.h>
 
 #include <fw89/system/store.h>
-#include <fw89/system/usb.h>
 
 #include "files.h"
 
@@ -48,7 +47,6 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char sub[64];
 	uint64_t avail, total;
-	struct fw89_status st;
 	int drive = shown[i];
 	static const char *const nums[] = {"\t0", "\t1", "\t2", "\t3", "\t4"};
 	r->number = nums[drive];
@@ -71,12 +69,8 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->usage_per_mille = (int16_t)((total - avail) * 1000 / total);
 		return;
 	}
-	fw89_status_get(&st);
 	if (drive == DRIVE_CARD) {
-		r->second_line = fw89_tr(st.card == FW89_CARD_FAILED
-		                         ? (narrow() ? "files.card_failed_short" : "files.card_failed")
-		                 : fw89_usb_has_card() ? "usb.card"
-		                                       : "files.not_inserted");
+		r->second_line = fw89_card_missing(true, NULL);
 		r->dimmed = true;
 	}
 }
@@ -95,7 +89,6 @@ static void drives_build(fw89_screen *s) {
 }
 
 static void drives_activate(fw89_screen *s, unsigned row) {
-	struct fw89_status st;
 	if (row >= nshown)
 		return;
 	int drive = shown[row];
@@ -108,12 +101,7 @@ static void drives_activate(fw89_screen *s, unsigned row) {
 		fw89_screen_rebuild(s);
 		return;
 	}
-	fw89_status_get(&st);
-	if (st.card == FW89_CARD_FAILED)
-		fw89_error_show(fw89_tr("files.card_failed"));
-	else
-		fw89_toast_show(fw89_tr(fw89_usb_has_card() ? "usb.card" : "files.insert_card"),
-		        FW89_ICON_SIM_CARD);
+	fw89_card_missing_show();
 }
 
 static void exit_done(fw89_screen *s, bool yes) {

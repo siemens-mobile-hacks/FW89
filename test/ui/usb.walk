@@ -19,7 +19,24 @@ key center
 saw usb adb-on
 usb listing percent=42 files=520
 shot listing
-# Hide goes back to what was open; the switcher brings it back, and # doesn't close it.
+# Hide goes back to what was open, also once it came back for what the PC wrote; the switcher brings it
+# back, and # doesn't close it.
+key soft_right
+expect music/probe
+usb connected
+usb saving writes=1
+expect usb/usb
+usb listing
+key soft_right
+expect music/probe
+usb connected
+usb saving writes=1
+expect usb/usb
+usb reconnecting
+usb off
+expect music/probe
+usb listing percent=42 files=520
+expect usb/usb
 key soft_right
 expect music/probe
 key app_switcher

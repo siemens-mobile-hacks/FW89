@@ -5,6 +5,7 @@
  * long, the keypad lock, volume keys and the system dialogs.
  */
 #include <fw89/system/fs.h>
+#include <fw89/system/card.h>
 #include <fw89/system/clock.h>
 #include <fw89/system/bluetooth.h>
 #include <fw89/system/ui.h>
@@ -1047,10 +1048,10 @@ int fw89_app_start(const char *id, const char *arg) {
 		page_next = page;
 		a->def->open(a, arg);
 		page_next = false;
-		/* A running app may show it on a screen that it already has. */
-		if (a->running && a->top && opening != a)
-			a->top->ret = opening;
 	}
+	/* A running app shows a screen that it already has. */
+	if (!err && a->running && a->top && opening != a)
+		a->top->ret = opening;
 	opening = outer;
 	show_front();
 	return err;
@@ -1474,12 +1475,11 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 		ui_icon(card, FW89_ICON_SIM_CARD | (ui_status.card ? FW89_ICON_FILL : 0), UI_IS_INLINE,
 		        UI_C_TEXT2);
 		uint64_t free_bytes;
-		if (ui_status.card && ui_card_free(&free_bytes))
+		const char *missing = fw89_card_missing(false, NULL);
+		if (ui_card_free(&free_bytes))
 			ui_free_text(buf, sizeof(buf), free_bytes);
 		else
-			snprintf(buf, sizeof(buf), "%s", ui_tr(ui_status.card          ? "ui.card_in"
-			                                               : fw89_usb_has_card() ? "usb.card"
-			                                                                     : "ui.no_card"));
+			snprintf(buf, sizeof(buf), "%s", missing ? missing : ui_tr("ui.card_in"));
 		ui_label(card, UI_T_CAPTION, UI_C_TEXT2, buf);
 	}
 

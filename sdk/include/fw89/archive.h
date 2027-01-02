@@ -36,7 +36,8 @@ int fw89_archive_create_zip(const char *zip_path, const char *const *sources, un
         unsigned compression_level, fw89_archive_cancel_callback canceled, void *context);
 
 /* Worker only. Creates a fresh folder. Rejects absolute paths, parent traversal and links escaping
- * it. A canceled extraction returns -ECANCELED and may leave partial output. */
+ * it. A canceled extraction returns -ECANCELED and may leave partial output. -EBADMSG: what is damaged
+ * is left out, the rest of a ZIP or RAR is there. */
 int fw89_archive_extract(const char *archive_path, const char *new_folder,
         const struct fw89_archive_extract_options *options);
 

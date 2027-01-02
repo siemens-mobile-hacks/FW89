@@ -219,7 +219,7 @@ static const char *failure(struct archives *d) {
 		case -EEXIST:
 			return translation("files.name_taken");
 		case -EINVAL:
-			return translation("documents.error");
+			return translation(d->action == ARCHIVE_PACK ? "documents.error" : "documents.damaged");
 		case -EBADMSG:
 			return translation("documents.damaged");
 		case -ENOTSUP:
@@ -343,6 +343,14 @@ static void poll_job(void *ctx) {
 		}
 		bool failed = d->err != 0;
 		const char *reason = failed ? failure(d) : NULL;
+		char text[400];
+		if (d->err == -EBADMSG && r.damaged) {
+			char count[96];
+			snprintf(text, sizeof(text), "%s\n%s%s",
+			        fw89_trn("documents.damaged_files", (int)r.damaged, count, sizeof(count)),
+			        r.damaged > 1 ? translation("documents.first_damaged") : "", r.first_damaged);
+			reason = text;
+		}
 		d->err = 0;
 		fw89_screen_rebuild(d->screen);
 		fw89_dialog_show(d->screen,
@@ -444,8 +452,7 @@ static void build(fw89_screen *s) {
 			title = "documents.password";
 		else if (d->action == ARCHIVE_LIST && d->err == -EFBIG)
 			title = "documents.too_many";
-		if (!strcmp(title, "documents.pack_failed") ||
-		        (!strcmp(title, "documents.error") && d->err != -EINVAL))
+		if (!strcmp(title, "documents.pack_failed") || !strcmp(title, "documents.error"))
 			why = failure(d);
 		fw89_screen_set_empty_message(s, FW89_ICON_WARNING, translation(title), why);
 	} else if (d->browse) {

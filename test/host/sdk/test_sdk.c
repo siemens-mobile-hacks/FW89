@@ -58,6 +58,15 @@ void jar_icons_dir(const char *dir) {
 	(void)dir;
 }
 
+static bool rename_fails; /* as on a full drive */
+int __real_rename(const char *from, const char *to);
+int __wrap_rename(const char *from, const char *to) {
+	if (!rename_fails)
+		return __real_rename(from, to);
+	errno = ENOSPC;
+	return -1;
+}
+
 static char settings_dir[512], apps_dir[512];
 
 static void rm_tree(const char *dir) {
@@ -455,6 +464,16 @@ static void test_files(void) {
 	}
 	read_file(path, NULL, buf, sizeof(buf));
 	CHECK_STR(buf, "second.");
+
+	/* No room even for the new name: nothing is left beside the old file. */
+	char left[620];
+	rename_fails = true;
+	CHECK_INT(fw89_file_replace(path, "new", 3), -ENOSPC);
+	rename_fails = false;
+	snprintf(left, sizeof(left), "%s.~fw.tmp", path);
+	CHECK(access(left, F_OK) < 0);
+	snprintf(left, sizeof(left), "%s.~fw", path);
+	CHECK(access(left, F_OK) < 0);
 
 	CHECK_INT(fw89_file_read_all(path, buf, 7), 7);
 	CHECK(!memcmp(buf, "second.", 7));

@@ -5,6 +5,7 @@
  */
 #include <fw89/system/app.h>
 #include <fw89/system/bus.h>
+#include <fw89/system/card.h>
 #include <fw89/system/fs.h>
 #include <fw89/system/device.h>
 #include <errno.h>
@@ -24,14 +25,14 @@ static const char *subst(char *buf, size_t len, const char *key, const char *v) 
 	return buf;
 }
 
-/* "12.5 MB free", or "No memory card". */
+/* "12.5 MB free", or why there is no card. */
 static const char *free_text(char *buf, size_t len, const char *dir) {
-	struct fw89_status st;
 	uint64_t bytes, total, scale = 1;
-	fw89_status_get(&st);
 	bool card = !strcmp(dir, FW89_FOLDER_CARD);
-	if ((card && st.card != FW89_CARD_MOUNTED) || !fw89_fs_space(dir, &bytes, &total, NULL)) {
-		snprintf(buf, len, "%s", fw89_tr(card ? "settings.no_card" : "settings.unknown"));
+	const char *missing = card ? fw89_card_missing(false, NULL) : NULL;
+	if (missing || !fw89_fs_space(dir, &bytes, &total, NULL)) {
+		snprintf(buf, len, "%s",
+		        missing ? missing : fw89_tr(card ? "settings.no_card" : "settings.unknown"));
 		return buf;
 	}
 	unsigned unit = 0;

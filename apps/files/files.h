@@ -14,6 +14,7 @@
 
 #include <fw89/fw89.h>
 
+#include <fw89/system/card.h>
 #include <fw89/system/fop.h>
 #include <fw89/system/store.h>
 
@@ -150,6 +151,7 @@ struct files {
 	unsigned available;
 	uint32_t prefs_stamp;
 	unsigned set, clear, bit_count;
+	unsigned attributes; /* of the entry, when it is the only one */
 	bool recursive, has_dirs;
 	char *archive_arg;
 	struct files_folder *other;
@@ -162,6 +164,7 @@ struct files {
 	uint8_t card; /* enum fw89_card_state, as last seen */
 	struct files_folder *folders;
 	fw89_screen *front;
+	bool away; /* another app is in front */
 	struct fop_scan delete_scan;
 	struct fop_there there; /* of the last scan with a destination */
 	bool confirmed_dir;
@@ -231,7 +234,9 @@ const char *files_subst(
 /* The message for an error of an operation on drive (the card's if it was involved and is gone
    now: "was removed"). */
 const char *files_error_text(char *buf, size_t len, int err, int drive);
-/* Shows an error dialog with title key on s. */
+/* A warning on s, or over everything while another app is in front. */
+void files_warn(fw89_screen *s, const char *title, const char *text);
+/* The same with title key and files_error_text(). */
 void files_error(fw89_screen *s, const char *title_key, int err, int drive);
 
 /* The type of a file by its name. */
