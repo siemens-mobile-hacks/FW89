@@ -83,6 +83,13 @@ static int first_byte(const char *path) {
 	return c;
 }
 
+/* No jar here has a name of its own. */
+int jar_info(const char *path, const char *jad, struct jar_info *out) {
+	(void)path, (void)jad;
+	memset(out, 0, sizeof(*out));
+	return 0;
+}
+
 /* A jar that starts with '-' has no icon. */
 int jar_icon(
         const char *path, const char *jad, unsigned box, uint16_t **px, uint16_t *w, uint16_t *h) {

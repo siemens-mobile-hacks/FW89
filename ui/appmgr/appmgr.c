@@ -467,20 +467,37 @@ static void unload_closed(void) {
 
 static uint32_t g_load_ms; /* the last load_package's time, for the start-time benchmark */
 
-/* Error KEY about A, by its name. */
-static void app_error(const struct fw89_app *a, const char *key) {
+/* Text KEY about A, by its name. */
+static void app_text(char *text, size_t len, const struct fw89_app *a, const char *key) {
 	const char *t = ui_tr(key), *at = strstr(t, "{name}");
+	snprintf(text, len, "%.*s%s%s", at ? (int)(at - t) : 0, t, at ? ui_tr(a->def->name) : "",
+	        at ? at + 6 : t);
+}
+
+static void app_error(const struct fw89_app *a, const char *key) {
 	char text[256];
-	snprintf(text, sizeof(text), "%.*s%s%s", at ? (int)(at - t) : 0, t,
-	        at ? ui_tr(a->def->name) : "", at ? at + 6 : t);
+	app_text(text, sizeof(text), a, key);
 	ui_error_show(text);
 }
 
-/* Not installed (D131: no package copies on the card): says so. The internet
-   store will offer it (doc/apps-store.md); a file the user opens in Files, or `install FILE` in
-   the terminal, installs or runs one meanwhile. */
+static void market_open(void) {
+	fw89_app_start("market", NULL);
+}
+
+/* ui_notice_keep() knows the notice by it. */
+static void missing_read(void) {
+}
+
+/* Not installed (D131: no package copies on the card): says so, and offers the Store where it can
+   install. */
 static int package_missing(struct fw89_app *a) {
-	app_error(a, RAM_IMAGE ? "ui.not_in_ram" : "ui.not_installed");
+	if (RAM_IMAGE || !fw89_store_available() || !app_by_id("market")) {
+		app_error(a, RAM_IMAGE ? "ui.not_in_ram" : "ui.not_installed");
+		return -ENOENT;
+	}
+	char text[256];
+	app_text(text, sizeof(text), a, "ui.in_store");
+	ui_notice_keep(NULL, text, ui_tr("market.name"), market_open, missing_read);
 	return -ENOENT;
 }
 

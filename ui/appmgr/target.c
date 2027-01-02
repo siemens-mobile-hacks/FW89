@@ -301,8 +301,9 @@ static int gone(const struct fw89_target *t, const char *key) {
 
 static int open_app(const struct fw89_target *t, const char *id) {
 	char path[64], why[160];
-	if (ui_image_app(id))
-		return ui_app_launch(id, NULL, false); /* it says itself why it can't */
+	if (ui_image_app(id)) /* it says itself why it can't */
+		/* Apps may have been left on its other list, Settings → Apps. */
+		return ui_app_launch(id, strcmp(id, "apps") ? NULL : "programs", false);
 	if (fw89_store_running()) {
 		ui_error_show(ui_tr("store.busy"));
 		return -EBUSY;

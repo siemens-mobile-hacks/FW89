@@ -55,7 +55,7 @@ def game_jar(path, n):
     rnd = random.Random(n)
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('META-INF/MANIFEST.MF', build_midlets.manifest(
-            {'MIDlet-Name': f'Game {n}', 'MIDlet-1': f'Game {n}, /i.png, a.Main'}))
+            {'MIDlet-Name': path.stem, 'MIDlet-1': f'{path.stem}, /i.png, a.Main'}))
         for k in range(400):
             z.writestr(f'a/b/C{k}.class', rnd.randbytes(256) + bytes(256))
         z.writestr('i.png', build_midlets.icon_png('tile', 64, 64))
@@ -211,8 +211,8 @@ def main():
     for n in range(KEPT):
         kind = ('tile', 'ring', 'wide')[n % 3]
         side = 16 if kind == 'ring' else 40 + n
-        small_jar(data / f'0kept-{n}.jar', f'Kept {n}', build_midlets.icon_png(kind, side, side))
-    small_jar(work / 'data/other.jar', 'Kept 1', build_midlets.icon_png('tile', 32, 32))
+        small_jar(data / f'0kept-{n}.jar', f'0kept-{n}', build_midlets.icon_png(kind, side, side))
+    small_jar(work / 'data/other.jar', '0kept-1', build_midlets.icon_png('tile', 32, 32))
     menu_layout(work / 'data/fw89var/apps/mainmenu/layout', 3, f'java:{JAVA}/icon-jad.jar', 'Icon')
     flash = work / 'flash.bin'
     uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,

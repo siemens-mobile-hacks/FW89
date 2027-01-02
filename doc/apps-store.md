@@ -481,7 +481,8 @@ in an image ([browser.md](browser.md#agave)).
 
 - **Stubs.** The image keeps a stub of each packaged app (`ui/appmgr/packaged.c`): id, name, icon
   and status line. The menu, the softkeys and `fw89_app_start` see the app as if it were built in.
-  Opening it loads `/app/bin/<id>`, or says "Not installed".
+  Opening it loads `/app/bin/<id>`, or says that it isn't installed; the left softkey then opens the
+  App store.
 - **Icons.** The Apps menu and Settings → Apps show the icon in the app's `struct fw89_app_def`, which
   the store reads from the installed record (`fw89_store_item`).
 - **Hidden apps.** Music, pictures, video, viewer, pdfviewer, archives and j2me open files or have a

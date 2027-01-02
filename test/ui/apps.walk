@@ -242,3 +242,23 @@ shot info-unused-ru
 key soft_right
 key soft_right
 cfg lang=en
+# Left there, the menu's Apps is the programs all the same.
+ui apps manage
+expect apps/packages
+key end
+expect home
+key center
+key 7
+expect apps/apps
+# A package that isn't installed: the Store has it.
+key end
+expect home
+ui model start viewer
+wait 100
+shot not-installed
+key soft_right
+expect home
+ui model start viewer
+wait 100
+key soft_left
+expect market/home

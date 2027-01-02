@@ -108,7 +108,9 @@ static void failed(fw89_screen *s, const struct jarinst *j, bool stopped) {
 	}
 	if (j->old_left[0])
 		add(text, sizeof(text), files_subst(line, sizeof(line), "files.old_left", "name", j->old_left));
-	message(s, fw89_tr(stopped ? "files.stopped" : "files.cant_install"), text);
+	message(s, fw89_tr(stopped          ? "files.stopped"
+	                   : j->installed ? "files.part_title"
+	                                  : "files.cant_install"), text);
 }
 
 static void run_chosen(fw89_screen *s, bool left) {
@@ -228,7 +230,7 @@ static void ask(fw89_screen *s) {
 			add(text, sizeof(text), fw89_tr("files.install_text"));
 	}
 	if (!text[0])
-		add(text, sizeof(text), fw89_tr("files.install_place"));
+		add(text, sizeof(text), fw89_tr(j->programs > 1 ? "files.install_places" : "files.install_place"));
 	const char *root = j->good == 1 && one->old ? one->old : j->root;
 	fw89_format_size(size, sizeof(size), bytes);
 	snprintf(meta, sizeof(meta), "%s", size);

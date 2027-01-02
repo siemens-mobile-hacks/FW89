@@ -68,8 +68,22 @@ int __wrap_mkdir(const char *path, mode_t mode) {
 	return fails() ? -1 : __real_mkdir(path, mode);
 }
 
+static fop *running;      /* while the counter is watched */
+static char counted[64]; /* its values when something was written, each once */
+
+static void look_at_counter(void) {
+	struct fop_progress p;
+	char now[16];
+	fop_get(running, &p);
+	snprintf(now, sizeof(now), "%u/%u ", (unsigned)p.index, (unsigned)p.files);
+	if (!strstr(counted, now))
+		strncat(counted, now, sizeof(counted) - strlen(counted) - 1);
+}
+
 ssize_t __real_write(int fd, const void *buf, size_t len);
 ssize_t __wrap_write(int fd, const void *buf, size_t len) {
+	if (running)
+		look_at_counter();
 	return fails() ? -1 : __real_write(fd, buf, len);
 }
 
@@ -349,6 +363,27 @@ static void test_replace(void) {
 	jarinst_put(j);
 }
 
+static int run_counted(fop *op, void *j) {
+	running = op;
+	int err = jarinst_run(op, j);
+	running = NULL;
+	return err;
+}
+
+/* One step for a program, with or without a .jad. */
+static void test_counter(void) {
+	int err;
+	clear();
+	midlet("in/a.jar", "A", "V", "1", 100);
+	text("in/a.jad", "MIDlet-Name: A\nMIDlet-Vendor: V\n");
+	midlet("in/b.jar", "B", "V", "1", 100);
+	struct jarinst *j = look("in", false, (const char *const[]){"a.jar", "b.jar", NULL});
+	counted[0] = 0;
+	fop *op = fop_start_work(j->list, run_counted, jarinst_put, jarinst_hold(j), 0, &err);
+	CHECK(op && fop_finish(op) == 0 && !strcmp(counted, "1/2 2/2 "));
+	jarinst_put(j);
+}
+
 static void test_several(void) {
 	clear();
 	midlet("in/a.jar", "A", "V", "1", 100);
@@ -451,6 +486,7 @@ int main(int argc, char *argv[]) {
 	test_names();
 	test_faults();
 	test_replace();
+	test_counter();
 	test_several();
 	for (int i = 0; i < 4 && !failures; i++)
 		test_failures(i & 1, i & 2);

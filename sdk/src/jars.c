@@ -38,6 +38,7 @@
 #define PRIORITY   20          /* SCHED_FIFO: below everything that anyone waits for */
 #define TIME_SET   946684800   /* 2000: a file from before was written with the clock not set */
 #define TIME_STEP  4           /* seconds: twice what the file systems round times to */
+#define NAMES      16          /* manifests read before the list shows their names; then twice as many */
 
 enum {
 	PHONE,
@@ -51,7 +52,7 @@ struct rec {
 	        text; /* in the text: path, title ("": the file's name) and main class, each with NUL */
 	uint8_t kind, folder;
 	uint8_t unsure; /* its .jad may change again with the same size and time: always read */
-	uint8_t zero;
+	uint8_t named;  /* the manifest was read for the title, which the .jad doesn't have */
 };
 
 struct head {
@@ -89,6 +90,11 @@ static struct {
 
 static const char *text_of(const struct jars_part *p, unsigned i) {
 	return (const char *)&p->rec[p->h.n] + p->rec[i].text;
+}
+
+static const char *title_of(const struct jars_part *p, unsigned i) {
+	const char *path = text_of(p, i);
+	return path + strlen(path) + 1;
 }
 
 static uint32_t sum(const struct head *h) {
@@ -331,10 +337,10 @@ static bool settled(uint32_t mtime, time_t now) {
 	return (time_t)mtime >= TIME_SET && (time_t)mtime < now - TIME_STEP;
 }
 
-/* The part of what was found, by path: what old says of the same files, else what their .jad does.
-   0 or a negative errno. */
-static int describe(
-        struct reading *r, const struct jars_part *old, uint32_t card, struct jars_part **out) {
+/* The part of what was found, by path: what old says of the same files, else what their .jad does,
+   and the titles of up to that many more manifests. 0 or a negative errno. */
+static int describe(struct reading *r, const struct jars_part *old, uint32_t card, unsigned names,
+        struct jars_part **out) {
 	struct reading made = {0};
 	int err = 0;
 	unsigned k = 0;
@@ -355,24 +361,39 @@ static int describe(
 		const uint32_t text = e->text;
 		*e = r->rec[i];
 		e->text = text;
-		if (old && k < old->h.n && d == 0 && same_files(&old->rec[k], e) && !old->rec[k].unsure) {
-			const char *s = text_of(old, k), *title = s + strlen(s) + 1;
-			e->kind = old->rec[k].kind;
-			err = put_text(&made, s);
-			err = err ? err : put_text(&made, title);
-			err = err ? err : put_text(&made, title + strlen(title) + 1);
-			continue;
-		}
 		struct java_jar j;
-		time_t now = time(NULL);
-		jar_describe(&j, path, NULL);
-		r->described++;
-		e->kind = j.kind;
-		e->unsure = j.unread || !settled(e->mtime, now) ||
-		            ((e->jad_size || e->jad_mtime) && !settled(e->jad_mtime, now));
-		err = put_text(&made, path);
-		err = err ? err : put_text(&made, strcmp(j.title, j.name) ? j.title : "");
-		err = err ? err : put_text(&made, j.main);
+		struct jar_info info;
+		const char *title = "", *main = "";
+		const struct rec *was =
+		        old && k < old->h.n && d == 0 && same_files(&old->rec[k], e) ? &old->rec[k] : NULL;
+		if (was) {
+			title = title_of(old, k);
+			main = title + strlen(title) + 1;
+			e->kind = was->kind;
+			e->unsure = was->unsure;
+			e->named = was->named;
+		}
+		if (!was || (was->unsure && !names)) {
+			time_t now = time(NULL);
+			jar_describe(&j, path, NULL);
+			r->described++;
+			e->kind = j.kind;
+			e->unsure = j.unread || !settled(e->mtime, now) ||
+			            ((e->jad_size || e->jad_mtime) && !settled(e->jad_mtime, now));
+			e->named &= !j.titled;
+			if (!e->named)
+				title = j.titled ? j.title : "";
+			main = j.main;
+		}
+		if (names && !title[0] && !e->named) {
+			names--;
+			err = jar_info(path, NULL, &info) == -ENOMEM ? -ENOMEM : 0;
+			e->named = true;
+			title = info.name;
+		}
+		err = err ? err : put_text(&made, path);
+		err = err ? err : put_text(&made, title);
+		err = err ? err : put_text(&made, main);
 	}
 	size_t recs = made.n * sizeof(struct rec), bytes = sizeof(struct head) + recs + made.len;
 	struct jars_part *p = err ? NULL : malloc(sizeof(*p) + recs + made.len);
@@ -427,6 +448,20 @@ static void make_folder(const char *root) {
 		mkdir(path, 0755);
 }
 
+/* P, unless what was read is out of date, in the place of old: whether the list is another one now.
+   With g.lock held. */
+static bool replace(unsigned which, const struct jars_part *old, struct jars_part *p, unsigned as_of) {
+	if (atomic_load(&g.turn[which]) != as_of || (old && p->h.sum == old->h.sum)) {
+		unuse(p);
+		return false;
+	}
+	const bool changed = !old || !same_list(old, p);
+	g.unsaved[which] = true;
+	set_part(which, p);
+	g.generation -= !changed;
+	return changed;
+}
+
 /* Whether the list is another one now. */
 static bool check(unsigned which, bool folder) {
 	struct reading r = {.turn = &g.turn[which]};
@@ -448,7 +483,7 @@ static bool check(unsigned which, bool folder) {
 		sorting = r.text;
 		if (r.n)
 			qsort(r.rec, r.n, sizeof(r.rec[0]), by_path);
-		err = describe(&r, old, card, &p);
+		err = describe(&r, old, card, 0, &p);
 	}
 	free(r.rec);
 	free(r.text);
@@ -458,18 +493,9 @@ static bool check(unsigned which, bool folder) {
 		jar_icons_prune(which == CARD ? JAR_ICONS_CARD(card) : 0, path_of, p, p->h.n);
 	jars_lock(&g.lock);
 	bool changed = false;
-	if (atomic_load(r.turn) != r.as_of) {
-		unuse(p);
-	} else if (p) {
-		changed = !old || !same_list(old, p);
-		if (!old || p->h.sum != old->h.sum) {
-			g.unsaved[which] = true;
-			set_part(which, p);
-			g.generation -= !changed;
-		} else {
-			unuse(p);
-		}
-	} else if (!old) {
+	if (p) {
+		changed = replace(which, old, p, r.as_of);
+	} else if (!old && atomic_load(r.turn) == r.as_of) {
 		/* A folder that can't be read has no programs, rather than keeping Apps waiting; the next
 		   check tries again. */
 		p = calloc(1, sizeof(*p));
@@ -502,6 +528,35 @@ static void tell(void) {
 		bus_publish(bus, BUS_TOPIC_JAVA, JAVA_EVT_PROGRAMS, NULL, 0);
 }
 
+/* Most programs have their name only in the manifest, which takes the jar's directory to read. The
+   list shows their files' names until then. False: no more are wanted now. */
+static bool name_some(unsigned which, unsigned names) {
+	struct reading r = {.turn = &g.turn[which]};
+	struct jars_part *p = NULL;
+	unsigned i = 0;
+	jars_lock(&g.lock);
+	r.as_of = atomic_load(r.turn);
+	const struct jars_part *old = !g.again && g.part[which] ? use(g.part[which]) : NULL;
+	jars_unlock(&g.lock);
+	if (!old)
+		return false;
+	while (i < old->h.n && (old->rec[i].named || title_of(old, i)[0]))
+		i++;
+	if (i < old->h.n) {
+		r.rec = (struct rec *)old->rec;
+		r.n = old->h.n;
+		r.text = (char *)&old->rec[old->h.n];
+		describe(&r, old, old->h.card, names, &p);
+	}
+	jars_lock(&g.lock);
+	const bool read = p, changed = p && replace(which, old, p, r.as_of);
+	unuse(old);
+	jars_unlock(&g.lock);
+	if (changed)
+		tell();
+	return read;
+}
+
 static void *run(void *arg) {
 	(void)arg;
 	for (;;) {
@@ -522,6 +577,11 @@ static void *run(void *arg) {
 		for (unsigned which = 0; which < PARTS; which++) {
 			if (check(which, folder))
 				tell();
+			save(which);
+		}
+		for (unsigned which = 0; which < PARTS; which++) {
+			for (unsigned names = NAMES; name_some(which, names); names *= 2)
+				;
 			save(which);
 		}
 	}
