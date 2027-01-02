@@ -73,6 +73,7 @@ struct files_prefs {
 struct files_folder {
 	unsigned at;
 	bool sorted, gallery, reset, external;
+	bool returns; /* files_tags()'s */
 	uint8_t pending;
 	unsigned extra;
 	struct grid *grid;
@@ -318,7 +319,10 @@ void files_metadata(struct files_folder *d);
 void files_pick_at(fw89_screen *s, int kind, struct fop_list *l, const char *path);
 void files_clip_done(struct files *f, struct fop_list *l);
 
-void files_tags(fw89_screen *s, const char *path);
+/* returns: once the questions end, the folder closes and the app that asked is in front again. */
+void files_tags(fw89_screen *s, const char *path, bool returns);
+/* The folder is in front again: the questions end if their editor was cancelled. */
+void files_tags_front(fw89_screen *s);
 /* For a song that earlier firmware was saving when the power went: its path from that of its .bak, and
    true if the .bak is in its place again (id3.c). */
 char *files_tags_interrupted(const char *path);

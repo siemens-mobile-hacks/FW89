@@ -151,9 +151,11 @@ static bool on_sender(const struct music *m) {
 	return m->front && m->front_kind == MK_SENDER;
 }
 
-/* While the sender has the output, audiod's state is that of its sound. */
+/* While the sender has the output, audiod's state is that of its sound. A queue without an open
+   track counts as paused too, and then the place is mediad's. */
 static bool has_track(const struct music *m) {
-	return m->play.state != FW89_PLAYBACK_STOPPED && !(m->connected && m->sender.active);
+	return m->play.state != FW89_PLAYBACK_STOPPED && m->play.track_id &&
+	       !(m->connected && m->sender.active);
 }
 
 static bool plays(const struct music *m) {

@@ -312,6 +312,7 @@ screen does when it is pressed and when it is held.
   in Java programs too, which then never see that key held. The softkeys of a call, an error, a system
   dialog and the locked keypad have no hold.
 - **In a call** the volume keys set its volume, and END and Send are the call's, whatever is set.
+  On a screen that has tried a ringtone they set how loud it rings.
 - **On a dark screen** the first press only lights it, but for END and keys set to volume or playback.
 - The changed ones only are in `keys/layout` beside the [main menu's file](#main-menu), in its format.
   Settings → Reset settings brings the defaults back too.
@@ -875,12 +876,12 @@ and output stay with the screen while another app is in front.
 | `now-playing` | Cover (56/128 px; a placeholder note when there is no art), queue position, format and bitrate, shuffle and repeat icons (accent when on), EQ preset; title (scrolls), artist, album; progress bar, elapsed and total time. A file that has no tags shows its name. The place in a folder that Files plays is blank until the folder is read. Opened from Files, it shows at once and fills in what comes later ("Opening a song", below) | Centre: play/pause. Left/Right: previous (restart after 3 s) / next, at the release; held, they rewind / fast-forward: the time and bar move while held (2 s per repeat, 5 s after 3 s held, 10 s after 6 s; forward stops 1 s short of the end) and one seek happens at the release. Up/Down: volume. Left softkey: options. `*`: Library. `#`: Queue |
 | `now-playing-volume` | Volume overlay (15 steps), and a song without cover art | – |
 | `player-options` | Options sheet: Library (`*`), Queue (`#`), Shuffle (On/Off), Repeat (Off/All/One), Equalizer, Go to album, then what every song's menu ends with: Song info, Set as ringtone, Send via Bluetooth (on phones that have it), Delete. Shuffle and Repeat change in place | Up/Down, centre or left softkey chooses, 1–9, `*` and `#` |
-| `equalizer` | Curve of the focused preset over 60 Hz–14 kHz; radio list Flat, Bass, Treble, Vocal, Rock, Pop, Jazz, Classical | Moving previews; centre keeps; leaving it any other way (Back, `*`, `#`, END, the music key, the switcher) restores |
+| `equalizer` | Radio list Flat, Bass, Treble, Vocal, Rock, Pop, Jazz, Classical | Moving previews; centre keeps; leaving it any other way (Back, `*`, `#`, END, the music key, the switcher) restores |
 | `song-info` | Label/value rows: title, artist, album, year, genre, track, length, format, tag type, cover source, file path, size, as they were when it was opened | Up/Down scroll; long values scroll sideways |
 | `library` | All songs, Artists, Albums, Genres, Folders, Playlists, Queue, each with a count | centre or 1–7 |
-| `artists`, `albums`, `album`, `genres`, `folders`, `playlists`, `all-songs` | Lists: artists with album and song counts; albums with cover thumbs, artist and year; album tracks with numbers and lengths; genres with counts; folders with paths; playlists; all songs with artist and length. When the library changes, an open list stays with its artist, album, genre, folder or playlist; it is empty while the library doesn't have it | Centre plays from the focused song (the list becomes the queue). Left softkey on songs: Play, Play next, Add to queue, Song info, Set as ringtone, Send via Bluetooth, Delete. On artists, albums, genres, folders and playlists: Play, Shuffle, Play next, Add to queue, for all of their songs; no Delete |
-| `queue` | Numbered queue, the current song marked with a play icon in the accent colour. The line under the title is that song's progress bar (3 px, 2 px on the smaller screens) | Centre plays the song. Left softkey: Play, Remove from queue, Clear queue, Song info; deleting the file isn't there, so that nobody takes it for Remove |
-| `library-empty` | Empty state: "No music yet. Copy songs to the Music folder on the phone or the memory card" | – |
+| `artists`, `albums`, `album`, `genres`, `folders`, `playlists`, `all-songs` | Lists: artists with album and song counts; albums with artist and year; album tracks with numbers and lengths; genres with counts; folders with paths; playlists; all songs with artist and length. When the library changes, an open list stays with its artist, album, genre, folder or playlist; it is empty while the library doesn't have it | Centre plays from the focused song (the list becomes the queue). Left/Right: a page up / down, five pages at a time once held for 3 s. Left softkey on songs: Play, Play next, Add to queue, Song info, Set as ringtone, Send via Bluetooth, Delete. On artists, albums, genres, folders and playlists: Play, Shuffle, Play next, Add to queue, for all of their songs; no Delete |
+| `queue` | Numbered queue, the current song marked with a play icon in the accent colour. The line under the title is that song's progress bar (3 px, 2 px on the smaller screens) | Centre plays the song. Left/Right: pages, as in the lists. Left softkey: Play, Remove from queue, Clear queue (asks first), Song info; deleting the file isn't there, so that nobody takes it for Remove |
+| `library-empty` | Empty state: "No music yet. Copy songs to the Music folder on the phone or the memory card". During the first scan "Looking for music…" and how many songs it has found, each second | – |
 
 #### Getting around in Music
 
@@ -895,8 +896,9 @@ and output stay with the screen while another app is in front.
 - **Play next and Add to queue** with nothing queued play the song or group.
 - **Delete** asks as Files does ("Delete file?" with the name and size). The song leaves the queue at
   once, and the next one plays if it was playing; its lists follow after the scan.
-- **Set as ringtone** is for calls. **Send via Bluetooth** goes on in Files' list of devices; Music is
-  back in front once the song is sent, or with Back.
+- **Set as ringtone** is for calls. **Send via Bluetooth** goes on in Files' list of devices, and
+  *Edit tags* in its questions; Music is back in front once the song is sent or saved, or with Back.
+- **A song that can't be played** is named in a message, as the next one may be on the screen by then.
 
 #### The player of a phone that plays here
 
@@ -1039,7 +1041,8 @@ For MP3 files, Edit tags is available from Options and Music's track information
 Choose the tag generation and a field. Existing ID3v2.2, v2.3 and v2.4 tags keep their version.
 New v2 tags default to v2.4. ID3v1 and v1.1 text edits accept ASCII within the byte limit.
 Saving one generation preserves the other. With both generations present, a v2 change
-that fits v1 can also be saved to both tags. Stop playback of the file before saving.
+that fits v1 can also be saved to both tags. If the song is playing, a question comes first: it is paused, or
+nothing is edited. The player closes the file before it changes. Play then goes on from the same time.
 The new file replaces the song as a whole, so a power cut leaves the old one or the new one. A song that
 is there only as `NAME.mp3.bak`, with its `NAME.mp3.new` beside it, was cut in an older firmware's save.
 It gets its name back when Files lists the folder. So does a file of an app's that is there only as
@@ -1856,7 +1859,8 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **Held `*` on the idle screen** switches all ringtones off, or on again, with a notice: calls, messages
   and the key tones, whatever the profile. Vibration stays as the profile has it, and alarms ring. Choosing
   a profile or a restart switches them on, as on the stock
-  ([hw/stock-organizer.md](../hw/stock-organizer.md)).
+  ([hw/stock-organizer.md](../hw/stock-organizer.md)). In a profile without ringtones the notice for "on" says
+  what it does instead: "Meeting, vibration only".
 - **Ringtones** belong to the phone, not to a profile: one for calls, one for messages, one for alarms,
   each a built-in tone, one of the stock's own ("Phone tone 1" to 42, on phones whose image has them)
   or any sound file the player plays.
@@ -1879,7 +1883,9 @@ Two screens, both system screens without a header, so the number gets the whole 
   ends both and does what it always does. Messages within 5 s of another don't ring, as the
   network hands over the ones it kept together.
 - **A tone on trial** (in the list of ringtones, a volume) also plays for 10 s at most, and ends when
-  its screen or app is left.
+  its screen or app is left. In the list of ringtones it is as loud as the current profile rings (9 of 15 in one
+  that doesn't), or as the alarm. From then on, until that screen is left, the volume keys change that volume,
+  not the music's; in a profile that doesn't ring they change only the trial.
 - **When the sound is taken** (a call, a recording), a profile that would ring vibrates
   instead. A call or an alarm that a recording kept quiet sounds as soon as the recording ends.
 - The status bar shows a crossed bell for a profile without sound or vibration, a vibrating phone for

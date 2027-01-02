@@ -44,6 +44,24 @@ static const char *view_where(fw89_screen *s) {
 	return v->title;
 }
 
+/* Left and Right turn pages, and several at a time once they are held for 3 s. */
+#define PAGE_FAST 20 /* repeats */
+static bool page_key(fw89_screen *s, const struct fw89_key *k, unsigned rows, int kind) {
+	bool up = k->role == FW89_KEY_ROLE_LEFT;
+	if ((!up && k->role != FW89_KEY_ROLE_RIGHT) || !rows ||
+	        (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT))
+		return false;
+	unsigned page = fw89_display_is_square() ? 3 : fw89_theme_size(FW89_SIZE_SCREEN_W) >= 240 ? 5 : 4;
+	if (kind == FW89_ROW_SINGLE)
+		page += page / 2;
+	if (k->type == FW89_KEY_REPEAT && k->repeat_count >= PAGE_FAST)
+		page *= 5;
+	unsigned at = fw89_list_focused_row(s), left = up ? at : at < rows ? rows - 1 - at : 0;
+	page = page < left ? page : left;
+	fw89_list_set_focused_row(s, up ? at - page : at + page);
+	return true;
+}
+
 /* The top-level view that lists a view's parents; -1 for one without a parent. */
 static int parents_of(int view) {
 	switch (view) {
@@ -304,18 +322,35 @@ static void lib_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->value = row_value;
 }
 
+static void scan_tick(void *ctx) {
+	struct music *m = ctx;
+	struct fw89_media_library_status st;
+	if (fw89_media_get_library_status(&st) || !st.scanning) {
+		fw89_timer_stop(m->scan_timer);
+		m->scan_timer = 0;
+	}
+	if (m->front && m->front_kind == MK_LIBRARY)
+		fw89_screen_rebuild(m->front);
+}
+
 static void lib_build(fw89_screen *s) {
+	struct music *m = music_of(s);
+	char songs[32];
 	music_built(s, MK_LIBRARY);
 	fw89_screen_set_title(s, fw89_tr("music.library"));
 	if (!fw89_media_view_count(FW89_MEDIA_VIEW_SONGS, FW89_MEDIA_NONE)) {
 		struct fw89_media_library_status st;
 		bool scanning = fw89_media_get_library_status(&st) == 0 && st.scanning;
+		const char *hint = NULL;
+		if (!scanning)
+			hint = fw89_tr(fw89_device_has_card_slot() ? "music.no_music_hint" : "music.no_music_phone");
+		else if (st.song_count)
+			hint = fw89_trn("music.songs_n", st.song_count, songs, sizeof(songs));
 		fw89_screen_set_empty_message(s, FW89_ICON_MUSIC_NOTES,
-		        fw89_tr(scanning ? "music.scanning" : "music.no_music"),
-		        scanning ? NULL
-		                 : fw89_tr(fw89_device_has_card_slot() ? "music.no_music_hint"
-		                                                : "music.no_music_phone"));
+		        fw89_tr(scanning ? "music.scanning" : "music.no_music"), hint);
 		fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+		if (scanning && !m->scan_timer)
+			m->scan_timer = fw89_timer_start_foreground(m->app, 1000, scan_tick, m);
 		return;
 	}
 	fw89_screen_set_list(s, LIB_N, FW89_ROW_SINGLE, lib_row, 0);
@@ -483,9 +518,9 @@ static void group_chosen(fw89_screen *s, int index) {
 }
 
 static bool group_menu(fw89_screen *s, const struct fw89_key *k) {
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT)
-		return false;
 	struct music_view *v = fw89_screen_data(s);
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT)
+		return page_key(s, k, fw89_media_view_count(v->view, v->parent), group_kind(v->view));
 	if (!fw89_media_view_count(v->view, v->parent))
 		return true;
 	const char *items[] = {fw89_tr("music.play"), fw89_tr("music.shuffle"),
@@ -523,6 +558,10 @@ static void song_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->second_line_scrolls = true;
 }
 
+static int song_kind(int view) {
+	return view == FW89_MEDIA_VIEW_ALBUM_SONGS ? FW89_ROW_SINGLE : FW89_ROW_DOUBLE;
+}
+
 static void song_build(fw89_screen *s) {
 	struct music_view *v = fw89_screen_data(s);
 	music_built(s, MK_LIST);
@@ -533,8 +572,7 @@ static void song_build(fw89_screen *s) {
 		fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
-	fw89_screen_set_list(
-	        s, n, v->view == FW89_MEDIA_VIEW_ALBUM_SONGS ? FW89_ROW_SINGLE : FW89_ROW_DOUBLE, song_row, 0);
+	fw89_screen_set_list(s, n, song_kind(v->view), song_row, 0);
 	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), FW89_ICON_PLAY, fw89_tr("ui.back"));
 }
 
@@ -559,9 +597,9 @@ static void song_chosen(fw89_screen *s, int index) {
 }
 
 static bool song_key(fw89_screen *s, const struct fw89_key *k) {
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT)
-		return false;
 	struct music_view *v = fw89_screen_data(s);
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT)
+		return page_key(s, k, fw89_media_view_count(v->view, v->parent), song_kind(v->view));
 	if (!fw89_media_view_count(v->view, v->parent))
 		return true;
 	const char *items[SONG_OWN + MUSIC_SONG_ITEMS] = {
@@ -622,6 +660,22 @@ static void queue_activate(fw89_screen *s, unsigned row) {
 	music_started(fw89_media_queue_play(row));
 }
 
+static void clear_answered(fw89_screen *s, bool yes) {
+	(void)s;
+	if (yes)
+		fw89_media_queue_clear();
+}
+
+static void ask_clear(fw89_screen *s) {
+	const struct fw89_dialog d = {.icon = FW89_ICON_QUEUE,
+	        .title = fw89_tr("music.clear_ask"),
+	        .text = fw89_tr("music.clear_text"),
+	        .accept_label = fw89_tr("ui.clear"),
+	        .dismiss_label = fw89_tr("ui.cancel"),
+	        .answered = clear_answered};
+	fw89_dialog_show(s, &d);
+}
+
 static void queue_chosen(fw89_screen *s, int index) {
 	unsigned row = fw89_list_focused_row(s);
 	if (index == 0)
@@ -629,7 +683,7 @@ static void queue_chosen(fw89_screen *s, int index) {
 	else if (index == 1)
 		fw89_media_queue_remove(row);
 	else if (index == 2)
-		fw89_media_queue_clear();
+		ask_clear(s);
 	else if (index == 3)
 		music_push_info(fw89_screen_app(s), id_at(FW89_MEDIA_VIEW_QUEUE, FW89_MEDIA_NONE, row));
 }
@@ -637,7 +691,7 @@ static void queue_chosen(fw89_screen *s, int index) {
 static bool queue_key(fw89_screen *s, const struct fw89_key *k) {
 	struct music *m = music_of(s);
 	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT)
-		return false;
+		return page_key(s, k, m->now.queue_length, FW89_ROW_DOUBLE);
 	if (!m->now.queue_length)
 		return true;
 	const char *items[] = {fw89_tr("music.play"), fw89_tr("music.remove"),

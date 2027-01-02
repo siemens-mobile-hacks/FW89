@@ -1251,6 +1251,20 @@ void sdk_media_now_heard(const struct mediad_msg *mm) {
 	media_now.repeat = mm->u.now.repeat;
 }
 
+/* mediad announces a song before audiod opens it, so the one in media_now failed. Not if the
+   decoder is already in the next one. */
+static void cant_play(const struct audiod_msg *a) {
+	struct fw89_media_song song;
+	char text[FW89_MEDIA_TEXT_SIZE + 64];
+	bool next = a->u.error.where == AUDIOD_AT_DECODE && a->u.error.track != play_now.track_id;
+	if (next || media_now.state != FW89_PLAYBACK_PLAYING || fw89_media_get_song(media_now.song_id, &song)) {
+		ui_toast_show(ui_tr("ui.cant_play"), FW89_ICON_WARNING);
+		return;
+	}
+	snprintf(text, sizeof(text), "%s: %s", ui_tr("ui.cant_play_song"), song.title);
+	ui_toast_show(text, FW89_ICON_WARNING);
+}
+
 static bool playback_in(const struct bus_msg *m) {
 	const struct audiod_msg *a = (const struct audiod_msg *)m->data;
 	struct fw89_event ev;
@@ -1313,7 +1327,10 @@ static bool playback_in(const struct bus_msg *m) {
 				bool out = ui_card_state == FW89_CARD_NONE &&
 				           (a->u.error.error == -ENOENT || a->u.error.error == -EIO ||
 				                   a->u.error.error == -ENODEV);
-				ui_toast_show(ui_tr(out ? "ui.no_card" : "ui.cant_play"), FW89_ICON_WARNING);
+				if (out)
+					ui_toast_show(ui_tr("ui.no_card"), FW89_ICON_WARNING);
+				else
+					cant_play(a);
 			} else if (a->u.error.source == AUDIOD_ERROR_OUTPUT && a->u.error.error == -ENODEV &&
 			           play_now.state == AUDIOD_PLAYING) {
 				/* A song or a video's sound, not a key tone. */

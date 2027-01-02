@@ -475,6 +475,7 @@ static void folder_build(fw89_screen *s) {
 	files_front(s);
 	struct files *f = files_of(s);
 	d->screen = s;
+	files_tags_front(s);
 	d->panel = &f->prefs.panels[f->prefs.active];
 	snprintf(d->panel->path, sizeof(d->panel->path), "%s", d->path);
 	if (f->prefs.full)

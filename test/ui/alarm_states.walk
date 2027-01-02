@@ -181,7 +181,7 @@ key center
 expect alarm/ringtone
 key up
 key center
-saw ring 4 level 12 loops 1
+saw ring 4 level 16 loops 1
 key end
 expect home
 saw ring off resume

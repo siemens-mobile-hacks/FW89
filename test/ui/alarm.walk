@@ -125,6 +125,10 @@ expect alarm/options
 shot options
 key right
 saw ring 5 level 17 loops 1
+key volume_down               # the tone's, now
+saw ring 5 level 16 loops 1
+key volume_up
+saw ring 5 level 17 loops 1
 key down
 key left
 key down

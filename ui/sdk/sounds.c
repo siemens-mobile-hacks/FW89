@@ -137,9 +137,21 @@ static void tones_switch(bool off) {
 }
 
 void ui_ringtones_toggle(void) {
+	char text[UI_STR_LONGEST + 1];
+	struct fw89_sound_profile p;
+	int id = fw89_sound_profile_current();
 	tones_switch(!tones_off);
-	ui_toast_show(ui_tr(tones_off ? "sound.tones_off" : "sound.tones_on"),
-	        tones_off ? FW89_ICON_BELL_SLASH : FW89_ICON_BELL);
+	fw89_sound_profile_get(id, &p);
+	if (tones_off || p.ring_volume || p.message_volume) {
+		ui_toast_show(ui_tr(tones_off ? "sound.tones_off" : "sound.tones_on"),
+		        tones_off ? FW89_ICON_BELL_SLASH : FW89_ICON_BELL);
+	} else {
+		/* This profile has no ringtones to come back. */
+		ui_profile_label(id, text, sizeof(text));
+		if (p.vibrate)
+			snprintf(text, sizeof(text), "%s, %s", fw89_sound_profile_name(id), ui_tr("sound.only_vibrates"));
+		ui_toast_show(text, ui_profile_icon());
+	}
 	ui_status_changed();
 }
 
@@ -520,6 +532,8 @@ void ui_ring_key(void) {
 		vibrate(0);
 }
 
+static const fw89_screen *tried; /* the screen with a tone on trial, also after it ended */
+
 int fw89_ringtone_start_preview(const char *tone, unsigned level) {
 	if (!level || level > FW89_VOLUME_MAX)
 		return -EINVAL;
@@ -529,12 +543,18 @@ int fw89_ringtone_start_preview(const char *tone, unsigned level) {
 	ring.what = err ? R_NONE : R_TRY;
 	ring.sounds = !err;
 	ring.once_ms = ui_ms();
+	tried = err ? NULL : ui_front();
 	return err;
 }
 
 void fw89_ringtone_stop_preview(void) {
+	tried = NULL;
 	if (ring.what == R_TRY)
 		stop(true);
+}
+
+bool ui_ring_tried(void) {
+	return tried && tried == ui_front();
 }
 
 uint32_t ui_ring_tick(void) {

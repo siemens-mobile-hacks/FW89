@@ -20,6 +20,8 @@ void ui_ring_alarm_in_call(void);
 /* A call rings or vibrates; ui_ring_silence() ends that, not the call. */
 bool ui_ring_on(void);
 void ui_ring_silence(void);
+/* The screen in front has tried a ringtone: the volume keys are its own until it is left. */
+bool ui_ring_tried(void);
 /* Any key: a message's tone ends. */
 void ui_ring_key(void);
 uint32_t ui_ring_tick(void);

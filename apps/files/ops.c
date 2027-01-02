@@ -2061,7 +2061,7 @@ static void option_chosen(fw89_screen *s, int index) {
 			fw89_app_start("archives", path);
 			break;
 		case OPT_TAG:
-			files_tags(s, path);
+			files_tags(s, path, false);
 			break;
 		case OPT_OPEN:
 			files_open_entry(s, files_focus(s));
