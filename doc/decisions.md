@@ -221,7 +221,8 @@ apps area and use the linker's relocation streams at the final flash location. O
 SDK number covers public and internal exports. Application versions remain independent.
 The installer records consent and intentional uninstalls separately in
 `fw89var/updates`. Compressed ZIP packages include a block checksum table and
-prelinked `.bin` modules. The Store checks each block before it reaches flash. See [system updates](system-updates.md).
+prelinked `.bin` modules. The Store checks each block before it reaches flash. An update file names its
+firmware's SDK, so that the phone can ask before it goes back to an older one. See [system updates](system-updates.md).
 
 ### D95. Every flash image answers the bootcore's service hook
 

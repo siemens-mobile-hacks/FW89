@@ -35,7 +35,7 @@ class Pack(unittest.TestCase):
     def test_contents(self):
         text = self.pack((0x800000, b'apps'), (0x80000, CORE), description='One\nTwo')
         self.assertEqual(text, 'Name: FW89\nVersion: 1\nDescription: One\nDescription: Two\n'
-                               'Image: 240x320\nFile: 0x80000 00080000.bin\n'
+                               f'SDK: {upd89.sdk_version()}\nImage: 240x320\nFile: 0x80000 00080000.bin\n'
                                'File: 0x800000 00800000.bin\n')
         with zipfile.ZipFile(self.dir / 'u.upd89') as z:
             self.assertEqual(z.namelist(), ['manifest', '00080000.bin', '00800000.bin'])
@@ -44,6 +44,12 @@ class Pack(unittest.TestCase):
         first = (self.dir / 'u.upd89').read_bytes()
         self.pack((0x800000, b'apps'), (0x80000, CORE), description='One\nTwo')
         self.assertEqual((self.dir / 'u.upd89').read_bytes(), first)
+
+    def test_sdk(self):
+        self.assertRegex(upd89.sdk_version(), r'^\d+\.\d+$')
+        self.assertNotIn('SDK', self.pack((0x800000, b'apps')))
+        text = upd89.pack(self.dir / 'u.upd89', 'FW89', '1', '', [], [(0x80000, CORE)], sdk='1.0')
+        self.assertIn('\nSDK: 1.0\n', text)
 
     def test_refused(self):
         for parts, kw in (([], {}),
@@ -72,7 +78,8 @@ class Sgold(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / 'u.upd89'
             text = update.pack(out, image, '1')
-            self.assertEqual(text, 'Name: FW89\nVersion: 1\nImage: s66full\nLayout: a\nLayout: b88\n'
+            self.assertEqual(text, f'Name: FW89\nVersion: 1\nSDK: {upd89.sdk_version()}\nImage: s66full\n'
+                                   'Layout: a\nLayout: b88\n'
                                    'Layout: b72\nLayout: b56\nLayout: sk65\nFile: 0x80000 00080000.bin\n'
                                    'File: 0x840000 00840000.bin\n')
             with zipfile.ZipFile(out) as z:

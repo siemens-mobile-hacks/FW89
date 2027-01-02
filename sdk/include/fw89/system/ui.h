@@ -50,6 +50,9 @@ void fw89_progress_update(
 /* Like fw89_editor_push, with optional prediction and learning for ordinary prose.
    Never use for secrets. Numeric fields, extensions and FAT names always use multi-tap. */
 fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_definition *def, void *ctx);
+/* END takes the progress or question just opened on S for no answer: it goes to the idle screen, and
+   the app has them open when it comes back. */
+void fw89_overlay_stay(fw89_screen *s);
 /* The cursor of an editor that was just pushed stands before its text, not after it. */
 void fw89_editor_go_to_start(fw89_screen *s);
 

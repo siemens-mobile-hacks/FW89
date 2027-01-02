@@ -18,6 +18,8 @@
  *                    space, or clock or 404 (why a transfer failed)
  *   battery low|ok   whether the phone would start an update now
  *   install battery|call|ok  what the firmware's installer says from now on
+ *   net slow|ok      a download stays at 40 % until the net is ok again
+ *   file older|new   whether a downloaded firmware has an older SDK than the phone's
  */
 #include <errno.h>
 #include <stdio.h>
@@ -42,7 +44,7 @@
 static bool named = true, plan = true, running;
 static char what[16] = "both", phone[16] = "4e59af1";
 static int left = -1;
-static bool other_job, battery_low;
+static bool other_job, battery_low, slow_net, old_file;
 
 int __wrap_fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step);
 int __wrap_fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step) {
@@ -138,8 +140,11 @@ void fetch_watch(fetch *f, void (*post)(int), int signal) {
 	post(signal);
 }
 void fetch_get(fetch *f, struct fetch_progress *out) {
-	(void)f;
-	*out = (struct fetch_progress){.state = FETCH_RECEIVING, .finished = true};
+	bool stays = slow_net && f->sink;
+	*out = (struct fetch_progress){.state = FETCH_RECEIVING,
+	        .finished = !stays,
+	        .bytes = stays ? 1384120 : 0,
+	        .total = stays ? 3460300 : 0};
 }
 void fetch_cancel(fetch *f) {
 	(void)f;
@@ -294,7 +299,10 @@ int __wrap_fw89_update_read_ram(
         const struct fw89_download_buffer *ram, struct fw89_update_info *info, const char **why) {
 	(void)ram;
 	(void)why;
-	*info = (struct fw89_update_info){.name = "FW89", .version = "0123456"};
+	*info = (struct fw89_update_info){.name = "FW89",
+	        .version = "0123456",
+	        .older = old_file,
+	        .note = fw89_tr(old_file ? "update.older" : "update.restarts")};
 	return 0;
 }
 int __wrap_fw89_update_install_ram(const struct fw89_download_buffer *ram, const char **why);
@@ -401,6 +409,10 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		refusal = !strcmp(argv[1], "battery") ? "update.battery"
 		          : !strcmp(argv[1], "call")  ? "update.call"
 		                                      : NULL;
+	else if (!strcmp(argv[0], "net"))
+		slow_net = !strcmp(argv[1], "slow");
+	else if (!strcmp(argv[0], "file"))
+		old_file = !strcmp(argv[1], "older");
 	else if (!strcmp(argv[0], "plan"))
 		plan = !strcmp(argv[1], "there");
 	else

@@ -13,7 +13,7 @@ updates first, marked with an up arrow. In the unfiltered Installed tab,
 checks installed versions after each success, also while another app or a call is in front, and stops on
 cancellation or failure. Completed updates stay installed. Open the app and press
 **Options** to choose **Update directly** or **Download, then update**. After the
-update, the arrow disappears and the details show the new version.
+update, the list is shown again, without the arrow.
 For installed apps, **Options → Run** starts the local version. **Uninstall** asks
 for confirmation. Libraries and data packages have no Run action. After installing an app the
 store asks whether to run it (**Yes** or **No**); an update doesn't ask.
@@ -38,7 +38,9 @@ packages straight to flash and can reopen after reboot to finish an approved upd
 **All builds** marks the installed build and the newer ones of its channel. A build's details
 show its channel, the installed build and the sizes. A release can offer a
 matching bundle of apps as a separate package under Options. While a system update or another
-installation runs, no firmware can be installed by hand. After a matching bundle or
+installation runs, no firmware can be installed by hand. Firmware with an older SDK than the phone's is
+installed only after a question, also with **Install directly**. The lists don't say the SDK, so the Store asks once the
+file is here. After a matching bundle or
 coordinated app update succeeds, press **OK** to close the Store. A one-off build is in the
 Testing tab under its file name. Installing the
 firmware alone leaves the installed apps in place for the new core to relink.
@@ -58,9 +60,9 @@ the default. Both addresses use HTTPS with the phone's normal certificate checks
 ## Send logs
 
 **Send logs** asks before sending the contents of `/data/fw89var/logs` to
-the configured store and shows the destination in the confirmation. Enter an
-optional description (up to 256 characters) and press Centre to send. Leave
-the editor blank and press Centre to send the logs alone. Review
+the configured store and shows the destination in the confirmation. Then a
+description of up to 256 characters can be entered. **Done** or Centre sends the logs,
+also with the description left empty, and **Back** in the empty editor sends nothing. Review
 [the logs](logs.md) first. They may contain
 device identifiers, crash reports and saved SIM details. The store sends all
 regular files in that tree, including subfolders, without redaction. It leaves
@@ -115,7 +117,8 @@ installation stood in the way of, the store asks again and keeps the file. The n
 and .fw89-preview.png plus .fw89-transfer.part in Downloads are reserved.
 The store replaces one that stayed behind, for example because its card was
 pulled during a transfer.
-While something is transferred, only Cancel and END act. A download that fails says why: a certificate, no
+While something is transferred, only **Cancel** and END act. Both stop it, except that END leaves the firmware of
+a [system update](system-updates.md#while-it-runs) downloading in the background. A download that fails says why: a certificate, no
 connection or answer, *Connection lost*, or that the memory card it went to was removed.
 
 ## Protocol

@@ -53,7 +53,13 @@ older SDK, is in nobody's way. It stays as it is, unless the release has it too
 
 Nothing is downloaded while the battery is too low for the firmware installer. The firmware comes first.
 **Cancel** stops that and leaves the offer on the screen. The packages follow. **Hide** closes their progress and lets the update go on, and so does **Back**, to any screen of the
-Store. Until the update ends, **Updates** has the row **Update in progress**, which shows the progress again.
+Store. Until the update ends, **Updates** has the row **Update in progress**, which shows the progress again, as does
+**Install now**.
+
+END goes to the idle screen at any point, and the update goes on in the background. While the firmware is being
+downloaded, the Store opens on its progress again. What goes wrong meanwhile is shown over whatever is in front, under
+the words **System updates**.
+
 An update that will restart the phone needs the Store: Back from its first screen leaves it open in the
 background, and ending it, for example in the task switcher, gives the update up. **Only the apps** goes
 on without the Store.
@@ -62,7 +68,8 @@ If another app is being installed or removed when the packages are due, the upda
 firmware can be installed until the update has ended.
 
 When everything is ready the phone restarts by itself if **Update found** is still on the screen. Otherwise
-the Store asks with **Ready to update**, where **Cancel** gives the update up. It asks again after a call, a
+the Store asks with **Ready to update**, where **Cancel** gives the update up. After END the question waits in the
+Store. It asks again after a call, a
 low battery or a running installation was in the way, and what was downloaded is kept meanwhile.
 
 Other apps are closed only when the first change of the apps area is due. An update that fails before that,

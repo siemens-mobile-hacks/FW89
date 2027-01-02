@@ -11,6 +11,7 @@ header if --image doesn't say it. An SGOLD's image is packed by tools/sgold/upda
 flash layouts it is for.
 """
 import argparse
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -22,6 +23,7 @@ MANIFEST = 'manifest'
 MANIFEST_MAX = 8192
 FILES_MAX = 16
 LIMITS = {'name': 63, 'version': 31, 'description': 511}
+SDK = Path(__file__).resolve().parents[1] / 'sdk/include/fw89/version.h'
 
 
 class UpdateError(Exception):
@@ -35,7 +37,13 @@ def image_id(data):
     return data[0x54:0x5C].rstrip(b'\0').decode('ascii')
 
 
-def manifest(name, version, description, images, files, layouts=()):
+def sdk_version():
+    """The SDK of this tree, as "1.2"."""
+    return '.'.join(re.search(rf'FW89_SDK_VERSION_{part} (\d+)', SDK.read_text())[1]
+                    for part in ('MAJOR', 'MINOR'))
+
+
+def manifest(name, version, description, images, files, layouts=(), sdk=None):
     for key, text in (('name', name), ('version', version)):
         if not text.strip() or '\n' in text:
             raise UpdateError(f'{key}: one line of text, please')
@@ -44,6 +52,7 @@ def manifest(name, version, description, images, files, layouts=()):
             raise UpdateError(f'{key}: longer than {LIMITS[key]} bytes')
     lines = [f'Name: {name}', f'Version: {version}']
     lines += [f'Description: {line}' for line in description.splitlines()]
+    lines += [f'SDK: {sdk}'] if sdk else []
     lines += [f'Image: {i}' for i in images]
     lines += [f'Layout: {i}' for i in layouts]
     lines += [f'File: {offset:#x} {member}' for offset, member, _ in files]
@@ -53,9 +62,9 @@ def manifest(name, version, description, images, files, layouts=()):
     return text
 
 
-def pack(out, name, version, description, images, parts, layouts=()):
-    """PARTS: (offset, path or bytes) pairs."""
-    files, end = [], 0
+def pack(out, name, version, description, images, parts, layouts=(), sdk=None):
+    """PARTS: (offset, path or bytes) pairs. SDK: the firmware's, if it isn't of this tree."""
+    files, end, firmware = [], 0, False
     if not parts or len(parts) > FILES_MAX:
         raise UpdateError(f'1 to {FILES_MAX} files')
     for offset, path in sorted(parts, key=lambda p: p[0]):
@@ -71,10 +80,12 @@ def pack(out, name, version, description, images, parts, layouts=()):
         found = image_id(data)
         if offset == FW_OFFSET and not found:
             raise UpdateError(f'{path}: not a FW89 image')
-        if offset == FW_OFFSET and not images:
-            images = [found]
+        if offset == FW_OFFSET:
+            firmware = True
+            images = images or [found]
         files.append((offset, f'{offset:08x}.bin', data))
-    text = manifest(name, version, description, images, files, layouts)
+    text = manifest(name, version, description, images, files, layouts,
+                    (sdk or sdk_version()) if firmware else None)
     tmp = Path(f'{out}.part')
     with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for member, data in [(MANIFEST, text.encode())] + [f[1:] for f in files]:

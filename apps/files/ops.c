@@ -1196,7 +1196,7 @@ void files_ask_update(fw89_screen *s, const char *path) {
 	struct files *f = files_of(s);
 	struct fw89_update_info u;
 	const char *why;
-	char name[100], size[24], text[700];
+	char name[100], size[24], text[1000];
 	if (fw89_update_read(path, &u, &why) < 0) {
 		fw89_error_show(why);
 		return;

@@ -115,9 +115,10 @@ static void test_open(void) {
 	struct upd89 u;
 	assert(open_manifest(&u, "\xEF\xBB\xBF# comment\r\nname: FW89 \r\nVERSION: 1.2\r\n"
 	                         "Description: One\r\nDescription: two: three\r\nFuture: x\r\n\r\n"
-	                         "Image: 240x320\r\nFile: 0x800000 dir/b c.bin\r\n"
+	                         "sdk: 1.2\r\nImage: 240x320\r\nFile: 0x800000 dir/b c.bin\r\n"
 	                         "File: 0x80000  a.bin") == 0);
 	assert(!strcmp(u.name, "FW89") && !strcmp(u.version, "1.2"));
+	assert(!strcmp(u.sdk, "1.2"));
 	assert(!strcmp(u.description, "One\ntwo: three") && !strcmp(u.images, "240x320"));
 	assert(u.nfiles == 2 && u.total == sizeof(core) + sizeof(other));
 	assert(u.file[0].addr == FW && !strcmp(u.file[0].name, "a.bin"));
@@ -145,6 +146,7 @@ static void test_bad_manifests(void) {
 	        {HEAD "File: 0x70000000 a.bin\n", UPD89_ERR_MANIFEST},
 	        {HEAD "File: 0x80000 c.bin\n", UPD89_ERR_MISSING},
 	        {HEAD "nonsense\n", UPD89_ERR_MANIFEST},
+	        {HEAD "SDK: 1.2\nSDK: 1.3\nFile: 0x80000 a.bin\n", UPD89_ERR_MANIFEST},
 	        {HEAD "Name: again\nFile: 0x80000 a.bin\n", UPD89_ERR_MANIFEST},
 	};
 	struct upd89 u;
@@ -160,6 +162,8 @@ static void test_bad_manifests(void) {
 }
 
 static void test_checks(void) {
+	struct upd89 u;
+	assert(open_manifest(&u, HEAD "File: 0x80000 a.bin\n") == 0 && !u.sdk[0]);
 	assert(check_text(HEAD "File: 0x80000 a.bin\n") == 0);
 	assert(check_text(HEAD "File: 0x800000 a.bin\n") == 0);
 	assert(check_text(HEAD "Image: 132x176\nFile: 0x80000 a.bin\n") == UPD89_ERR_PHONE);

@@ -245,12 +245,27 @@ static int open_update(const char *path, struct upd89 **u, uint32_t *size, const
 	return -1;
 }
 
+/* Whether apps made for the phone's firmware may ask for more than U's has. */
+static bool older(const struct upd89 *u) {
+	unsigned major = 0, minor = 0;
+	struct updater_phone phone;
+	if (updater_phone(&phone) < 0 ||
+	        !upd89_firmware(u, &(struct upd89_phone){.fw_start = phone.fw_start}))
+		return false;
+	sscanf(u->sdk, "%u.%u", &major, &minor);
+	return major * 65536u + minor < fw89_sdk_version();
+}
+
 static void describe(const struct upd89 *u, struct fw89_update_info *out) {
+	static char note[512];
 	snprintf(out->name, sizeof(out->name), "%s", u->name);
 	snprintf(out->version, sizeof(out->version), "%s", u->version);
 	snprintf(out->description, sizeof(out->description), "%s", u->description);
 	out->size = u->total;
-	out->note = ui_tr(NOTE);
+	out->older = older(u);
+	snprintf(note, sizeof(note), "%s%s%s", out->older ? ui_tr("update.older") : "",
+	        out->older ? "\n" : "", ui_tr(NOTE));
+	out->note = note;
 }
 
 int fw89_update_read(const char *path, struct fw89_update_info *out, const char **why) {

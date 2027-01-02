@@ -609,6 +609,7 @@ bool ui_overlay_key(fw89_screen *s, const struct fw89_key *k) {
 
 static void open_overlay(fw89_screen *s, enum ui_overlay ov) {
 	s->ov = ov;
+	s->ov_stays = false;
 	if (!s->obj)
 		return;
 	ui_overlay_build(s);
@@ -698,6 +699,10 @@ void fw89_progress_update(
 void fw89_progress_dialog_close(fw89_screen *s) {
 	if (s->ov == UI_OV_PROGRESS)
 		ui_screen_overlay_close(s);
+}
+
+void fw89_overlay_stay(fw89_screen *s) {
+	s->ov_stays = true;
 }
 
 void ui_symbols_open(fw89_screen *s) {

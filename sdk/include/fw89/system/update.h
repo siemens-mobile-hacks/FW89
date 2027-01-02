@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 struct fw89_update_info {
@@ -12,6 +13,7 @@ struct fw89_update_info {
 	char version[32];
 	char description[512];
 	uint32_t size;    /* bytes written to the phone */
+	bool older;       /* its SDK is older than the phone's: newer apps won't open */
 	const char *note; /* what installing does, for the user */
 };
 

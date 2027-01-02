@@ -644,7 +644,7 @@ static void go_idle(void) {
 		ui_call_shown = false;
 	fw89_theme_cancel(); /* END is a "no" to the colours on trial, too */
 	fw89_screen *f = ui_front();
-	if (f->ov != UI_OV_NONE) {
+	if (f->ov != UI_OV_NONE && !f->ov_stays) {
 		struct fw89_key end = {.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_END};
 		ui_overlay_key(f, &end);
 	}
