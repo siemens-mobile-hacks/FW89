@@ -1031,7 +1031,8 @@ owner before UI code is written. See [ui/README.md](ui/README.md).
 - Leaving an app keeps it running. END short: the idle screen from anywhere, nothing closed; on the
   idle screen, the Phone menu. END held: back one screen; on the idle screen it switches the phone off,
   but not while the keypad is locked. In a call END hangs up, and held it goes to the idle screen
-  without hanging up. What END does elsewhere is a setting (D213).
+  without hanging up. Behind the idle screen a call is ended by END too, whatever END is set to, and the
+  status bar shows it. What END does elsewhere is a setting (D213).
 - The switcher always lists the idle screen, plus running apps and open system screens such as
   the main menu and dialler. Dialogs and progress stay with their owner. The most recent task
   comes first and the second is selected when present. Its key pressed again switches, a digit goes to that one, END goes to the idle screen; `#`

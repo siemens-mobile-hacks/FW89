@@ -61,10 +61,12 @@ __attribute__((format(printf, 1, 2))) static void note(const char *fmt, ...) {
 }
 
 /* phone sim PIN_ON PIN PIN2 PUK2 FDN | phone sim error ERRNO | phone refuse ERRNO|0
- * phone network idle|searching|list|trying|chosen|none|missing|refused|busy [manual] */
+ * phone network idle|searching|list|trying|chosen|none|missing|refused|busy|nosim [manual]
+ * Without a SIM ("phone sim error 19", ENODEV) a search is over as soon as it is asked for. */
 bool phone_command(int argc, char *argv[]) {
 	static const char *const states[] = {
-	        "idle", "searching", "list", "trying", "chosen", "none", "missing", "refused", "busy"};
+	        "idle", "searching", "list", "trying", "chosen", "none", "missing", "refused", "busy",
+	        "nosim"};
 
 	if (argc == 7 && !strcmp(argv[1], "sim")) {
 		sim = true;
@@ -159,7 +161,7 @@ int __wrap_phone_network_search(void) {
 	if (refusal)
 		return refusal;
 	note("search");
-	networks.state = PHONE_NETWORK_SEARCHING;
+	networks.state = sim_error == -ENODEV ? PHONE_NETWORK_NO_SIM : PHONE_NETWORK_SEARCHING;
 	return 0;
 }
 

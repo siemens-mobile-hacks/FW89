@@ -27,6 +27,12 @@ fw89_screen *fw89_file_pick(fw89_app *app, const struct fw89_folder_picker *def,
 /* "Memory card/Pictures" for "/card/Pictures": a path as the picker and Files show it. */
 void fw89_folder_display(char *buf, size_t len, const char *path);
 
+/* For the phone's own apps, added to a kind of fw89_editor_push(). */
+enum {
+	FW89_EDITOR_ACCOUNT = 0x40, /* a user or access point: Latin letters, none a capital by itself */
+	FW89_EDITOR_OPTIONAL = 0x80 /* an empty field is an answer too: Done, not Cancel */
+};
+
 /* Like fw89_editor_push for a person's name: every word starts with a capital. (SDK 0.85) */
 fw89_screen *fw89_name_push(fw89_app *app, const struct fw89_editor_definition *def, void *ctx);
 

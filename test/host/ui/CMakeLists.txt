@@ -615,6 +615,9 @@ foreach(board el71 s75)
 	add_test(NAME ui.second_call.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/second-call.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/second-${board}" --prefix second-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.call_keys.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/call-keys.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/call-keys-${board}" --prefix call-keys-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.call_list.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/call-list.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix call-list-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -655,7 +658,7 @@ foreach(board el71 s75)
 			"FW89_TEST_SQUARE=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
 	endif()
 	set_tests_properties(ui.contacts.${board} ui.alerts.${board} ui.messages.${board} ui.call_list.${board}
-		ui.second_call.${board} ui.call_lost.${board} ui.tones.${board} PROPERTIES ENVIRONMENT
+		ui.second_call.${board} ui.call_keys.${board} ui.call_lost.${board} ui.tones.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	# The text and hex viewer (apps/viewer) on the samples in test/ui/viewer ("{root}").
 	set(tname ui_viewer_${board})

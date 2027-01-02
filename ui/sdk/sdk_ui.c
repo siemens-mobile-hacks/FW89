@@ -575,10 +575,13 @@ void ui_sdk_events_tick(void) {
 
 void ui_call_event(const struct ui_call_details *c) {
 	struct fw89_event ev = {.type = FW89_EVENT_CALL, .data.call = {.state = c->state, .incoming = c->dir != 0}};
+	bool connected = ui_call_connected();
 
 	/* First the apps: one that records gives the audio path back for the ring. */
 	deliver(&ev);
 	ui_call_state(c);
+	if (ui_call_connected() != connected)
+		ui_status_bar_changed();
 }
 
 void ui_sdk_app_closed(fw89_app *app) {

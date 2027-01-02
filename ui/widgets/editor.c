@@ -24,6 +24,7 @@ enum input {
 	PLAIN,
 	PROSE,
 	SECRET,
+	ACCOUNT, /* like LATIN, without a capital by itself */
 	LATIN, /* like PLAIN, for text of the GSM alphabet */
 	PHONE,
 	NAME
@@ -1014,13 +1015,13 @@ static struct ui_editor *make(const struct fw89_editor_definition *def, enum inp
 	LV_ASSERT_MALLOC(whole);
 	lv_snprintf(whole, size, "%s%s", def->text ? def->text : "", ext ? def->extension : "");
 	e->secret = input == SECRET;
-	mt_init(&e->m, whole, e->secret || input == LATIN ? MT_EN : language(), def->max_characters ? def->max_characters : 1, def->kind == FW89_EDITOR_FILE_NAME);
+	mt_init(&e->m, whole, e->secret || input == LATIN || input == ACCOUNT ? MT_EN : language(), def->max_characters ? def->max_characters : 1, def->kind == FW89_EDITOR_FILE_NAME);
 	lv_free(whole);
 	if (ext)
 		e->m.cur = (unsigned)tx_utf8_length(def->text ? def->text : "");
 	if (ext)
 		mt_recase(&e->m, false);
-	if (e->secret) { /* no capital where a sentence would have one */
+	if (e->secret || input == ACCOUNT) { /* no capital where a sentence would have one */
 		e->m.autocase = false;
 		mt_set_mode(&e->m, MT_LOWER);
 	}
@@ -1043,7 +1044,7 @@ static struct ui_editor *make(const struct fw89_editor_definition *def, enum inp
 	e->count = def->count;
 	e->done = def->done;
 	e->title = ui_strdup(def->title);
-	e->opened_empty = !def->text || !def->text[0];
+	e->opened_empty = (!def->text || !def->text[0]) && !(def->kind & FW89_EDITOR_OPTIONAL);
 	return e;
 }
 
@@ -1081,9 +1082,12 @@ void fw89_market_search(fw89_app *app, const struct fw89_editor_definition *def)
 
 fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_definition *def, void *ctx) {
 	static const uint8_t kinds[] = {PLAIN, PROSE, SECRET, PHONE, NAME, PLAIN};
-	if (!def || def->kind >= sizeof(kinds))
+	if (!def)
 		return NULL;
-	return push(app, def, ctx, kinds[def->kind]);
+	unsigned kind = def->kind & ~(FW89_EDITOR_ACCOUNT | FW89_EDITOR_OPTIONAL);
+	if (kind >= sizeof(kinds))
+		return NULL;
+	return push(app, def, ctx, def->kind & FW89_EDITOR_ACCOUNT ? ACCOUNT : kinds[kind]);
 }
 
 fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_definition *def, void *ctx) {

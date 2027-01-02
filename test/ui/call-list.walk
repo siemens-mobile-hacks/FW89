@@ -306,3 +306,66 @@ saw clear
 status call=none
 key end
 expect home
+
+# A list longer than the screen, in Russian: its title is whole on every screen, and the details have a
+# long call's time on one line.
+cfg clock=15:01
+status number=5550151 call=incoming
+status call=ended
+saw clear
+status call=none
+cfg clock=15:02
+status number=5550152 call=incoming
+status call=ended
+saw clear
+status call=none
+cfg clock=15:03
+status number=5550153 call=incoming
+status call=ended
+saw clear
+status call=none
+cfg clock=15:04
+status number=5550154 call=incoming
+status call=ended
+saw clear
+status call=none
+cfg clock=15:05
+status number=5550155 call=incoming
+status call=ended
+saw clear
+status call=none
+cfg clock=15:06
+status number=5550156 call=incoming
+status call=ended
+saw clear
+status call=none
+cfg clock=15:07
+status number=5550157 call=incoming
+status call=ended
+saw clear
+status call=none
+cfg lang=ru
+expect home+error
+key soft_left
+expect calls/calls
+label Пропущенные fits
+shot long-ru
+key end
+type 5550160
+key send
+saw dial 5550160
+status number=5550160 call=dialing
+status call=active callms=4265000
+status call=ended
+key end
+saw clear
+status call=none
+key send
+expect calls/calls
+key soft_left
+key down
+key down
+key down
+key center
+expect calls/calls+dialog
+shot long-details-ru

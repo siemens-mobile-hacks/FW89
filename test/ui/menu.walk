@@ -316,3 +316,35 @@ wait 3000
 key 7:long
 saw dial 5550100
 expect call
+status call=ended
+key end
+saw clear
+status call=none
+expect home
+
+# The Phone menu found by the search is on the idle screen, not behind the menu it was found in.
+key center
+key star
+expect menu
+key soft_left
+expect shortcuts/targets
+type 7466
+key center
+expect home+sheet
+key end
+# The PIN is found while the SIM asks for it, like the first row of Other.
+pin asked 3
+status registration=pin
+expect home+pin
+key soft_right
+key center
+key star
+key soft_left
+type 746
+text @ui.pin_title
+key center
+expect shortcuts/targets+pin
+pin ok 0
+status registration=registered
+expect shortcuts/targets
+key end

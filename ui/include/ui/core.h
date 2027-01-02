@@ -591,6 +591,7 @@ void ui_call_show_ussd(void);
 bool ui_call_takes_keys(void);
 bool ui_call_ringing(void); /* an incoming call waits for an answer */
 void ui_call_volume(int step);
+bool ui_call_connected(void); /* one runs or is held, wherever it is shown */
 bool ui_call_live(void);    /* on the screen or left for a second number, and not over */
 void ui_call_return(void);  /* the call screen in front again when what it was left for is gone */
 bool ui_call_dial_in_front(void); /* the dialler, over any app: for a second number */

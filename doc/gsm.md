@@ -441,7 +441,8 @@ is dialled beside a held call.
 A HOLD or RETRIEVE that gets no answer for 10 s is given up: the calls stay as the network last
 confirmed them, and the next request goes out. A swap has one limit for both of its steps. Key tones
 without an answer for 10 s drop the keys that wait. The limits are the
-[stock's](hw/stock-sms-ussd.md); the user sees nothing of them.
+[stock's](hw/stock-sms-ussd.md). The call screen says after 5 s without a change that a hold, swap or
+resume didn't work, also when the network refused it.
 
 ### Joining calls
 

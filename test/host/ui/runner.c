@@ -43,7 +43,7 @@
  *                        and "vibrate STRENGTH MS" or "vibrate pattern N MS" (POWERD_REQ_VIBRATE)
  *                        and ignores the rest
  *   svc telephony refuse ERRNO|0  from now on the stand-in answers the call requests with
- *                        -ERRNO (ENETDOWN, ENETUNREACH, ENOTCONN), or 0 again
+ *                        -ERRNO (ENETDOWN, ENETUNREACH, EBUSY, ...), or 0 again
  *   saw TEXT             the stand-in's next request must be TEXT ("dial 8916", "hangup", ...);
  *                        "screen off" then sends powerd's POWERD_EVT_SCREEN off to the UI
  *   svc sound              svc telephony, and one for audiod: "saw" also gets "ring TONE level L
@@ -1454,7 +1454,7 @@ int main(int argc, char *argv[]) {
 				const char *name;
 				int err;
 			} errs[] = {{"0", 0}, {"ENETDOWN", ENETDOWN}, {"ENETUNREACH", ENETUNREACH},
-			            {"ENOTCONN", ENOTCONN}, {"EPERM", EPERM},
+			            {"ENOTCONN", ENOTCONN}, {"EPERM", EPERM}, {"EBUSY", EBUSY},
 			            {"EACCES", EACCES}, {"EAGAIN", EAGAIN}};
 			unsigned i = 0;
 

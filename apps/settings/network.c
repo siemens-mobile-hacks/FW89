@@ -4,6 +4,7 @@
  * results of a choice are told by the UI core (ui/appmgr/network.c), in front of whatever is shown.
  */
 #include <fw89/system/app.h>
+#include <fw89/system/bus.h>
 #include <fw89/system/ui.h>
 #include <errno.h>
 #include <stdio.h>
@@ -121,7 +122,18 @@ static void choice_activate(fw89_screen *s, unsigned row) {
 	fw89_app *app = fw89_screen_app(s);
 	phone_networks(&now);
 	if (row == 1) {
-		if (under_way(now.state) || !refused(phone_network_search()))
+		if (!under_way(now.state)) {
+			struct fw89_status st;
+			fw89_status_get(&st);
+			if (st.registration == FW89_REG_PIN_REQUIRED) {
+				fw89_error_show(fw89_tr("ui.simcode_pin_first"));
+				return;
+			}
+			if (refused(phone_network_search()))
+				return;
+			phone_networks(&now); /* without a SIM it is over already */
+		}
+		if (under_way(now.state))
 			fw89_screen_push(app, &search_def, NULL);
 	} else if (now.manual || under_way(now.state)) {
 		if (!refused(phone_network_automatic()))
@@ -155,12 +167,12 @@ void network_changed(void) {
 	phone_networks(&now);
 	if (choice)
 		fw89_list_refresh_visible_rows(choice);
-	if (!search || now.state == searched)
+	if (!search)
 		return;
-	if (under_way(now.state))
-		fw89_screen_rebuild(search);
-	else
+	if (!under_way(now.state))
 		fw89_screen_pop(search);
+	else if (now.state != searched)
+		fw89_screen_rebuild(search);
 }
 
 /* --- The access point ----------------------------------------------------------------------- */
@@ -260,7 +272,7 @@ static void access_activate(fw89_screen *s, unsigned row) {
 	struct phone_access a;
 	fw89_app *app = fw89_screen_app(s);
 	int own = phone_access_get(&a);
-	struct fw89_editor_definition def = {
+	struct fw89_editor_definition def = {.kind = FW89_EDITOR_ACCOUNT,
 	        .max_characters = row == A_NAME ? PHONE_ACCESS_NAME - 1 : PHONE_ACCESS_SECRET - 1, .done = access_typed};
 	field = row;
 	if (row == A_NAME || row == A_USER) {
