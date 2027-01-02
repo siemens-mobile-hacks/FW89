@@ -86,7 +86,7 @@ SCRIPT_KEYPAD = ['7', '1', 'down', 'down', 'down', 'center']  # Never -> 2 min
 SCRIPT_SLIDER = ['down'] * 4 + ['center', 'down', 'center']  # Always lock, the sounds on
 SCRIPT_CPU = ['soft_right', 'soft_right', '8', 'down', 'center']  # 208 -> 104 MHz
 # Language last, from Processor: Windows-1251, then Русский (every screen is built again).
-SCRIPT_LANGUAGE = ['soft_right', 'down', 'down', 'center', 'down', 'down', 'down',
+SCRIPT_LANGUAGE = ['soft_right', 'down', 'down', 'down', 'center', 'down', 'down', 'down',
                    'center', 'down', 'center', 'down', 'center',  # T9 on, learning off
                    'up', 'up', 'up', 'up', 'center', 'soft_right', 'soft_right']
 
