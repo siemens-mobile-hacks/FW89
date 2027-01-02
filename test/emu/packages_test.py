@@ -228,8 +228,11 @@ def main():
                     '-c', src, '-o', objs[-1]]).returncode:
                 sys.exit(f'FAIL {board}: packages: the archives app does not build with the SDK')
         pkgs['docs.elf'] = data / 'docs.elf'
+        lib = ROOT / f'build/{GEN[board]}/cmake'  # its PACKAGE_LIBS
         if run([PY, 'tools/sdk/fw89pkg.py', 'elf', '--firmware', '--sdk', sdk, '-o', pkgs['docs.elf'],
-                *objs]).returncode:
+                *objs, *(lib / f for f in (
+                    'sdk/libfw89_sdk_archive.a', 'services/archive/libfw89_archive.a',
+                    'services/archive/libfw89_readers.a', 'lib/text/libfw89_utf8_package.a'))]).returncode:
             sys.exit(f'FAIL {board}: packages: the archives module does not link')
         # The image's archives package has no installed notice record.
         pkgs['archives.pkg89'] = ROOT / f'build/{GEN[board]}/packages/archives.pkg89'
