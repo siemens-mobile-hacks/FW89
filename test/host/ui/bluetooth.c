@@ -108,6 +108,18 @@ int bluetooth_answer(unsigned id, unsigned mode, const char *pin) {
 	return 0;
 }
 
+/* The phone's own name, once a walk has given it one. */
+int __wrap_fw89_bluetooth_local(char name[64], const char *set, int visible);
+int __wrap_fw89_bluetooth_local(char name[64], const char *set, int visible) {
+	static char own[64];
+	(void)visible;
+	if (set)
+		snprintf(own, sizeof(own), "%s", set);
+	if (name && own[0])
+		strcpy(name, own);
+	return set ? 0 : -ENOTSUP;
+}
+
 unsigned __wrap_fw89_bluetooth_devices(struct fw89_bt_device *out, unsigned capacity) {
 	unsigned n = radio.count < capacity ? radio.count : capacity;
 	memcpy(out, radio.devices, n * sizeof(*out));

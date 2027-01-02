@@ -494,7 +494,7 @@ static void missing_read(void) {
    install. */
 static int package_missing(struct fw89_app *a) {
 	if (RAM_IMAGE || !fw89_store_available() || !app_by_id("market")) {
-		app_error(a, RAM_IMAGE ? "ui.not_in_ram" : "ui.not_installed");
+		app_error(a, RAM_IMAGE ? "ui.not_in_ram" : "ui.no_store");
 		return -ENOENT;
 	}
 	char text[256];

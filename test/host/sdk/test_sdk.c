@@ -9,6 +9,7 @@
 #include <fw89/system/app.h>
 #include <fw89/system/bus.h>
 #include <fw89/system/fs.h>
+#include <fw89/system/jars.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -52,6 +53,13 @@ void jar_icons_load(void) {
 void jar_icons_prune(uint32_t card, const char *(*path)(const void *ctx, unsigned i), const void *ctx,
         unsigned n) {
 	(void)card, (void)path, (void)ctx, (void)n;
+}
+
+int jar_info(const char *path, const char *jad, struct jar_info *out) {
+	(void)path;
+	(void)jad;
+	memset(out, 0, sizeof(*out));
+	return -ENOENT;
 }
 
 void jar_icons_dir(const char *dir) {

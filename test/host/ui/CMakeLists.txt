@@ -224,7 +224,7 @@ foreach(board el71 s75)
 		-Wl,--wrap=fw89_bluetooth_set_enabled,--wrap=fw89_bluetooth_start_search,--wrap=fw89_bluetooth_stop_search
 		-Wl,--wrap=fw89_bluetooth_start,--wrap=fw89_bluetooth_disconnect,--wrap=fw89_bluetooth_ssh_control,--wrap=fw89_store_has
 		-Wl,--wrap=fw89_bluetooth_bond,--wrap=fw89_bluetooth_mode,--wrap=fw89_bluetooth_options
-		-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_details)
+		-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_details,--wrap=fw89_bluetooth_local)
 	add_test(NAME ui.bluetooth.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/bluetooth.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix bluetooth-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -835,7 +835,7 @@ foreach(board el71 s75)
 		-Wl,--wrap=fw89_bluetooth_set_enabled,--wrap=fw89_bluetooth_start_search,--wrap=fw89_bluetooth_stop_search
 		-Wl,--wrap=fw89_bluetooth_start,--wrap=fw89_bluetooth_disconnect,--wrap=fw89_bluetooth_ssh_control,--wrap=fw89_store_has
 		-Wl,--wrap=fw89_bluetooth_bond,--wrap=fw89_bluetooth_mode,--wrap=fw89_bluetooth_options
-		-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_details
+		-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_details,--wrap=fw89_bluetooth_local
 		-Wl,--wrap=fw89_store_item,--wrap=fw89_store_find,--wrap=ui_file_launch)
 	target_link_libraries(${uname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
