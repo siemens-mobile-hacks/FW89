@@ -2429,8 +2429,8 @@
 .data libfw89_ui.a appmgr.c.obj .data.menu_card 0x378 108
 .data libfw89_ui.a appmgr.c.obj .data.moving 0x458 8
 .data libfw89_ui.a appmgr.c.obj .data.selected 0x290 8
-.data libfw89_ui.a bluetooth.c.obj .data.screen 0x3cc4 552
-.data libfw89_ui.a bluetooth.c.obj .data.success 0x3a9c 552
+.data libfw89_ui.a bluetooth.c.obj .data.screen 0xf5c4 656
+.data libfw89_ui.a bluetooth.c.obj .data.success 0xf334 656
 .data libfw89_ui.a cjk_font.c.obj .data.pin 0x3eec 28
 .data libfw89_ui.a clock.c.obj .data.clock_lock 0xe18 28
 .data libfw89_ui.a core.c.obj .data.dirty 0x106c 8
@@ -2461,7 +2461,7 @@
 .data libfw89_ui.a terminal.c.obj .data.console 0x1544 8768
 .data libfw89_ui.a theme.c.obj .data.ui_screen_height 0x152c 8
 .data libfw89_ui.a theme.c.obj .data.ui_screen_width 0x1534 8
-.data libfw89_ui.a ussd.c.obj .data.screen 0xe3c 552
+.data libfw89_ui.a ussd.c.obj .data.screen 0xf0a4 656
 .data libfw89_ui.a work.c.obj .data.lock 0x39d0 28
 .data libfw89_ui_assets.a ui_font_cjk_proxy.c.obj .data.ui_font_cjk_12_state 0x3f08 16
 .data libfw89_usb.a usb.c.obj .data.identity 0x6ca8 16
@@ -5233,6 +5233,7 @@
 .text far call ui_screen_unbuild 0x2003c0 8
 .text far call ui_sdk_color 0x200688 8
 .text far call ui_sdk_notify 0x2005c8 8
+.text far call ui_sheet_marked 0x2013d8 8
 .text far call ui_start 0x200078 8
 .text far call ui_started 0x200088 8
 .text far call ui_status_changed 0x2005c0 8
@@ -18952,7 +18953,7 @@
 .text libfw89_ui.a appmgr.c.obj .text.play_pause 0x4972e0 312
 .text libfw89_ui.a appmgr.c.obj .text.power_chosen 0x499218 364
 .text libfw89_ui.a appmgr.c.obj .text.power_has 0x493b98 52
-.text libfw89_ui.a appmgr.c.obj .text.power_menu 0x493bcc 248
+.text libfw89_ui.a appmgr.c.obj .text.power_menu 0x26f6f0 472
 .text libfw89_ui.a appmgr.c.obj .text.prepare_screen 0x493a30 104
 .text libfw89_ui.a appmgr.c.obj .text.profile_chosen 0x494890 68
 .text libfw89_ui.a appmgr.c.obj .text.release_pressed 0x49536c 72
@@ -19872,7 +19873,7 @@
 .text libfw89_ui.a overlay.c.obj .text.same 0x4639b0 60
 .text libfw89_ui.a overlay.c.obj .text.sheet_choose 0x46392c 88
 .text libfw89_ui.a overlay.c.obj .text.sheet_frame 0x46352c 232
-.text libfw89_ui.a overlay.c.obj .text.sheet_row 0x4636a8 180
+.text libfw89_ui.a overlay.c.obj .text.sheet_row 0x26f8c8 212
 .text libfw89_ui.a overlay.c.obj .text.sheet_rows 0x46375c 332
 .text libfw89_ui.a overlay.c.obj .text.sheet_window 0x463474 100
 .text libfw89_ui.a overlay.c.obj .text.symbol_page.isra 0x4639ec 76
@@ -19881,6 +19882,7 @@
 .text libfw89_ui.a overlay.c.obj .text.ui_overlay_build 0x463ba4 1484
 .text libfw89_ui.a overlay.c.obj .text.ui_overlay_key 0x4642a4 1128
 .text libfw89_ui.a overlay.c.obj .text.ui_overlay_softkeys 0x4641d4 156
+.text libfw89_ui.a overlay.c.obj .text.ui_sheet_marked 0x4e9f54 200
 .text libfw89_ui.a overlay.c.obj .text.ui_symbols_open 0x46470c 140
 .text libfw89_ui.a packaged.c.obj .rodata.fw89_pkg_agave 0x3b95a8 48
 .text libfw89_ui.a packaged.c.obj .rodata.fw89_pkg_alarm 0x3b92d8 48
@@ -20050,7 +20052,7 @@
 .text libfw89_ui.a ringtone_pick.c.obj .text.level_of 0x4e5254 44
 .text libfw89_ui.a ringtone_pick.c.obj .text.row 0x34bc8c 136
 .text libfw89_ui.a ringtone_pick.c.obj .text.tone_at 0x34bc44 48
-.text libfw89_ui.a row.c.obj .rodata.ui_row_create.str1 0x3e57bc 8
+.text libfw89_ui.a row.c.obj .rodata.ui_row_create.str1 0x26f99c 32
 .text libfw89_ui.a row.c.obj .rodata.ui_row_height_of.str1 0x3e4c88 8
 .text libfw89_ui.a row.c.obj .text.bg.constprop 0x3e4b60 88
 .text libfw89_ui.a row.c.obj .text.data 0x3e488c 68
@@ -20925,7 +20927,7 @@
 .text libfw89_ui_assets.a ui_font_icon_list.c.obj .rodata.ui_font_icon_list 0x26c938 48
 .text libfw89_ui_assets.a ui_font_icon_menu.c.obj .rodata.cmaps 0x26e880 44
 .text libfw89_ui_assets.a ui_font_icon_menu.c.obj .rodata.font_dsc 0x26e864 28
-.text libfw89_ui_assets.a ui_font_icon_menu.c.obj .rodata.glyph_bitmap 0x26f6f0 7296
+.text libfw89_ui_assets.a ui_font_icon_menu.c.obj .rodata.glyph_bitmap 0x4e8240 7444
 .text libfw89_ui_assets.a ui_font_icon_menu.c.obj .rodata.glyph_dsc 0x26e8ac 3652
 .text libfw89_ui_assets.a ui_font_icon_menu.c.obj .rodata.ui_font_icon_menu 0x26e834 48
 .text libfw89_ui_assets.a ui_font_icon_status.c.obj .rodata.cmaps 0x2697bc 44
@@ -30920,7 +30922,6 @@ pool .text libfw89_ui.a appmgr.c.obj .rodata.str1 1065b5f1ae61e5f0582498a3769b0d
 pool .text libfw89_ui.a appmgr.c.obj .rodata.str1 12633b2396af290969f625c8a9d0e635 0x54 17
 pool .text libfw89_ui.a appmgr.c.obj .rodata.str1 1cb33b4c5bae1b4e9fdc1c4dac952d52 0xdb 11
 pool .text libfw89_ui.a appmgr.c.obj .rodata.str1 2e37da505ae52756d9d76639202aef49 0x0 14
-pool .text libfw89_ui.a appmgr.c.obj .rodata.str1 3478fac4d29bd560318e7dedec7bb346 0xbb 14
 pool .text libfw89_ui.a appmgr.c.obj .rodata.str1 38c413f0fa03b3a8695ad00a87238113 0xa6 10
 pool .text libfw89_ui.a appmgr.c.obj .rodata.str1 41b29d9388d32c95384e12f6d686bdd2 0x6c 8
 pool .text libfw89_ui.a appmgr.c.obj .rodata.str1 5319b6814f624ebb5d7a0c8e4ab5c825 0x74 10
@@ -31032,6 +31033,7 @@ pool .text libfw89_ui.a icons.c.obj .rodata.str1 2277cd7414fa519f7bd0a83e796a7cc
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 231f4c088e10c947ca7ab74e3b92d657 0x2cf 6
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 262005152f751849520e4a16decd0878 0x500 11
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 274e12bb9aceedd7b6cb103ddcc7e388 0x2e3 5
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 27729ee4dbda62750a8a908654ddc2fc 0x545 11
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 283326532026b56a05587ec85719fd2d 0xbc 6
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 28cac775c65debbc0b479ad1c1b7cd0b 0xc2 9
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 2a152ab2258f10587f489ec8649a35eb 0x388 4
@@ -31061,6 +31063,7 @@ pool .text libfw89_ui.a icons.c.obj .rodata.str1 5892e67b7ba75739cfb606a11314b59
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 58a1e850a6194bd3fb3891e6db34d9c9 0x302 13
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 58cfaa242c72aa945f2d36bf411314ff 0x36a 13
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 5a488a348eb074d65ca67537b279fbb0 0x4fb 5
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 5c61747428a34f9cfe4f9a544920b0c0 0x550 11
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 5cb7e19545cdaf98525055f3d83b0906 0x2d5 14
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 5f2775dc9863bf431dd11015f4805954 0x1b2 6
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 63c2f77f290c73d3a3976dcc866aed22 0x50b 8
