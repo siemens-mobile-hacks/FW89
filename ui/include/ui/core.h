@@ -906,6 +906,7 @@ struct ui_power {
 	bool charge_mode;   /* started by the charger: the charging screen until END is held */
 	bool alarm_mode;    /* started by the RTC's alarm: it only rings, then the phone goes off */
 	bool batt_override; /* "ui-status batt= / charging=" set: powerd's battery is ignored (tests) */
+	bool mv_override;   /* "ui-status mv=" set: the same for its voltage */
 	bool inhibit;       /* sent to powerd: no timeouts (test hold, ui-pause, an app's keep) */
 	bool core_inhibit;  /* the core's own reason (ui_power_inhibit) */
 	fw89_app *vibrator; /* last native app to request a pulse */

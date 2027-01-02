@@ -9,7 +9,7 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
   - the terminal installs shout.pkg89 (the textutil library, shout, and its share/ file) and
     runs shout from the PATH (also as shout.elf), which reads /app/share/shout/motd.txt; installs hot.elf and runs
     its hot function from the hot window; installs the archives app, built from apps/archives
-    with the SDK as an outside developer would, opens it, closes it and uninstalls it;
+    with the SDK as a package of its own, opens it, closes it and uninstalls it;
   - the terminal installs all.pkg89, a collection of shout, hot and spin (fw89pkg.py collect), twice
     as those three packages. The first install removes hot's old share/ file and it still runs.
     The second writes nothing;
@@ -217,7 +217,7 @@ def main():
             sys.exit(f'FAIL {board}: packages: no {f}')
     data = Path(tempfile.mkdtemp(prefix='packages-data-'))
     try:
-        # The archives app, built outside the firmware with the SDK as a developer would, with
+        # The archives app, built outside the firmware with the SDK as one of its own packages, with
         # an id of its own (test/emu/packages/docs.c): the built-in one holds "archives".
         sdk = ROOT / f'build/{GEN[board]}/sdk'
         objs = []
@@ -228,7 +228,7 @@ def main():
                     '-c', src, '-o', objs[-1]]).returncode:
                 sys.exit(f'FAIL {board}: packages: the archives app does not build with the SDK')
         pkgs['docs.elf'] = data / 'docs.elf'
-        if run([PY, 'tools/sdk/fw89pkg.py', 'elf', '--sdk', sdk, '-o', pkgs['docs.elf'],
+        if run([PY, 'tools/sdk/fw89pkg.py', 'elf', '--firmware', '--sdk', sdk, '-o', pkgs['docs.elf'],
                 *objs]).returncode:
             sys.exit(f'FAIL {board}: packages: the archives module does not link')
         # The image's archives package has no installed notice record.

@@ -20,7 +20,7 @@
  *   audio.*          ignored: audiod's (services/audiod/src/out_dsp.c)
  * Status ("fw89 ui-status KEY=VALUE ..."; batt and charging override powerd's from then on,
  * card storaged's until its next event, play until audiod publishes playback):
- *   batt=0..100|unknown  charging=0|1  card=0|1  play=none|paused|playing  locked=0|1  h24=0|1
+ *   batt=0..100|unknown  mv=1..9999 (its voltage)  charging=0|1  card=0|1  play=none|paused|playing  locked=0|1  h24=0|1
  *   message=0|1  a message came since Messages was opened
  *   msgfull=0|1  a message waits for room in the mailbox
  */
@@ -143,6 +143,13 @@ static bool set_status(const char *k, const char *v) {
 			return false;
 		ui_status.battery = (uint8_t)n;
 		ui_power.batt_override = true;
+		return true;
+	}
+	if (!strcmp(k, "mv")) {
+		if (!parse_int(v, 1, 9999, &n))
+			return false;
+		ui_power.mv = (uint16_t)n;
+		ui_power.mv_override = true;
 		return true;
 	}
 	if (!strcmp(k, "percent")) { /* enum fw89_battery_percent_place */

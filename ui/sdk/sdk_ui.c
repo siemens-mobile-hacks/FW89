@@ -896,7 +896,8 @@ static void battery_in(const struct powerd_battery *b, bool notify) {
 		battery_step(&history, ui_ms(), activity(), b->percent, b->mv,
 		        b->charging || b->charger == POWER_CHARGER_CHARGER ||
 		                b->charger == POWER_CHARGER_USB);
-	ui_power.mv = b->mv;
+	if (!ui_power.mv_override)
+		ui_power.mv = b->mv;
 	bool fault = b->charge == POWERD_CHARGE_FAULT && ui_power.charge != POWERD_CHARGE_FAULT;
 	bool charge_changed =
 	        b->charge != ui_power.charge || b->charge_reason != ui_power.charge_reason;
