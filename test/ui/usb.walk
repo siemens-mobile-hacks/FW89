@@ -25,12 +25,14 @@ key soft_right
 expect music/probe
 usb connected
 usb saving writes=1
+wait 1100                     # a short save doesn't come to the front
 expect usb/usb
 usb listing
 key soft_right
 expect music/probe
 usb connected
 usb saving writes=1
+wait 1100
 expect usb/usb
 usb reconnecting
 usb off

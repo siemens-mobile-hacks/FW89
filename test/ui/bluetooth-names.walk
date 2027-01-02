@@ -34,6 +34,8 @@ key down
 key center
 expect settings/bt-device
 key center
+type 2
+key soft_right
 key center                   # no name
 text @settings.bt_no_name
 shot no-name-ru

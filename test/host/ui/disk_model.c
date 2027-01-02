@@ -25,7 +25,7 @@
  *                     closes it
  *   sent N            for "until": N files went over
  *   settled           for "until": no copy runs, or it asks something
- *   hold              a copy stops after its first bytes until it is cancelled (fop.c, PAUSE_FILE)
+ *   pause             a copy stops after its first bytes until it is cancelled (fop.c, PAUSE_FILE)
  *   ended             for "until": nothing holds up a switch-off (safefile/unfinished.h)
  */
 #include <fw89/system/app.h>
@@ -552,7 +552,7 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		usleep(20 * 1000); /* "until" asks a thousand times: the copy has time on a busy host */
 		return 1;
 	}
-	if (!strcmp(argv[0], "hold")) {
+	if (!strcmp(argv[0], "pause")) {
 		mkdir(FW89_FOLDER_SYSTEM, 0755);
 		mkdir(FW89_FOLDER_APPS, 0755);
 		put(FW89_FOLDER_APPS "/pause", "x");
