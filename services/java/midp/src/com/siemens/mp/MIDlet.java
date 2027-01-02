@@ -4,6 +4,7 @@ package com.siemens.mp;
 import javax.microedition.io.ConnectionNotFoundException;
 
 import fw89.midp.Midp;
+import fw89.midp.Native;
 
 /* The Siemens API's static MIDlet services (doc/java-siemens-api.md). */
 public class MIDlet {
@@ -21,10 +22,11 @@ public class MIDlet {
 		return Midp.getAppProperty(key);
 	}
 
-	/* FW89 has no browser or dialler for a MIDlet to start. */
 	public static final boolean platformRequest(String locator) throws ConnectionNotFoundException,
 	        NotAllowedException {
-		throw new ConnectionNotFoundException(locator);
+		if (Native.openLink(locator) != 0)
+			throw new ConnectionNotFoundException(locator);
+		return false;
 	}
 
 	public static String[] getSupportedProtocols() {

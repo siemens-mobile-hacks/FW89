@@ -419,7 +419,7 @@ public final class FormTest {
 		box = new TextBox("", "abcdef", 9, 0);
 		show(box);
 		box.setMaxSize(3);
-		press(Canvas.KEY_POUND, 1);
+		press(Keys.softRight(), 1);
 		check("a full box keeps its text, a cut one its caret", kept && box.getString().equals("ab"), kept + " " +
 		        box.getString());
 
@@ -531,7 +531,7 @@ public final class FormTest {
 	private static boolean marked(TextBox box, String mark) {
 		show(box);
 		for (int i = mark.equals("123") ? 2 : 1; i > 0; i--)
-			press(Canvas.KEY_STAR, 1);
+			press(Canvas.KEY_POUND, 1);
 		Font f = Font.getDefaultFont();
 		int w = f.stringWidth(mark) + 2, h = f.getHeight(), y = box.contentTop() + box.contentHeight() - h;
 		Image want = Image.createImage(w, h);
@@ -543,16 +543,75 @@ public final class FormTest {
 	}
 
 	private static void modes() {
-		int star = Canvas.KEY_STAR, two = Canvas.KEY_NUM2;
-		String digits = typed(0, new int[] {star, star, two, Canvas.KEY_NUM0, two, Canvas.KEY_NUM7}),
-		        mixed = typed(0, new int[] {two, star, star, two, two, star, Canvas.KEY_NUM3});
-		check("the digits stay until the next *", digits.equals("2027") && mixed.equals("a22d"), digits + " " + mixed);
+		int star = Canvas.KEY_STAR, pound = Canvas.KEY_POUND, two = Canvas.KEY_NUM2, three = Canvas.KEY_NUM3;
+		String digits = typed(0, new int[] {pound, pound, two, Canvas.KEY_NUM0, two, Canvas.KEY_NUM7}),
+		        mixed = typed(0, new int[] {two, pound, pound, two, two, pound, three});
+		check("the digits stay until the next #", digits.equals("2027") && mixed.equals("a22d"), digits + " " + mixed);
+		String one = typed(0, new int[] {pound, two, three, two}), all = typed(0, new int[] {pound, two, pound, three, two}),
+		        number = typed(TextField.NUMERIC, new int[] {two, pound, two});
+		check("# is one capital, after a capital all of them, and never deletes", one.equals("Ada") &&
+		        all.equals("ADA") && number.equals("22"), one + " " + all + " " + number);
+		String signs = typed(0, new int[] {two, star, star, star, two}),
+		        rest = typed(0, new int[] {Canvas.KEY_NUM1, Canvas.KEY_NUM0, two});
+		check("* gives signs, 1 a space and 0 a stop", signs.equals("a&a") && rest.equals(" .a"), signs + "," + rest);
+		TextBox held = new TextBox("", "", 9, 0), phone = new TextBox("", "", 9, TextField.PHONENUMBER);
+		for (int i = 0; i < 2; i++) {
+			show(i == 0 ? held : phone);
+			press(i == 0 ? two : Canvas.KEY_NUM0, 1);
+			d.handleEvent(3, i == 0 ? two : Canvas.KEY_NUM0);
+			d.handleEvent(3, i == 0 ? two : Canvas.KEY_NUM0);
+		}
+		check("a held key is its digit, or a number's +", held.getString().equals("2") &&
+		        phone.getString().equals("+"), held.getString() + " " + phone.getString());
 		for (int i = 0; i < 2; i++) {
 			String mark = i == 0 ? "Abc" : "123";
 			TextBox full = new TextBox("t", lines(60), 1000, 0);
 			full.addCommand(new Command("c", Command.OK, 1));
 			check("the text box shows its mode, " + mark, marked(new TextBox(null, "", 9, 0), mark) &&
 			        marked(new TextBox("t", "secret", 9, TextField.PASSWORD), mark) && marked(full, mark), "");
+		}
+	}
+
+	/* A MIDlet's own box with commands: only the right soft key can delete. */
+	private static void clearing() {
+		final Object[] got = new Object[1];
+		TextBox box = new TextBox("t", "ab", 9, 0);
+		Command back = new Command("Back", Command.BACK, 2);
+		box.addCommand(new Command("OK", Command.OK, 1));
+		box.addCommand(back);
+		box.setCommandListener(new CommandListener() {
+			public void commandAction(Command c, Displayable s) {
+				got[0] = c;
+			}
+		});
+		show(box);
+		boolean label = box.rightLabel().equals("Clear");
+		press(Keys.softRight(), 1);
+		label &= box.getString().equals("a");
+		for (int i = 0; i < 3; i++)
+			d.handleEvent(3, Keys.softRight());
+		d.handleEvent(2, Keys.softRight());
+		check("Clear deletes in a box with commands", label && box.size() == 0 && got[0] == null, box.getString());
+		label = box.rightLabel().equals("Back");
+		press(Keys.softRight(), 1);
+		check("and leaves it once it is empty", label && got[0] == back, box.rightLabel());
+		TextBox read = new TextBox("t", "ab", 9, TextField.UNEDITABLE);
+		read.addCommand(new Command("OK", Command.OK, 1));
+		read.addCommand(back);
+		check("text to read has no Clear", read.rightLabel().equals("Back"), read.rightLabel());
+	}
+
+	private static void russianLetters() {
+		int two = Canvas.KEY_NUM2, three = Canvas.KEY_NUM3, pound = Canvas.KEY_POUND;
+		System.setProperty("fw89.input", "ru");
+		try {
+			String text = typed(0, new int[] {pound, two, three, three, three, two}),
+			        mail = typed(TextField.EMAILADDR, new int[] {two}), word = typed(TextField.PASSWORD, new int[] {two});
+			check("the input language's letters", text.equals("Аёа") && mail.equals("a") && word.equals("a"),
+			        text + " " + mail + " " + word);
+			check("and its mode", marked(new TextBox(null, "", 9, 0), "Абв"), "");
+		} finally {
+			System.getProperties().remove("fw89.input");
 		}
 	}
 
@@ -754,7 +813,7 @@ public final class FormTest {
 
 	public static int run() {
 		Display before = Display.instance();
-		for (int i = 0; i < 15; i++) {
+		for (int i = 0; i < 17; i++) {
 			try {
 				if (i == 0)
 					choices();
@@ -766,6 +825,10 @@ public final class FormTest {
 					russian();
 				else if (i == 14)
 					pictures();
+				else if (i == 15)
+					clearing();
+				else if (i == 16)
+					russianLetters();
 				else if (i == 1)
 					forms();
 				else if (i == 2)

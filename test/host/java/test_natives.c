@@ -244,6 +244,11 @@ struct bus *javad_bus(void) {
 	return java_bus;
 }
 
+int java_link_set(const char *url) {
+	(void)url;
+	return -EINVAL;
+}
+
 void java_siemens_platform(void) {
 }
 

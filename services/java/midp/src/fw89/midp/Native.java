@@ -81,6 +81,10 @@ public final class Native {
 	   on the stock phones (doc/java.md "System properties"). */
 	public static native void siemensPlatform();
 
+	/* Has the phone ask the user whether to open a web address, or the dialler with a "tel:" number.
+	   0, or -errno for anything else, and for a web address without a browser. */
+	public static native int openLink(String url);
+
 	/* jpegDecode(): with pixels null, size gets the width and height; otherwise pixels gets the
 	   size[0] * size[1] opaque pixels. 0, or -1 for data javad cannot decode. */
 	public static native int jpegDecode(byte[] data, int off, int len, int[] pixels, int[] size);

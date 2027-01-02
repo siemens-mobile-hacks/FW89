@@ -17,6 +17,7 @@
 #include <fw89/settings.h>
 #include <fw89/system/market_ui.h>
 
+#include "sdk_port.h"
 #include "ui/core.h"
 #include "ui/t9word.h"
 
@@ -103,6 +104,10 @@ static enum mt_lang language(void) {
 	return input_language >= 0           ? (enum mt_lang)input_language
 	       : ui_lang_get() == UI_LANG_RU ? MT_RU
 	                                     : MT_EN;
+}
+
+bool sdk_ui_russian_input(void) {
+	return language() == MT_RU;
 }
 
 /* Store callbacks can run off the UI thread. Only the editor changes its

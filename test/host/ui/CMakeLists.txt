@@ -995,7 +995,7 @@ foreach(board el71 s75)
 	target_include_directories(${oname} PRIVATE ${dirs} "${FW89_ROOT}/services/java/src")
 	target_compile_definitions(${oname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${oname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
-	target_link_options(${oname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=ui_core_tick,--wrap=access)
+	target_link_options(${oname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=ui_core_tick,--wrap=access,--wrap=open)
 	target_link_libraries(${oname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	add_test(NAME ui.j2me_output.${board} COMMAND ${oname}

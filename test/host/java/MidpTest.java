@@ -91,6 +91,7 @@ public final class MidpTest {
 		failing();
 		repeats();
 		files();
+		requests();
 		midlet(args[1]);
 		centring();
 		scaling();
@@ -1661,6 +1662,10 @@ public final class MidpTest {
 		check("file list", names.size() == 2 && names.contains("a.txt") && names.contains("sub/"),
 		        names.toString());
 		check("file filter", !dir.list("*.TXT", false).nextElement().equals("sub/"));
+		names.removeAllElements();
+		for (java.util.Enumeration e = dir.list("*.*", false); e.hasMoreElements();)
+			names.addElement(e.nextElement());
+		check("*.* is everything", names.size() == 2 && names.contains("sub/"), names.toString());
 		check("dir size", dir.directorySize(false) == 5);
 		fc.rename("b.txt");
 		javax.microedition.io.file.FileConnection books = (javax.microedition.io.file.FileConnection)
@@ -1875,6 +1880,37 @@ public final class MidpTest {
 		        !com.siemens.mp.ui.Image.IsJarFileRessource("absent.png") &&
 		        com.siemens.mp.ui.Image.createAnimationFromInternalData("absent.png") == null);
 		check("resource colour", com.siemens.mp.resource.Resource.getColor(1) == 0);
+	}
+
+	private static boolean refused(javax.microedition.midlet.MIDlet m, String url) {
+		try {
+			m.platformRequest(url);
+			return false;
+		} catch (javax.microedition.io.ConnectionNotFoundException e) {
+			return true;
+		}
+	}
+
+	private static void requests() throws Exception {
+		javax.microedition.midlet.MIDlet m = new javax.microedition.midlet.MIDlet() {
+			protected void startApp() {
+			}
+
+			protected void pauseApp() {
+			}
+
+			protected void destroyApp(boolean unconditional) {
+			}
+		};
+		check("files without a question", m.checkPermission("javax.microedition.io.Connector.file.read") == 1 &&
+		        m.checkPermission("javax.microedition.io.Connector.file.write") == 1);
+		check("nothing else", m.checkPermission("javax.microedition.io.Connector.http") == 0);
+		check("the dialler for a MIDlet", !m.platformRequest("tel:5550100") &&
+		        "tel:5550100".equals(Native.link));
+		check("what the phone can't open", refused(m, "http://x.y/") && refused(m, "foo"));
+		Native.link = null;
+		check("Siemens' own", !com.siemens.mp.MIDlet.platformRequest("tel:1") && "tel:1".equals(Native.link));
+		check("no address", !m.platformRequest("") && !m.platformRequest(null));
 	}
 
 	private static void midlet(final String hello) throws Exception {
@@ -2188,6 +2224,9 @@ public final class MidpTest {
 		game.flushGraphics();
 		check("auto: a game canvas centred", win(d).equals("56,96 128x128") && frame(56, 96) == 0x804020 &&
 		        frame(55, 96) == 0 && frame(184, 96) == 0, win(d));
+		game.repaint();
+		d.runWork();
+		check("auto: a game canvas's own paint keeps the size", win(d).equals("56,96 128x128"), win(d));
 		d.handleEvent(1, Canvas.KEY_NUM2);
 		check("auto: key states on a centred game canvas",
 		        (game.getKeyStates() & GameCanvas.UP_PRESSED) != 0);

@@ -462,6 +462,8 @@ char *JVMSPI_GetSystemProperty(const char *name) {
 		return "ISO8859_1";
 	if (strcmp(name, "microedition.hostname") == 0)
 		return "fw89";
+	if (strcmp(name, "fw89.input") == 0)
+		return java_locale_get().russian_input ? "ru" : "en";
 	for (size_t i = 0; i < sizeof(java_properties) / sizeof(java_properties[0]); i++) {
 		if (strcmp(name, java_properties[i][0]) == 0)
 			return (char *)java_properties[i][1];

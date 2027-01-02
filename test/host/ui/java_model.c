@@ -5,12 +5,16 @@
  * prints while it runs and ends by itself, the fourth prints on when it is stopped, the fifth
  * nothing, the sixth more than the screen holds, the seventh and the eighth print and end by
  * themselves once a dialog is on the screen. A MIDlet fills the screen with one colour and
- * ends. The UI's bus endpoint is opened here, and its events reach the apps at every tick, as
+ * ends; links.jar asks for the dialler, then for the browser, and runs on until it is stopped,
+ * as every one on the card does; missing.jar and /card/damaged.jar, which is empty, print a trace
+ * and end without a picture. The UI's bus endpoint is opened here, and its events reach the apps at every tick, as
  * ui/port does on the phone.
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <mqueue.h>
 #include <semaphore.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,24 +46,64 @@ static void print(struct bus *b, const char *line) {
 	java_output_notify(b);
 }
 
-/* The host has no /rom with the MIDP classes. */
+/* The host has no /rom with the MIDP classes, and no card. */
 int __real_access(const char *path, int mode);
 int __wrap_access(const char *path, int mode);
 
 int __wrap_access(const char *path, int mode) {
-	return !strcmp(path, JAVA_MIDP_JAR) ? 0 : __real_access(path, mode);
+	return !strcmp(path, JAVA_MIDP_JAR) || !strncmp(path, "/card/", 6) ? 0 : __real_access(path, mode);
+}
+
+int __real_open(const char *path, int flags, ...);
+int __wrap_open(const char *path, int flags, ...);
+
+int __wrap_open(const char *path, int flags, ...) {
+	va_list ap;
+	va_start(ap, flags);
+	int mode = flags & O_CREAT ? va_arg(ap, int) : 0;
+	va_end(ap);
+	return __real_open(strcmp(path, "/card/damaged.jar") ? path : "/dev/null", flags, mode);
+}
+
+static void draw(struct bus *b) {
+	static int px[320 * 240];
+	for (unsigned i = 0; i < sizeof(px) / sizeof(px[0]); i++)
+		px[i] = 0xFF2060A0;
+	java_frame_write(px, 320 * 240, 0, 240, 0, 0, 240, 320); /* clipped to the screen */
+	bus_publish(b, BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0);
+}
+
+static void request(struct bus *b, const char *url) {
+	if (java_link_set(url))
+		abort();
+	bus_publish(b, BUS_TOPIC_JAVA, JAVA_EVT_LINK, NULL, 0);
 }
 
 int vm_run(struct bus *b, const char *path, const char *main) {
 	(void)main;
 	if (strstr(path, "game.jar")) {
-		static int px[320 * 240];
-		for (unsigned i = 0; i < sizeof(px) / sizeof(px[0]); i++)
-			px[i] = 0xFF2060A0;
-		java_frame_write(px, 320 * 240, 0, 240, 0, 0, 240, 320); /* clipped to the screen */
-		bus_publish(b, BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0);
+		draw(b);
 		seen_by_ui();
 		return 0;
+	}
+	if (strstr(path, "missing.jar") || strstr(path, "damaged.jar")) {
+		print(b, "java.lang.ClassNotFoundException: Game\n\tat Midp.main(+12)\n");
+		return 1;
+	}
+	if (strstr(path, "links.jar")) {
+		struct java_locale l = java_locale_get();
+		l.browser = true;
+		java_locale_set(l);
+		draw(b);
+		request(b, "tel:+1 (555) 01-00;ext=7");
+		while (!atomic_load(&asked))
+			usleep(1000);
+		request(b, "http://example.org/a/page/for/the/game?level=12&points=1200");
+	}
+	if (strstr(path, "links.jar") || !strncmp(path, "/card/", 6)) {
+		draw(b);
+		sem_wait(&stop);
+		return -EINTR;
 	}
 	switch (++runs) {
 	case 1:

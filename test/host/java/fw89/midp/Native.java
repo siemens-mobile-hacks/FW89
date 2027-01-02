@@ -399,6 +399,16 @@ public final class Native {
 		return scanBits;
 	}
 
+	public static String link;
+
+	/* A phone without a browser. */
+	public static int openLink(String url) {
+		if (!url.startsWith("tel:"))
+			return -22;
+		link = url;
+		return 0;
+	}
+
 	public static boolean siemensPlatform;
 
 	public static void siemensPlatform() {

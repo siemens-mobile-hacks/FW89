@@ -227,8 +227,9 @@ public class FileConn implements com.siemens.mp.io.file.FileConnection {
 
 	public Enumeration list(String filter, boolean includeHidden) throws IOException {
 		need(Connector.READ);
-		if (filter == null)
-			throw new NullPointerException();
+		/* DOS's way to ask for everything, as the file managers for these phones do. */
+		if (filter.equals("*.*"))
+			filter = "*";
 		String[] names = isDirectory() ? Native.list(host()) : null;
 		if (names == null)
 			throw new IOException("not a directory: " + getURL());

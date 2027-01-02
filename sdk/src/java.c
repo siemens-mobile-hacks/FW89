@@ -13,6 +13,7 @@
 #include <fw89/system/java.h>
 #include <fw89/settings.h>
 #include <fw89/system/jars.h>
+#include <fw89/system/store.h>
 #include <fw89/ui.h>
 #include <safefile/safefile.h>
 
@@ -70,7 +71,9 @@ int fw89_java_start_program(const char *jar, const char *main_class) {
 	int32_t language = 0, h24 = 1;
 	(void)fw89_system_setting_get(FW89_SYSTEM_SETTING_LANGUAGE, &language);
 	(void)fw89_system_setting_get(FW89_SYSTEM_SETTING_CLOCK_24H, &h24);
-	java_locale_set((struct java_locale){.russian = language != 0, .h12 = !h24});
+	java_locale_set((struct java_locale){
+	        .russian = language != 0, .h12 = !h24, .russian_input = sdk_ui_russian_input(),
+	        .browser = fw89_store_has("agave")});
 #ifdef __NuttX__
 	if (!java_midp_heap_bytes())
 		sdk_store_make_room("j2me", heap_there, NULL);
@@ -104,6 +107,10 @@ int fw89_java_get_status(struct fw89_java_status *out) {
 
 int fw89_java_read_output(char *buf, size_t len) {
 	return (int)java_output_read(buf, len);
+}
+
+bool fw89_java_take_link(char *url, size_t len) {
+	return java_link_take(url, len);
 }
 
 int fw89_java_send_key(const struct fw89_key *key) {

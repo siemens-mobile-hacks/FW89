@@ -58,6 +58,9 @@ int sdk_birthdays(void (*each)(uint32_t id, const struct fw89_birthday *b, void 
    and all, as the switcher's close does; its code goes at the UI's next tick. UI thread. */
 void sdk_ui_close_module(const char *name);
 
+/* Whether the editors start with Russian letters. */
+bool sdk_ui_russian_input(void);
+
 /* Message ID was queued by an app: the UI tells when it fails, however soon. UI thread. */
 void sdk_ui_sms_queued(uint32_t id);
 

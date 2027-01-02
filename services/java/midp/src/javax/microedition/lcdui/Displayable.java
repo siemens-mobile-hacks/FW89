@@ -132,6 +132,12 @@ public abstract class Displayable {
 		return commands.size() == 1 ? ((Command)commands.elementAt(0)).label : word("Menu", "Меню");
 	}
 
+	/* The right soft key's label, or null. */
+	String rightLabel() {
+		Command c = softCommands().size() > 1 ? rightCommand() : null;
+		return c == null ? null : c.label;
+	}
+
 	/* A word of the library's own in the phone's language. */
 	static String word(String english, String russian) {
 		return "ru".equals(System.getProperty("com.siemens.language")) ? russian : english;
