@@ -618,7 +618,7 @@ int main(int argc, char **argv) {
 	stop_in_start = true;
 	press(FW89_KEY_ROLE_CENTER);
 	run_idle();
-	CHECK(v->state == SAVE_FAILED && v->notice == NOTICE_FAILED && !exists("data"));
+	CHECK(v->state == SAVE_FAILED && v->notice == NOTICE_FULL && !exists("data"));
 	start_error = 0;
 	record_and_stop("data");
 
