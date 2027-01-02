@@ -1,11 +1,18 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * A new file system for the memory card, for FW89's own Settings. Not part of the SDK's table of
- * exports, like the other headers here.
+ * The memory card for FW89's own apps: why it can't be used, and a new file system for it. Not part
+ * of the SDK's table of exports, like the other headers here.
  */
 #pragma once
 
 #include <stdbool.h>
+
+/* NULL while the card is mounted. Else why not, as the user reads it: no card, one that can't be read,
+   or shared with a PC. NAMED: in a row that is called "Memory card" already. In *HINT, unless HINT is
+   NULL, what to do about it. */
+const char *fw89_card_missing(bool named, const char **hint);
+/* Says so to a user who asked for something on the card. */
+void fw89_card_missing_show(void);
 
 struct fw89_card_format {
 	bool busy;

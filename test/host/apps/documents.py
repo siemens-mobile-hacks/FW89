@@ -310,7 +310,27 @@ def main():
             info = max(z.infolist(), key=lambda i: i.compress_size)
         broken[info.header_offset + 30 + len(info.filename.encode()) + info.compress_size // 2] ^= 1
         (root / 'hurt.zip').write_bytes(broken)
-        assert run('--why', 'hurt.zip', 'hurt', '-1').startswith(b'damaged,')
+        assert run('--why', 'hurt.zip', 'hurt', '-1').startswith(b'other is damaged\ndamaged,')
+        # Damaged entries are left out and told of; the others follow, whether their data or only the
+        # checksum is wrong.
+        for method in zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED:
+            with zipfile.ZipFile(root / 'five.zip', 'w', method) as z:
+                for i in range(5):
+                    z.writestr(f'd/{i}', random.Random(i).randbytes(9000) + bytes([48 + i]) * 9000)
+            broken = bytearray((root / 'five.zip').read_bytes())
+            with zipfile.ZipFile(root / 'five.zip') as z:
+                for i in 1, 3:
+                    info = z.getinfo(f'd/{i}')
+                    at = info.header_offset + 30 + len(info.filename)
+                    broken[at:at + 20] = bytes(20)
+            (root / 'five-hurt.zip').write_bytes(broken)
+            out = f'five-{method}'
+            told = run('--why', 'five-hurt.zip', out, '-1')
+            assert told.startswith(b'd/1 is damaged\nd/3 is damaged\ndamaged, 5 entries,'), told
+            assert sorted(p.name for p in (root / out / 'd').iterdir()) == ['0', '2', '4']
+            assert (root / out / 'd/4').read_bytes() == random.Random(4).randbytes(9000) + b'4' * 9000
+            assert run('--why', 'five-hurt.zip', out + '-1', '1').startswith(b'd/1 is damaged\ndamaged,')
+            assert not (root / (out + '-1')).exists()
         locked = bytearray((root / 'a.zip').read_bytes())
         for sign, flags in ((b'PK\3\4', 6), (b'PK\1\2', 8)):
             at = -1

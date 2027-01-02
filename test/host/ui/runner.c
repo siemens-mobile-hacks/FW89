@@ -55,6 +55,7 @@
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   powerd screen off|on                              powerd's screen event
  *   powerd autolock                                   powerd's event for the automatic lock
+ *   card mounted|failed|removed   (host) storaged's event about the memory card
  *   slider open|between|closed   the slider reaches that position
  *   headset short|hold   the wired headset's button
  *   headset in|out       a wired headset is plugged in, or not ("svc telephony", and an audiod
@@ -1556,6 +1557,20 @@ int main(int argc, char *argv[]) {
 			struct storaged_space room = {.free_kib = (uint32_t)strtoul(av[1], NULL, 10),
 			                              .read_only = ac > 2};
 			memcpy(m.data, &room, sizeof(room));
+			ui_sdk_bus_in(&m);
+			advance(300);
+		} else if (!strcmp(av[0], "card") && ac == 2) {
+			/* "card mounted|failed|removed": storaged's event */
+			static const char *const states[] = {[STORAGED_MOUNTED] = "mounted",
+			                                     [STORAGED_FAILED] = "failed",
+			                                     [STORAGED_NONE] = "removed"};
+			struct storaged_card c = {.generation = 1};
+			struct bus_msg m = {.h = {.sender = BUS_EP_STORAGED, .kind = BUS_K_EVENT,
+			                          .type = STORAGED_EVT_MOUNTED}};
+			for (unsigned i = 0; i < sizeof(states) / sizeof(states[0]); i++)
+				if (states[i] && !strcmp(av[1], states[i]))
+					c.state = (uint8_t)i;
+			memcpy(m.data, &c, sizeof(c));
 			ui_sdk_bus_in(&m);
 			advance(300);
 		} else if (!strcmp(av[0], "format") && ac == 3) {

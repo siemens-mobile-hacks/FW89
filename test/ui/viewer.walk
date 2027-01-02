@@ -79,6 +79,17 @@ ui viewer open text:{root}/test/ui/viewer/readme.txt
 key soft_left
 key center                                         # Show as hex
 shot text-as-hex
+ui viewer open text:{root}/test/ui/viewer/readme.txt
+key 9
+key soft_left
+key up
+key up
+key up
+key center                                         # Edit: from the line on top, where it is read
+expect viewer/editor
+shot edit
+key soft_left
+expect viewer/viewer
 cfg lang=ru
 ui viewer open {root}/test/ui/viewer/cp1251.txt
 key soft_left

@@ -236,6 +236,7 @@ The idle screen and the main menu are not apps.
   which kept its folder.
 - **Back from what another app opened** returns to that app, also when the opened app was already
   running and shows the file on a screen it had: a picture opened in Gallery returns to Gallery.
+  USB, which opens when a cable is plugged in, goes back the same way.
   Bringing the opened app to the front from the menu or the switcher ends that.
 - **The switcher** (`switcher`): a full screen titled "Running apps" with a position counter, with the
   running apps, the open main menu and dialler, and the idle screen (the clock icon),
@@ -357,7 +358,7 @@ screen adds to the conventions above.
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
 | `idle` | Status bar with the time and network name, the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), top widget (by default the clock and date), card status line, bottom widget (by default the player with cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys with the names of what they open (Music and Files by default, Music and Phone on the E71 and the SK65) and the menu icon between them | Centre: main menu. The softkeys: their targets, set in [Settings → Keyboard](#idle-screen-and-main-menu-keys), an app resumed where you left it (Music: Now playing when it starts, Library when nothing is queued); one without a target has no name and does nothing. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the Phone menu (`power-menu`). Hold END: the phone switches off. Send: the [dialled calls](#call-lists) |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
-| `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card", or "Shared with PC" while a PC has the slot | as idle |
+| `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card", "Can't read the card", or "Shared with PC" while a PC has the slot | as idle |
 
 **Settings → Appearance → Idle widgets** sets the top and bottom widgets. Choose Clock
 (time and date), Player, Next alarm, Next reminder, Pinned note, Missed events or None.
@@ -965,16 +966,16 @@ difference:
 
 | Id | Screen | Keys |
 |---|---|---|
-| `files` | The [drives](#drives): Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out, "Shared with PC" while a PC has it. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and opens the list of the installed packages: each is one entry with its friendly name, icon, version and total size, whatever it is made of (its folder is `/app/packages`; centre opens the app or program, or the Info of a package of libraries; Copy takes the package to the phone or the card as a `.pkg89` that installs again, on this phone or another; Uninstall in the options). `/app`'s other folders, `bin`, `lib` and `share`, have the parts one by one for the terminal, the SDK and OBEX. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
+| `files` | The [drives](#drives): Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out, "Can't be read" for one without a file system FW89 knows, "Shared with PC" while a PC has it. Centre on it then says what to do. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and opens the list of the installed packages: each is one entry with its friendly name, icon, version and total size, whatever it is made of (its folder is `/app/packages`; centre opens the app or program, or the Info of a package of libraries; Copy takes the package to the phone or the card as a `.pkg89` that installs again, on this phone or another; Uninstall in the options). `/app`'s other folders, `bin`, `lib` and `share`, have the parts one by one for the terminal, the SDK and OBEX. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
 | `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder's sound files become the queue, tones and MIDI too, whether the library has them or not; Now playing opens in Music and Back returns here); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs in [PDF Viewer](#documents) and archives in [Archive Manager](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. `0`: marks the entry and advances ([below](#selecting-several-entries)). Back: up one level |
 | `file-options` | Play/Open, Install (a package, or a Java program: [below](#installing-java-programs)), Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Info, New folder (only New folder in an empty folder), Send via Bluetooth (files), Select and Select all ([below](#selecting-several-entries)) | as options sheets |
 | `copy-to` | Destination picker (a paste that is refused or cancelled returns to its folder instead): path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here, which asks when the name is taken there ([below](#copying-onto-something-that-is-there)). Right softkey: Cancel |
-| `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied", and "1 file skipped"), or a dialog when anything of it wasn't done. While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so. *Switch off* and *Restart* ask first while it runs (`power-menu`) |
+| `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied", and "1 file skipped"), or a dialog when anything of it wasn't done, over the other app when Files isn't in front. While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so. *Switch off* and *Restart* ask first while it runs (`power-menu`) |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone."; before it, that the file is write-protected or the folder holds such files | Left softkey: Delete. Right softkey: Cancel |
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
 | `symbols` | Symbol table over the editor, laid out as the stock's (nine columns, on the S75, S68 and C81 eight) | Joystick, centre/left softkey inserts, Back or `*` closes. In a prose editor, with an emoji library installed (SDK `emoji.h`), `#` turns to a page of emoji |
 | `file-info` | Name, the package's friendly name for an `.elf`, a `.pkg89` or a folder of `/app/share`, type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
-| `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No name matches" and the filter when it hides everything; "No memory card / Insert a card to see its files", or "Shared with PC / Turn off Disk sharing to see its files" | – |
+| `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No name matches" and the filter when it hides everything; "No memory card / Insert a card to see its files", "Can't read the card / Format it in Settings > Storage", or "Shared with PC / Turn off Disk sharing to see its files" | – |
 | `toast` | Toast above the softkey bar; errors are dialogs ([Conventions](#conventions)) | – |
 
 #### Folder shortcuts and views
@@ -1033,8 +1034,10 @@ queued again, and a paste that has nothing to do says why: a folder can't go int
 there already, or the name is taken. Copy and Move in the main Options sheet still open the destination picker.
 New file suggests .txt, wants a name before it, and offers to open the result in the Viewer's editor.
 A taken name stays in the prompt. An editor belongs to the folder and entry it was opened for: when one of
-them is gone by the time it is confirmed, the phone says so and changes nothing. Attributes offers Keep, Set and Clear for supported bits
-and can include a folder's contents. On FAT these are read-only, hidden, system and archive.
+them is gone by the time it is confirmed, or the card is, the phone says so and changes nothing.
+Attributes shows whether a file has each supported bit, On or Off, and centre switches it. For a folder,
+with its contents if wanted, and for several entries it offers Keep, Set and Clear; a single folder shows
+what it has in place of Keep. On FAT these are read-only, hidden, system and archive.
 Other writable volumes offer read-only on regular files.
 
 Open a ZIP to browse its folders. Centre enters a folder or extracts a file. Back goes up.
@@ -1385,7 +1388,8 @@ and *Open as hex* remain available.
   Cancelled, creating removes the unfinished ZIP and closes Archive Manager.
   Extraction shows a progress dialog. Cancelled, it removes
   the new folder with what it wrote; after an error the completed files remain, and the
-  folder goes if there are none. The checksum of a gzip, bzip2 or Zstandard archive comes at
+  folder goes if there are none. A damaged file of a ZIP or RAR is left out and the others follow: *Extraction
+  incomplete* tells how many are missing and names the first. The checksum of a gzip, bzip2 or Zstandard archive comes at
   its end: if it is wrong, *Extraction incomplete* appears after the files are out, and any of them
   can be damaged. The list doesn't check it.
 
@@ -1400,7 +1404,7 @@ hex* in its options (`apps/viewer`; not in the main menu). The walks are
 
 | Id | Screen | Keys |
 |---|---|---|
-| `viewer` | The file's name as the title (data) and a pill with how far the screen reaches (`38%`). **Text:** the lines in the caption type, wrapped to the width at a space (a word longer than the line is cut), CR LF, LF, a lone CR and FF ending lines, tabs to stops four spaces apart; control characters and bytes that aren't the encoding show as `?`. **Hex:** rows of the offset (hex, 4 to 8 digits as the file's size needs, dimmed), the bytes (`46 57 38 39`) and the same bytes as characters (ASCII, `.` for the rest, secondary colour), in the caption's font with every character one cell wide (`FW89_TEXT_MONO`); the bytes per row are the most of 16, 8, 4, 2, 1 that fit: 4 on the EL71 and the S75. Empty states: *The file is empty*, *Can't open the file*, *Can't read the file*, *No memory card* (it was pulled or a PC has it) | Up/Down: a line (a row). 3/9: a page up/down. Left/Right: a page too, or sideways by a third of the screen while lines don't wrap. Left softkey: options. Right softkey, END held: back to Files |
+| `viewer` | The file's name as the title (data) and a pill with how far the screen reaches (`38%`). **Text:** the lines in the caption type, wrapped to the width at a space (a word longer than the line is cut), CR LF, LF, a lone CR and FF ending lines, tabs to stops four spaces apart; control characters and bytes that aren't the encoding show as `?`. **Hex:** rows of the offset (hex, 4 to 8 digits as the file's size needs, dimmed), the bytes (`46 57 38 39`) and the same bytes as characters (ASCII, `.` for the rest, secondary colour), in the caption's font with every character one cell wide (`FW89_TEXT_MONO`); the bytes per row are the most of 16, 8, 4, 2, 1 that fit: 4 on the EL71 and the S75. Empty states: *The file is empty*, *Can't open the file*, *Can't read the file*, and why the card is away, as in Files | Up/Down: a line (a row). 3/9: a page up/down. Left/Right: a page too, or sideways by a third of the screen while lines don't wrap. Left softkey: options. Right softkey, END held: back to Files |
 | `viewer+sheet` | Options, titled with the encoding the text is shown in (*Options · Windows-1251*): Show as hex (Show as text), Encoding, Go to start, Go to end, Go to offset, and for text Don't wrap lines (Wrap lines), which is kept | as options sheets |
 | `viewer+encoding` | Encoding: *Auto (UTF-8)* (what the file was found to be), UTF-8, Windows-1251, UTF-16 (little-endian unless the BOM says otherwise). Choosing one shows the file as text | as options sheets |
 | `editor` | Go to offset: the multi-tap editor; `1000` (decimal), `0x3e8` or `3e8` (hex: with `0x` or a letter a-f), `50%`; anything else keeps the editor open with *Type a number, 0x1F or 50%*. The line (row) with that byte comes to the top, or the last screen | as every editor |
@@ -1434,13 +1438,15 @@ scan. The reader keeps up to 32 positions by path, file size and modification ti
 
 **Edit** checks the file in blocks and opens the system editor at the top of the visible text.
 The section starts with about 768 UTF-8 bytes or less, leaving room to type up to 1,023 bytes.
+The cursor stands at its start, at the line that was being read.
 Move through the file to edit other sections. Text must have consistent line endings and
 round-trip in the chosen encoding. Hex is read-only.
 
 Viewer streams the result to a sibling `.tmp` file, so the drive needs room for the new file.
 It preserves the BOM, line endings and untouched bytes, checks for external changes and
-refuses to overwrite an existing `.tmp`. Cancel a save to keep working on the draft.
-**Undo save** restores the previous section while the file stays open. Viewer keeps only
+refuses to overwrite an existing `.tmp`. Cancel a save to keep working on the draft. A save that fails
+leaves the file as it was, and the error says when the drive is full or the card is away.
+**Undo save**, in the options once something was saved, restores the previous section while the file stays open. Viewer keeps only
 the replaced bytes, in the app's folder on the card or without a card in the phone, and removes them on
 undo or when the file closes.
 

@@ -8,7 +8,6 @@
 
 static uint32_t store_free, store_total;
 static int screen_w = 240;
-static struct fw89_usb usb;
 static const char *opened;
 static unsigned focus;
 static const int drives[] = {DRIVE_PHONE, DRIVE_APPS, DRIVE_CARD};
@@ -24,14 +23,13 @@ void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
 	else
 		snprintf(buf, len, "%.1f MB", (double)bytes / (1024 * 1024));
 }
-static uint8_t card = FW89_CARD_NONE;
-void fw89_status_get(struct fw89_status *st) {
-	memset(st, 0, sizeof(*st));
-	st->card = card;
+const char *fw89_card_missing(bool named, const char **hint) {
+	CHECK(named && !hint);
+	return "missing";
 }
-
-void fw89_usb_get(struct fw89_usb *out) {
-	*out = usb;
+static bool asked;
+void fw89_card_missing_show(void) {
+	asked = true;
 }
 
 void fw89_store_space(uint32_t *free_bytes, uint32_t *total) {
@@ -139,16 +137,10 @@ int main(void) {
 	opened = NULL;
 	CHECK(!files_drives_def.key(the_app.top, &key) && !opened);
 
-	/* The card's row: not in, in a PC's hands, unreadable. */
-	CHECK(!strcmp(row(2).second_line, "files.not_inserted") && row(2).usage_per_mille == -1);
-	usb = (struct fw89_usb){.disks = true, .phase = FW89_USB_CONNECTED};
-	CHECK(!strcmp(row(2).second_line, "usb.card"));
-	usb.phase = FW89_USB_OFF;
-	CHECK(!strcmp(row(2).second_line, "files.not_inserted"));
-	card = FW89_CARD_FAILED;
-	CHECK(!strcmp(row(2).second_line, "files.card_failed"));
-	screen_w = 132;
-	CHECK(!strcmp(row(2).second_line, "files.card_failed_short"));
+	/* The card's row says why it is missing, and so does choosing it. */
+	CHECK(!strcmp(row(2).second_line, "missing") && row(2).dimmed && row(2).usage_per_mille == -1);
+	files_drives_def.row_chosen(the_app.top, 2);
+	CHECK(asked && !opened);
 	puts(failures ? "test_files_drives: FAIL" : "test_files_drives: ok");
 	return failures != 0;
 }

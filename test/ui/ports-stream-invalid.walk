@@ -5,7 +5,6 @@ key soft_left
 key up
 key up
 key up
-key up
 key center
 wait 2000
 expect viewer/viewer+error

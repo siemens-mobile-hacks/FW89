@@ -58,6 +58,36 @@ format done 5
 expect settings/storage+error
 shot failed
 key soft_right
+# Taken out meanwhile: what is in it can't be read.
+key center
+key soft_left
+format done 19
+expect settings/storage+error
+text @settings.card_format_cut
+shot cut
+key soft_right
+card failed
+text @files.card_failed
+shot row-failed
+key end
+expect home
+text @files.card_failed
+shot home-failed
+cfg lang=ru
+shot home-failed-ru
+cfg lang=en
+usb connected
+card removed
+text @usb.card
+key center
+key hash
+key 6
+text @usb.card
+key center
+expect settings/storage+error
+text @settings.card_format_busy
+key soft_right
+usb off
 # No card: it isn't asked for.
 status card=0
 key center

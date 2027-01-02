@@ -1,12 +1,43 @@
 /* SPDX-License-Identifier: MIT */
-/* The memory card's format, done by storaged (fw89/system/card.h). */
+/* The memory card (fw89/system/card.h): why it is missing, and its format, done by storaged. */
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <fw89/system/card.h>
+#include <fw89/system/usb.h>
 #include <storaged/storaged.h>
 
 #include "sdk_port.h"
+#include "ui/core.h"
+
+const char *fw89_card_missing(bool named, const char **hint) {
+	const char *why = NULL, *help = NULL;
+	if (fw89_card_get_state() == FW89_CARD_FAILED) {
+		why = named ? "files.card_failed_short" : "files.card_failed";
+		help = "files.card_failed_hint";
+	} else if (fw89_card_get_state() != FW89_CARD_MOUNTED) {
+		bool pc = fw89_usb_has_card();
+		why = pc ? "usb.card" : named ? "files.not_inserted" : "files.no_card";
+		help = pc ? "usb.card_hint" : "files.no_card_hint";
+	}
+	if (hint)
+		*hint = help ? ui_tr(help) : NULL;
+	return why ? ui_tr(why) : NULL;
+}
+
+void fw89_card_missing_show(void) {
+	char text[256];
+	const char *hint, *why = fw89_card_missing(false, &hint);
+	if (!why)
+		return;
+	if (fw89_card_get_state() == FW89_CARD_NONE && !fw89_usb_has_card()) {
+		ui_toast_show(ui_tr("files.insert_card"), FW89_ICON_SIM_CARD);
+		return;
+	}
+	snprintf(text, sizeof(text), "%s\n%s", why, hint);
+	ui_error_show(text);
+}
 
 int fw89_card_format(void) {
 	struct bus_msg reply;

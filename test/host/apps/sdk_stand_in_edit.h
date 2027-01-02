@@ -31,6 +31,7 @@ static char editor_text[2048];
 static void (*dialog_done)(fw89_screen *s, bool left);
 static const char *dialog_title;
 static __attribute__((unused)) struct fw89_dialog dialog_last;
+static __attribute__((unused)) char dialog_text[400];
 
 static void nothing(fw89_screen *s) {
 	(void)s;
@@ -53,6 +54,7 @@ void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
 	(void)s;
 	dialog_title = d->title;
 	dialog_last = *d;
+	snprintf(dialog_text, sizeof(dialog_text), "%s", d->text ? d->text : "");
 	dialog_done = d->answered;
 }
 

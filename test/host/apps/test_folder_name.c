@@ -15,8 +15,9 @@ enum fw89_file_kind fw89_file_get_kind(const char *name) {
 	return strstr(name, ".jpg") ? FW89_FILE_PICTURE : FW89_FILE_OTHER;
 }
 
+static uint8_t card = FW89_CARD_MOUNTED;
 void fw89_status_get(struct fw89_status *out) {
-	*out = (struct fw89_status){.card = FW89_CARD_MOUNTED};
+	*out = (struct fw89_status){.card = card};
 }
 int fw89_event_subscribe(fw89_app *app, unsigned mask, fw89_event_callback fn, void *ctx) {
 	(void)app;
@@ -110,6 +111,11 @@ int main(int argc, char **argv) {
 	CHECK(editor_done(the_app.top, "   Photos   ", &why, NULL));
 	snprintf(cmd, sizeof(cmd), "test -d '%s/Photos'", work);
 	CHECK(system(cmd) == 0);
+	/* On a card that went meanwhile. */
+	card = FW89_CARD_NONE;
+	strcpy(p->at, FW89_FOLDER_CARD);
+	CHECK(!editor_done(the_app.top, "Photos", &why, NULL) && !strcmp(why, "files.err_removed"));
+	card = FW89_CARD_MOUNTED;
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);
 

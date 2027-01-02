@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <fw89/fw89.h>
+#include <fw89/system/archive.h>
 #include "archivejob.h"
 
 #define ARCHIVE_STACK 65536
@@ -63,30 +64,39 @@ static int archive_visit(const struct fw89_archive_entry *entry, void *ctx) {
 	return 0;
 }
 
-static bool archive_wanted(const struct fw89_archive_entry *entry, void *ctx) {
-	struct archive_job *j = ctx;
-	(void)entry;
+static bool archive_wanted(struct archive_job *j) {
 	unsigned i = j->cursor++;
 	if (j->index >= 0)
 		return i == (unsigned)j->index;
 	return i < sizeof(j->selected) * 8 && ((j->selected[i / 8] >> (i % 8)) & 1);
 }
 
-static void archive_wrote(const struct fw89_archive_entry *entry, uint64_t bytes, void *ctx) {
-	struct archive_job *j = ctx;
-	const char *name = entry->path;
+static void archive_wrote(struct archive_job *j, const char *name, uint64_t bytes) {
 	pthread_mutex_lock(&j->lock);
-	if (bytes <= 0) {
+	if (!bytes) {
 		snprintf(j->item, sizeof(j->item), "%s", fw89_path_file_name(name));
 		j->before = j->bytes;
 	} else {
-		j->bytes = j->before + (uint64_t)bytes;
+		j->bytes = j->before + bytes;
 	}
 	pthread_mutex_unlock(&j->lock);
 	if (!bytes || (j->bytes >> 18) != j->reported) {
 		j->reported = j->bytes >> 18;
 		fw89_app_post(j->notify);
 	}
+}
+
+/* fw89_archive_read's calls for an extraction (fw89/system/archive.h). */
+static int archive_step(void *ctx, const char *name, int64_t size) {
+	struct archive_job *j = ctx;
+	struct archive_result *r = &j->result;
+	if (size == -3)
+		return archive_wanted(j);
+	if (size != -4)
+		archive_wrote(j, name, size > 0 ? (uint64_t)size : 0);
+	else if (!r->damaged++)
+		snprintf(r->first_damaged, sizeof(r->first_damaged), "%s", name);
+	return 0;
 }
 
 void archive_job_progress(struct archive_job *j, char *item, size_t len, uint64_t *bytes) {
@@ -107,10 +117,8 @@ static int extract_new(struct archive_job *j) {
 		if (len >= (int)sizeof(j->result.dest))
 			return -ENAMETOOLONG;
 		j->cursor = 0;
-		const struct fw89_archive_extract_options options = {
-		        .wanted = j->index == -1 ? NULL : archive_wanted, .progress = archive_wrote,
-		        .canceled = archive_cancelled, .context = j};
-		int err = fw89_archive_extract(j->path, j->result.dest, &options);
+		int err = fw89_archive_read(j->path, j->result.dest, j->index == -1 ? -1 : -2, archive_step,
+		        archive_cancelled, j);
 		if (err != -EEXIST)
 			return err;
 	}

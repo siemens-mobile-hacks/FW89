@@ -739,6 +739,7 @@ plans and writes it, `storaged_format()` runs it on a thread of its own:
   the format is refused and the card stays as it was.
 - **Order:** the partition table is cleared first and written last. After a power cut or a pulled
   card in between, the card has no file system rather than half of one, and it can be formatted again.
+  Settings says so after a pulled card, and until then the phone says "Can't read the card".
 - A cable plugged in during a format shows the PC an empty slot until the format is done.
 - Folders aren't made in advance: each app makes its own when it first saves to the card.
 

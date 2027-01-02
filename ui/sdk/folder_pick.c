@@ -300,6 +300,10 @@ static bool name_done(fw89_screen *e, const char *text, const char **why, void *
 		*why = fw89_tr("files.name_long");
 		return false;
 	}
+	if (drive_of(path) == DRIVE_CARD && !card_in()) {
+		*why = fw89_tr("files.err_removed");
+		return false;
+	}
 	if (mkdir(path, 0777) != 0) {
 		snprintf(err, sizeof(err), "%s",
 		        fw89_tr(errno == EEXIST          ? "files.name_taken"

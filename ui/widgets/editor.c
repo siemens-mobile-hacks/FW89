@@ -1106,6 +1106,15 @@ fw89_screen *fw89_number_push(fw89_app *app, const struct fw89_editor_definition
 	return push(app, def, ctx, PHONE);
 }
 
+void fw89_editor_go_to_start(fw89_screen *s) {
+	struct ui_editor *e = ed_of(s);
+	if (!e)
+		return;
+	mt_home(&e->m);
+	mt_recase(&e->m, false);
+	redraw(s);
+}
+
 int fw89_editor_get_text(fw89_screen *s, char *buf, size_t len) {
 	struct ui_editor *e = ed_of(s);
 	if (!e)

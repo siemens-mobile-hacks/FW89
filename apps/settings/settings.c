@@ -19,6 +19,7 @@
 #include <fw89/system/store.h>
 #include <fw89/system/target.h>
 #include <fw89/system/t9.h>
+#include <fw89/system/usb.h>
 
 #include "settings.h"
 
@@ -1032,11 +1033,9 @@ static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->kind = FW89_ROW_DOUBLE;
 	r->second_line_large = true;
 	r->label = fw89_tr(i == M_CARD ? "settings.card" : "settings.phone_memory");
-	struct fw89_status st;
-	fw89_status_get(&st);
-	if ((i == M_CARD && st.card != FW89_CARD_MOUNTED) ||
-	        !fw89_fs_space(dir, &avail, &total, NULL)) {
-		r->second_line = fw89_tr(i == M_CARD ? "settings.no_card" : "settings.unknown");
+	const char *missing = i == M_CARD ? fw89_card_missing(false, NULL) : NULL;
+	if (missing || !fw89_fs_space(dir, &avail, &total, NULL)) {
+		r->second_line = missing ? missing : fw89_tr(i == M_CARD ? "settings.no_card" : "settings.unknown");
 		return;
 	}
 	char size[24];
@@ -1105,7 +1104,9 @@ static void format_tick(void *ctx) {
 	format_timer = 0;
 	if (storage)
 		fw89_progress_dialog_close(storage);
-	if (f.error)
+	if (f.error == -ENODEV)
+		fw89_error_show(fw89_tr("settings.card_format_cut"));
+	else if (f.error)
 		format_failed(f.error);
 	else
 		fw89_toast_show(fw89_tr("settings.card_formatted"), FW89_ICON_CHECK_CIRCLE);
@@ -1138,7 +1139,7 @@ static void card_format(fw89_screen *s) {
 	struct fw89_status st;
 	fw89_status_get(&st);
 	if (st.card == FW89_CARD_NONE) {
-		format_failed(-ENODEV);
+		format_failed(fw89_usb_has_card() ? -EBUSY : -ENODEV);
 		return;
 	}
 	struct fw89_dialog d = {.icon = FW89_ICON_WARNING,

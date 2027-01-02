@@ -15,7 +15,8 @@ extern "C" {
  * Index -2 asks visit before each entry, with size -3. Return 1 to include,
  * 0 to skip or a negative error to stop. The usual progress calls follow.
  * A selected directory includes its descendants. visit, if given, then hears how
- * many bytes of an entry are written, from 0 on (-2 directory).
+ * many bytes of an entry are written, from 0 on (-2 directory), and with size -4 that the entry is
+ * damaged: its file is removed, and the others of a ZIP or RAR still follow before -EBADMSG.
  * Never replaces existing files. On failure completed entries may remain; without
  * one, and when cancelled, the new directory goes again.
  * cancel is optional. Returns zero, visit's error, or a negative errno, -ENOTSUP

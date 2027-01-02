@@ -6,7 +6,6 @@ key soft_left
 key up
 key up
 key up
-key up
 key center
 expect viewer/viewer+progress
 wait 12000

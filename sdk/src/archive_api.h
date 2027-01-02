@@ -23,6 +23,8 @@ static int request_item(void *ctx, const char *path, int64_t n) {
 	        .size = r->list && n >= 0 ? (uint64_t)n : 0, .is_folder = n == -2};
 	if (r->list)
 		return r->list(&item, r->ctx);
+	if (n == -4)
+		return 0;
 	if (n == -3)
 		return !r->extract->wanted || r->extract->wanted(&item, r->ctx);
 	if (r->extract->progress)

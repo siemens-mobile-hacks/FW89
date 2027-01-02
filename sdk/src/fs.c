@@ -397,6 +397,9 @@ int fw89_file_update_commit(fw89_file_update *u) {
 	if (!u)
 		return -EINVAL;
 	int err = safefile_commit(&u->f);
+	/* The file at path is still whole: nothing would ever read the new one. */
+	if (err)
+		unlink(u->f.tmp);
 	if (!err && unlink(u->path) && errno != ENOENT)
 		err = -errno;
 	if (!err && rename(u->ready, u->path))
