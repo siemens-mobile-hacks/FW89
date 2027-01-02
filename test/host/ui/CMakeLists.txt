@@ -176,7 +176,7 @@ foreach(board el71 s75)
 	target_link_libraries(test_licenses_${board} PRIVATE fw89_miniz)
 	add_test(NAME ui.licenses.${board} COMMAND test_licenses_${board})
 	set(sname ui_settings_${board})
-	add_executable(${sname} runner.c softkey_apps.c phone_settings.c ${FW89_UI_SOURCES} ${sdk_srcs}
+	add_executable(${sname} runner.c softkey_apps.c phone_settings.c song.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/keys.c"
 		"${FW89_ROOT}/apps/settings/datetime.c"
 		"${FW89_ROOT}/apps/settings/themes.c" "${FW89_ROOT}/apps/settings/profiles.c"

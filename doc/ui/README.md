@@ -311,6 +311,7 @@ screen does when it is pressed and when it is held.
   in Java programs too, which then never see that key held. The softkeys of a call, an error, a system
   dialog and the locked keypad have no hold.
 - **In a call** the volume keys set its volume, and END and Send are the call's, whatever is set.
+  On a screen that has tried a ringtone they set how loud it rings.
 - **On a dark screen** the first press only lights it, but for END and keys set to volume or playback.
 - The changed ones only are in `keys/layout` beside the [main menu's file](#main-menu), in its format.
   Settings → Reset settings brings the defaults back too.
@@ -1840,7 +1841,8 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **Held `*` on the idle screen** switches all ringtones off, or on again, with a notice: calls, messages
   and the key tones, whatever the profile. Vibration stays as the profile has it, and alarms ring. Choosing
   a profile or a restart switches them on, as on the stock
-  ([hw/stock-organizer.md](../hw/stock-organizer.md)).
+  ([hw/stock-organizer.md](../hw/stock-organizer.md)). In a profile without ringtones the notice for "on" says
+  what it does instead: "Meeting, vibration only".
 - **Ringtones** belong to the phone, not to a profile: one for calls, one for messages, one for alarms,
   each a built-in tone, one of the stock's own ("Phone tone 1" to 42, on phones whose image has them)
   or any sound file the player plays.
@@ -1863,7 +1865,9 @@ Two screens, both system screens without a header, so the number gets the whole 
   ends both and does what it always does. Messages within 5 s of another don't ring, as the
   network hands over the ones it kept together.
 - **A tone on trial** (in the list of ringtones, a volume) also plays for 10 s at most, and ends when
-  its screen or app is left.
+  its screen or app is left. In the list of ringtones it is as loud as the current profile rings (9 of 15 in one
+  that doesn't), or as the alarm. From then on, until that screen is left, the volume keys change that volume,
+  not the music's; in a profile that doesn't ring they change only the trial.
 - **When the sound is taken** (a call, a recording), a profile that would ring vibrates
   instead. A call or an alarm that a recording kept quiet sounds as soon as the recording ends.
 - The status bar shows a crossed bell for a profile without sound or vibration, a vibrating phone for

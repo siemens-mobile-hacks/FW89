@@ -293,16 +293,20 @@ static void options_build(fw89_screen *s) {
 
 static bool options_key(fw89_screen *s, const struct fw89_key *k) {
 	unsigned f = fw89_list_focused_row(s);
+	/* The volume keys come here once the tone was tried. */
+	bool volume = f == O_LEVEL &&
+	              (k->role == FW89_KEY_ROLE_VOLUME_UP || k->role == FW89_KEY_ROLE_VOLUME_DOWN);
+	bool more = k->role == FW89_KEY_ROLE_RIGHT || k->role == FW89_KEY_ROLE_VOLUME_UP;
 	if (f > O_SNOOZE || (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT) ||
-	        (k->role != FW89_KEY_ROLE_LEFT && k->role != FW89_KEY_ROLE_RIGHT))
+	        (k->role != FW89_KEY_ROLE_LEFT && k->role != FW89_KEY_ROLE_RIGHT && !volume))
 		return false;
 	struct fw89_alarm_options o;
 	fw89_alarm_get_options(&o);
 	uint8_t *v = f == O_LEVEL ? &o.volume : &o.snooze_minutes;
 	uint8_t max = f == O_LEVEL ? FW89_VOLUME_MAX : 60;
-	if (k->role == FW89_KEY_ROLE_LEFT ? *v <= 1 : *v >= max)
+	if (more ? *v >= max : *v <= 1)
 		return true;
-	*v = (uint8_t)(*v + (k->role == FW89_KEY_ROLE_RIGHT ? 1 : -1));
+	*v = (uint8_t)(*v + (more ? 1 : -1));
 	if (saved(fw89_alarm_set_options(&o)) && f == O_LEVEL && k->type == FW89_KEY_PRESS) {
 		char tone[FW89_RINGTONE_SIZE];
 		fw89_ringtone_get(FW89_RINGTONE_ALARM, tone, sizeof(tone));

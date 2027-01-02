@@ -12,15 +12,42 @@
 
 #include "sdk_port.h"
 
-#define TRY_LEVEL 9
+#define TRY_LEVEL 9 /* in a profile that doesn't ring */
 
 /* The rows: the built-in tones, the file, the stock's tones. */
 struct pick {
 	int use;
-	unsigned stock;
+	unsigned stock, level; /* level: of the tone on trial */
+	bool stepped;          /* by a held key: the tone follows once it is let go */
 	char tone[FW89_RINGTONE_SIZE];
 	char name[FW89_FILE_NAME_MAX_UTF16_UNITS * 3 + 1];
 };
+
+/* How loud this use rings now: in the current profile, or an alarm. 0: not at all. */
+static unsigned level_of(int use) {
+	struct fw89_sound_profile p;
+	struct fw89_alarm_options o;
+	if (use == FW89_RINGTONE_ALARM) {
+		fw89_alarm_get_options(&o);
+		return o.volume;
+	}
+	fw89_sound_profile_get(fw89_sound_profile_current(), &p);
+	return use == FW89_RINGTONE_CALL ? p.ring_volume : p.message_volume;
+}
+
+static int level_save(int use, unsigned level) {
+	struct fw89_sound_profile p;
+	struct fw89_alarm_options o;
+	int id = fw89_sound_profile_current();
+	if (use == FW89_RINGTONE_ALARM) {
+		fw89_alarm_get_options(&o);
+		o.volume = (uint8_t)level;
+		return fw89_alarm_set_options(&o);
+	}
+	fw89_sound_profile_get(id, &p);
+	*(use == FW89_RINGTONE_CALL ? &p.ring_volume : &p.message_volume) = (uint8_t)level;
+	return fw89_sound_profile_set(id, &p);
+}
 
 static bool is_file(const struct pick *p) {
 	return p->tone[0] == '/';
@@ -78,7 +105,35 @@ static bool choose(struct pick *p, const char *tone) {
 		return false;
 	}
 	fw89_ringtone_get(p->use, p->tone, sizeof(p->tone));
-	fw89_ringtone_start_preview(p->tone, TRY_LEVEL);
+	unsigned level = level_of(p->use);
+	p->level = level ? level : TRY_LEVEL;
+	fw89_ringtone_start_preview(p->tone, p->level);
+	return true;
+}
+
+/* The volume keys come here once a tone was tried. A profile that doesn't ring stays so. */
+static bool key(fw89_screen *s, const struct fw89_key *k) {
+	struct pick *p = fw89_screen_data(s);
+	bool up = k->role == FW89_KEY_ROLE_VOLUME_UP;
+	if (!up && k->role != FW89_KEY_ROLE_VOLUME_DOWN)
+		return false;
+	if (k->type == FW89_KEY_RELEASE && p->stepped) {
+		p->stepped = false;
+		fw89_ringtone_start_preview(p->tone, p->level);
+	}
+	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
+		return true;
+	if (up ? p->level < FW89_VOLUME_MAX : p->level > 1) {
+		p->level += up ? 1 : -1;
+		if (level_of(p->use) && level_save(p->use, p->level) < 0) {
+			fw89_error_show(fw89_tr("sound.save_failed"));
+			return true;
+		}
+		p->stepped = k->type == FW89_KEY_REPEAT;
+		if (!p->stepped)
+			fw89_ringtone_start_preview(p->tone, p->level);
+	}
+	fw89_volume_overlay_show(p->level, FW89_VOLUME_MAX);
 	return true;
 }
 
@@ -116,7 +171,7 @@ static void destroy(fw89_screen *s) {
 }
 
 static const struct fw89_screen_definition def = {
-        .id = "ringtone", .build = build, .row_chosen = activate, .destroy = destroy};
+        .id = "ringtone", .build = build, .key = key, .row_chosen = activate, .destroy = destroy};
 
 fw89_screen *fw89_ringtone_picker_push(fw89_app *app, int use) {
 	if (use < 0 || use >= FW89_RINGTONE_USE_COUNT)

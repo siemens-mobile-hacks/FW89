@@ -2998,6 +2998,11 @@ static void dispatch(const struct fw89_key *k, bool held) {
 			volume(k->role == FW89_KEY_ROLE_VOLUME_UP ? 1 : -1);
 		return;
 	}
+	/* A screen that has tried a ringtone sets how loud it rings. */
+	if (volume_key(k->role) && ui_ring_tried() && ui_screen_key(ui_front(), k)) {
+		show_front();
+		return;
+	}
 	if (k->role == FW89_KEY_ROLE_END && k->type == FW89_KEY_LONG_PRESS) {
 		end_held(k);
 		return;

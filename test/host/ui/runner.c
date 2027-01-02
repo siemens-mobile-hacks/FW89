@@ -49,6 +49,8 @@
  *   svc sound              svc telephony, and one for audiod: "saw" also gets "ring TONE level L
  *                        loops N", "ring off", "beep ID level L" and the ringing's vibration.
  *   headset volume 0..20  audiod's event for a headset's own volume keys
+ *   song-error TITLE|-   (host) mediad goes on to the song TITLE (-: one that isn't in the library), which
+ *                        audiod can't open
  *   powerd battery PERCENT none|low|empty [charging]  powerd's battery event, as it publishes it
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   powerd screen off|on                              powerd's screen event
@@ -375,6 +377,7 @@ void runner_note(const char *text);
 __attribute__((weak)) bool phone_command(int argc, char *argv[]);
 __attribute__((weak)) void phone_code_answer(unsigned op, bool ok);
 __attribute__((weak)) bool inbox_command(int argc, char *argv[]); /* inbox.c */
+__attribute__((weak)) bool song_command(const char *out, const char *title); /* song.c */
 __attribute__((weak)) bool update_page_command(const char *state); /* update_page.c */
 
 void runner_note(const char *text) {
@@ -1320,6 +1323,14 @@ int main(int argc, char *argv[]) {
 			struct bus_msg m = {.h = {.sender = BUS_EP_AUDIOD, .kind = BUS_K_EVENT, .type = AUDIOD_EVT_VOLUME}};
 			memcpy(m.data, &(uint32_t){(uint32_t)atoi(av[2])}, sizeof(uint32_t));
 			ui_sdk_bus_in(&m);
+			continue;
+		}
+		if (!strcmp(av[0], "song-error") && ac >= 2) {
+			char title[200] = "";
+			for (int i = 1; i < ac; i++)
+				snprintf(title + strlen(title), sizeof(title) - strlen(title), "%s%s", i > 1 ? " " : "", av[i]);
+			if (!song_command || !song_command(out, title))
+				fail(walk, lineno, "the song can't be announced");
 			continue;
 		}
 		if (!strcmp(av[0], "svc") && ac == 3 && !strcmp(av[1], "widget")) {

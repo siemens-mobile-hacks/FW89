@@ -103,6 +103,26 @@ key end
 key 4
 key down
 key center                    # Meeting, for what follows
+# It has no ringtones to come back: the message says what there is.
+key star:long
+text Ringtones off
+key star:long
+text Meeting, vibration only
+shot tones-meeting
+cfg lang=ru
+key star:long
+key star:long
+text Совещание, только вибро
+shot tones-meeting-ru
+cfg lang=en
+# A song that can't be played is named: another one may be on the screen by then.
+song-error Broken song
+text Can't play: Broken song
+shot song-error
+song-error Песня с очень длинным названием, которое не помещается в одну строку экрана
+shot song-error-long
+song-error -
+text Can't play this file
 # * alone still starts a number, and held in one it does nothing.
 key star
 key star:long
@@ -150,11 +170,44 @@ key center
 expect settings/ringtone
 shot ringtone
 key down
-key center
-saw ring 1 level 12 loops 1
+key center                    # as loud as this profile rings
+saw ring 1 level 16 loops 1
+# From then on the volume keys are its own and the profile's, also once it has ended.
+cfg hold=0
+elapse 10500
+wait 100
+saw ring off resume
+cfg hold=1
+key volume_down
+saw ring 1 level 15 loops 1
+shot ringtone-quieter
 key soft_right
 saw ring off resume
 expect settings/sound
+status call=incoming number=1001
+saw ring 1 level 15 loops -1
+saw vibrate pattern 2 5000
+status call=none
+saw vibrate 0 0
+saw ring off resume
+key soft_right
+# On the profile's own row too.
+key up
+key center
+expect settings/profiles
+key soft_left
+key center
+expect settings/profile
+key right
+saw ring 1 level 16 loops 1
+key volume_down
+saw ring 1 level 15 loops 1
+key volume_up
+saw ring 1 level 16 loops 1
+key soft_right
+saw ring off resume
+key soft_right
+key down
 # The vibration pattern: each plays once when the focus rests on it, the chosen one again.
 key down
 key down
@@ -204,3 +257,33 @@ status call=incoming number=1001
 saw ring 1 level 16 loops -1
 saw vibrate pattern 5 5000
 status call=none
+saw vibrate 0 0
+saw ring off resume
+key soft_right
+# In a profile that doesn't ring, the volume keys change only the trial. Held, they are heard at the release.
+key end
+key end
+key 4
+key down
+key center                    # Meeting
+key center
+key hash                      # as it was left
+expect settings/sound
+key up
+key up
+key up
+key center
+expect settings/ringtone
+key center
+saw ring 1 level 12 loops 1
+key volume_up
+saw ring 1 level 13 loops 1
+key volume_down:long
+saw ring 1 level 12 loops 1
+saw ring 1 level 3 loops 1
+key soft_right
+saw ring off resume
+key up
+key center
+expect settings/profiles
+text No sound, vibrates        # still

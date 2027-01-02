@@ -73,15 +73,19 @@ static void edit_build(fw89_screen *s) {
 
 static bool edit_key(fw89_screen *s, const struct fw89_key *k) {
 	unsigned f = fw89_list_focused_row(s);
+	/* The volume keys come here once the tone was tried. They don't switch it off: the next press
+	   would be the music's. */
+	bool quieter = k->role == FW89_KEY_ROLE_VOLUME_DOWN, louder = k->role == FW89_KEY_ROLE_VOLUME_UP;
 	if (f > E_MESSAGE || (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT) ||
-	        (k->role != FW89_KEY_ROLE_LEFT && k->role != FW89_KEY_ROLE_RIGHT))
+	        (k->role != FW89_KEY_ROLE_LEFT && k->role != FW89_KEY_ROLE_RIGHT && !quieter && !louder))
 		return false;
+	louder |= k->role == FW89_KEY_ROLE_RIGHT;
 	struct fw89_sound_profile p;
 	fw89_sound_profile_get(edited, &p);
 	uint8_t *level = f == E_RING ? &p.ring_volume : &p.message_volume;
-	if (k->role == FW89_KEY_ROLE_LEFT ? !*level : *level == FW89_VOLUME_MAX)
+	if (louder ? *level == FW89_VOLUME_MAX : *level <= quieter)
 		return true;
-	*level = (uint8_t)(*level + (k->role == FW89_KEY_ROLE_RIGHT ? 1 : -1));
+	*level = (uint8_t)(*level + (louder ? 1 : -1));
 	if (saved(fw89_sound_profile_set(edited, &p))) {
 		char tone[FW89_RINGTONE_SIZE];
 		fw89_ringtone_get(f == E_RING ? FW89_RINGTONE_CALL : FW89_RINGTONE_MESSAGE, tone, sizeof(tone));
