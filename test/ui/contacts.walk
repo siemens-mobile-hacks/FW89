@@ -379,8 +379,7 @@ wait 2500
 cfg hold=1
 key soft_right
 expect contacts/contacts
-key up                        # W, over Workshop
-key center
+key center                    # the contact just saved
 expect contacts/contact
 key send
 saw ussd *100#

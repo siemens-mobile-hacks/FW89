@@ -2,6 +2,7 @@
 #include <fw89/system/app.h>
 #include <fw89/system/ui.h>
 #include <fw89/system/fs.h>
+#include <fw89/system/idle.h>
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
@@ -21,6 +22,7 @@ struct note {
 };
 static struct note notes[MAX_NOTES];
 static unsigned count, slot; /* slot: the note of the open sheet or delete question */
+static int pin;              /* the pinned note's slot, or -1 */
 static char text[NOTE_BYTES];
 
 /* In the phone. fw89_app_get_path would bring a note of that number from the card by itself, which
@@ -112,15 +114,32 @@ static bool matches(void) {
 	}
 	return false;
 }
+/* The number in the pin's file, or -1. */
+static int pinned(const char *file) {
+	int fd = fw89_file_open_read(file);
+	if (fd < 0)
+		return -1;
+	unsigned char value;
+	bool ok = read(fd, &value, 1) == 1;
+	close(fd);
+	return ok ? value : -1;
+}
+static int pin_path(char out[128]) {
+	return fw89_app_get_file_path("notes", "pin", out, 128);
+}
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
+	bool is_pinned = (int)notes[i].slot == pin;
 	r->kind = FW89_ROW_SINGLE;
-	r->icon = FW89_ICON_FILE_TEXT;
+	r->icon = is_pinned ? FW89_ICON_STAR | FW89_ICON_FILL : FW89_ICON_FILE_TEXT;
+	r->accent_icon = is_pinned;
 	r->label = notes[i].title;
 	r->label_scrolls = true;
 }
 static void build(fw89_screen *s) {
 	bool used[MAX_NOTES];
+	char pin_file[128];
+	pin = pin_path(pin_file) ? -1 : pinned(pin_file);
 	scan(used);
 	count = 0;
 	for (unsigned id = 0; id < MAX_NOTES; id++) {
@@ -153,7 +172,7 @@ static void build(fw89_screen *s) {
 		qsort(notes, count, sizeof(*notes), compare);
 	fw89_screen_set_title(s, *query ? query : fw89_tr("notes.name"));
 	fw89_screen_set_softkeys(s, fw89_tr(count || *query ? "ui.options" : "tools.new"), FW89_ICON_PENCIL_SIMPLE,
-	        fw89_tr("ui.back"));
+	        fw89_tr(*query ? "ui.clear" : "ui.back"));
 	if (count)
 		fw89_screen_set_list(s, count, FW89_ROW_SINGLE, row, 0);
 	else
@@ -187,10 +206,13 @@ static bool save(fw89_screen *s, const char *value, const char **why, void *cont
 	char file[128];
 	unsigned id = (unsigned)(uintptr_t)fw89_screen_data(s);
 	id = id ? id - 1 : free_number();
-	int err = !*value || id == MAX_NOTES || path(file, id) ? -EINVAL
-	                                                       : fw89_file_replace(file, value, strlen(value));
+	int err = id == MAX_NOTES             ? -E2BIG
+	          : !*value || path(file, id) ? -EINVAL
+	                                      : fw89_file_replace(file, value, strlen(value));
 	if (err) {
-		*why = fw89_tr(err == -ENOSPC ? "files.err_phone_full" : "tools.failed");
+		*why = fw89_tr(err == -ENOSPC  ? "files.err_phone_full"
+		               : err == -E2BIG ? "tools.notes_full"
+		                               : "tools.failed");
 		return false;
 	}
 	return true;
@@ -199,6 +221,12 @@ static void editor(fw89_app *app, const char *value, uintptr_t note) {
 	struct fw89_editor_definition ed = {
 	        .title = fw89_tr("tools.note"), .text = value, .max_characters = NOTE_BYTES - 1, .done = save};
 	fw89_prose_push(app, &ed, (void *)note);
+}
+static void new_note(fw89_app *app, const char *value) {
+	if (free_number() == MAX_NOTES)
+		fw89_error_show(fw89_tr("tools.notes_full"));
+	else
+		editor(app, value, 0);
 }
 static bool searched(fw89_screen *s, const char *v, const char **why, void *context) {
 	(void)context;
@@ -215,7 +243,7 @@ static void options(fw89_screen *s, int i) {
 	if (i < 0)
 		return;
 	if (!i)
-		editor(fw89_screen_app(s), "", 0);
+		new_note(fw89_screen_app(s), "");
 	else if (i == 1) {
 		struct fw89_editor_definition ed = {.title = fw89_tr("extras.search"),
 		        .text = query,
@@ -231,6 +259,11 @@ static void options(fw89_screen *s, int i) {
 	}
 }
 static bool key(fw89_screen *s, const struct fw89_key *k) {
+	if (k->type == FW89_KEY_PRESS && k->role == FW89_KEY_ROLE_SOFT_RIGHT && *query) {
+		*query = 0;
+		fw89_screen_rebuild(s);
+		return true;
+	}
 	if (k->type != FW89_KEY_PRESS ||
 	        (k->role != FW89_KEY_ROLE_SOFT_LEFT && (k->role != FW89_KEY_ROLE_CENTER || count)))
 		return false;
@@ -238,24 +271,9 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 		const char *items[] = {fw89_tr("tools.new"), fw89_tr("extras.search"),
 		        fw89_tr("extras.title"), fw89_tr("extras.date"), fw89_tr("extras.clear")};
 		fw89_sheet(s, fw89_tr("ui.options"), items, *query ? 5 : 4, 0, options);
-	} else if (count < MAX_NOTES)
-		editor(fw89_screen_app(s), "", 0);
-	else
-		fw89_error_show(fw89_tr("tools.failed"));
+	} else
+		new_note(fw89_screen_app(s), "");
 	return true;
-}
-/* The number in the pin's file, or -1. */
-static int pinned(const char *file) {
-	int fd = fw89_file_open_read(file);
-	if (fd < 0)
-		return -1;
-	unsigned char value;
-	bool ok = read(fd, &value, 1) == 1;
-	close(fd);
-	return ok ? value : -1;
-}
-static int pin_path(char out[128]) {
-	return fw89_app_get_file_path("notes", "pin", out, 128);
 }
 static void unpin(unsigned id) {
 	char file[128];
@@ -278,18 +296,32 @@ static void choose(fw89_screen *s, int which) {
 		fw89_error_show(fw89_tr("tools.failed"));
 		return;
 	}
-	if (which == 2) {
+	if (which == 2 && (int)slot == pin) {
+		unpin(slot);
+		fw89_screen_rebuild(s);
+	} else if (which == 2) {
 		char name[128];
 		unsigned char value = slot;
-		if (pin_path(name) || fw89_file_replace(name, &value, 1))
+		if (pin_path(name) || fw89_file_replace(name, &value, 1)) {
 			fw89_error_show(fw89_tr("tools.failed"));
-		else
+			return;
+		}
+		fw89_screen_rebuild(s);
+		if (fw89_idle_get(true) == FW89_IDLE_PINNED || fw89_idle_get(false) == FW89_IDLE_PINNED) {
 			fw89_toast_show(fw89_tr("extras.pinned"), FW89_ICON_CHECK);
+			return;
+		}
+		struct fw89_dialog d = {.icon = FW89_ICON_INFO | FW89_ICON_FILL,
+		        .title = fw89_tr("extras.pinned"),
+		        .text = fw89_tr("extras.pin_hint"),
+		        .dismiss_label = fw89_tr("ui.ok")};
+		fw89_dialog_show(s, &d);
 	}
 	if (which == 0)
 		editor(fw89_screen_app(s), text, slot + 1);
 	if (which == 1) {
-		struct fw89_dialog d = {.title = fw89_tr("tools.delete"),
+		struct fw89_dialog d = {.tone = FW89_DIALOG_DANGER,
+		        .title = fw89_tr("tools.delete_note"),
 		        .text = text,
 		        .accept_label = fw89_tr("tools.delete"),
 		        .dismiss_label = fw89_tr("ui.cancel"),
@@ -305,7 +337,8 @@ static void activate(fw89_screen *s, unsigned i) {
 		fw89_error_show(fw89_tr("tools.failed"));
 		return;
 	}
-	const char *opts[] = {fw89_tr("tools.edit"), fw89_tr("tools.delete"), fw89_tr("extras.pin")};
+	const char *opts[] = {fw89_tr("tools.edit"), fw89_tr("tools.delete"),
+	        fw89_tr((int)slot == pin ? "extras.unpin" : "extras.pin")};
 	fw89_sheet(s, notes[i].title, opts, 3, 0, choose);
 }
 static const struct fw89_screen_definition def = {
@@ -329,7 +362,7 @@ static void take_over(void) {
 	if (!scan_folder(folder, there) || pin_path(phone_pin) || !(note = malloc(NOTE_BYTES)))
 		return;
 	snprintf(card_pin, sizeof(card_pin), "%s/pin", folder);
-	int pin = pinned(card_pin);
+	int old = pinned(card_pin);
 	for (unsigned i = 0; i < 2 * MAX_NOTES; i++) {
 		unsigned id = i % MAX_NOTES;
 		bool own = i < MAX_NOTES;
@@ -344,7 +377,7 @@ static void take_over(void) {
 			continue;
 		if (!taken(number) && (path(to, number) || fw89_file_replace(to, note, strlen(note))))
 			break;
-		if ((int)id == pin) {
+		if ((int)id == old) {
 			unsigned char value = number;
 			if (pinned(phone_pin) < 0 && fw89_file_replace(phone_pin, &value, 1))
 				break;
@@ -362,11 +395,10 @@ static int create(fw89_app *app) {
 static void import_note(fw89_app *app, const char *value) {
 	if (!value || !*value)
 		return;
-	if (strlen(value) >= NOTE_BYTES || free_number() == MAX_NOTES) {
+	if (strlen(value) >= NOTE_BYTES)
 		fw89_error_show(fw89_tr("tools.failed"));
-		return;
-	}
-	editor(app, value, 0);
+	else
+		new_note(app, value);
 }
 const struct fw89_app_definition fw89_app_notes = {.id = "notes",
         .name = "notes.name",

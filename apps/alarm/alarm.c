@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /* The alarm clock (doc/ui/README.md, "Alarm"): the alarms and how they ring. The UI rings them. */
+#include <fw89/system/alarm.h>
 #include <fw89/system/app.h>
 #include <fw89/system/ui.h>
 #include <fw89/system/sound.h>
 #include <fw89/clock.h>
+#include <fw89/event.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,8 +20,9 @@
 
 static struct fw89_alarm alarms[FW89_ALARM_MAX_COUNT];
 static unsigned count;
-static struct fw89_alarm draft;
+static struct fw89_alarm draft, original; /* original: as the editor found it */
 static int edited; /* -1: a new one */
+static fw89_screen *view;
 
 static bool saved(int err) {
 	if (err < 0)
@@ -30,6 +33,20 @@ static bool saved(int err) {
 static void refresh(void) {
 	int n = fw89_alarm_list(alarms, FW89_ALARM_MAX_COUNT);
 	count = n < 0 ? 0 : (unsigned)n;
+	for (unsigned i = 1; i < count; i++) {
+		struct fw89_alarm a = alarms[i];
+		unsigned j = i;
+		for (; j && alarms[j - 1].minute_of_day > a.minute_of_day; j--)
+			alarms[j] = alarms[j - 1];
+		alarms[j] = a;
+	}
+}
+
+/* A text with its {v} filled in. */
+static void filled(char *buf, size_t len, const char *form, const char *value) {
+	const char *at = strstr(form, "{v}");
+	snprintf(buf, len, "%.*s%s%s", at ? (int)(at - form) : (int)strlen(form), form,
+	        at ? value : "", at ? at + 3 : "");
 }
 
 static void time_text(char *buf, size_t len, unsigned minute) {
@@ -197,12 +214,33 @@ static unsigned rings_in(const struct fw89_alarm *a) {
 	return 0;
 }
 
+static bool changed(void) {
+	return draft.minute_of_day != original.minute_of_day || draft.days != original.days ||
+	       strcmp(draft.label, original.label);
+}
+
+static void discard(fw89_screen *s, bool yes) {
+	if (yes)
+		fw89_screen_pop(s);
+}
+
 static bool edit_key(fw89_screen *s, const struct fw89_key *k) {
 	unsigned f = fw89_list_focused_row(s);
 	if (f == A_TIME && (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT) &&
 	        (k->role == FW89_KEY_ROLE_LEFT || k->role == FW89_KEY_ROLE_RIGHT)) {
 		draft.minute_of_day = (uint16_t)((draft.minute_of_day + (k->role == FW89_KEY_ROLE_RIGHT ? 1 : 1439)) % 1440);
 		fw89_list_set_focused_row(s, f);
+		return true;
+	}
+	if (k->type == FW89_KEY_PRESS && changed() &&
+	        (k->role == FW89_KEY_ROLE_SOFT_RIGHT || k->role == FW89_KEY_ROLE_END)) {
+		struct fw89_dialog d = {.icon = FW89_ICON_WARNING | FW89_ICON_FILL,
+		        .tone = FW89_DIALOG_WARNING,
+		        .title = fw89_tr("contacts.discard"),
+		        .accept_label = fw89_tr("contacts.discard_ok"),
+		        .dismiss_label = fw89_tr("ui.cancel"),
+		        .answered = discard};
+		fw89_dialog_show(s, &d);
 		return true;
 	}
 	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT)
@@ -213,10 +251,11 @@ static bool edit_key(fw89_screen *s, const struct fw89_key *k) {
 		char left[24], text[96];
 		unsigned next = rings_in(&draft);
 		snprintf(left, sizeof(left), "%u:%02u", next / 60, next % 60);
-		const char *form = fw89_tr("alarm.rings_in"), *at = strstr(form, "{v}");
-		snprintf(text, sizeof(text), "%.*s%s%s", at ? (int)(at - form) : (int)strlen(form), form,
-		        at ? left : "", at ? at + 3 : "");
+		filled(text, sizeof(text), fw89_tr("alarm.rings_in"), left);
 		fw89_screen_pop(s);
+		for (unsigned i = 0; i < count; i++)
+			if (alarms[i].id == draft.id)
+				fw89_list_set_focused_row(view, i);
 		fw89_toast_show(text, FW89_ICON_ALARM);
 	}
 	return true;
@@ -234,6 +273,7 @@ static void edit(fw89_app *app, int i) {
 		fw89_clock_get(&t);
 		draft = (struct fw89_alarm){.minute_of_day = (uint16_t)((t.hour + 1) % 24 * 60)};
 	}
+	original = draft;
 	fw89_screen_push(app, &edit_def, NULL);
 }
 
@@ -355,7 +395,7 @@ static const struct fw89_screen_definition options_def = {.id = "options",
 
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
-	static char label[24], sub[128];
+	static char label[24], sub[160];
 	if (i >= count) {
 		bool add = i == count && count < FW89_ALARM_MAX_COUNT;
 		r->icon = add ? FW89_ICON_ALARM : FW89_ICON_GEAR_SIX;
@@ -365,16 +405,23 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	}
 	refresh();
 	const struct fw89_alarm *a = &alarms[i];
-	char days[64];
+	struct fw89_date_time again;
+	uint32_t until = fw89_alarm_snoozed_until(a->id);
+	char days[96], at[24];
 	time_text(label, sizeof(label), a->minute_of_day);
-	days_text(days, sizeof(days), a->days);
+	if (until && !fw89_local_time_from_unix(until, &again)) {
+		time_text(at, sizeof(at), again.hour * 60u + again.minute);
+		filled(days, sizeof(days), fw89_tr("alarm.rings_again"), at);
+	} else {
+		days_text(days, sizeof(days), a->days);
+	}
 	snprintf(sub, sizeof(sub), "%s%s%s", days, a->label[0] ? " \xC2\xB7 " : "", a->label);
 	r->kind = FW89_ROW_DOUBLE;
 	r->label = label;
 	r->second_line = sub;
 	r->second_line_scrolls = a->label[0];
 	r->tail = FW89_ROW_TAIL_TOGGLE;
-	r->on = a->enabled;
+	r->on = a->enabled || until;
 }
 
 static void build(fw89_screen *s) {
@@ -387,8 +434,11 @@ static void build(fw89_screen *s) {
 static void activate(fw89_screen *s, unsigned i) {
 	refresh();
 	if (i < count) {
-		alarms[i].enabled = !alarms[i].enabled;
-		saved(fw89_alarm_save(&alarms[i]));
+		/* Only the snooze ends first: an alarm of several days rings on the next one. */
+		if (fw89_alarm_end_snooze(alarms[i].id)) {
+			alarms[i].enabled = !alarms[i].enabled;
+			saved(fw89_alarm_save(&alarms[i]));
+		}
 		refresh();
 		fw89_list_set_focused_row(s, i);
 	} else if (i == count && count < FW89_ALARM_MAX_COUNT) {
@@ -398,6 +448,16 @@ static void activate(fw89_screen *s, unsigned i) {
 	}
 }
 
+static uint32_t asked; /* the alarm of the delete question */
+
+static void deleted(fw89_screen *s, bool yes) {
+	if (!yes)
+		return;
+	saved(fw89_alarm_delete(asked));
+	refresh();
+	fw89_screen_rebuild(s);
+}
+
 static void option(fw89_screen *s, int index) {
 	unsigned i = fw89_list_focused_row(s);
 	if (i >= count)
@@ -405,9 +465,19 @@ static void option(fw89_screen *s, int index) {
 	if (!index) {
 		edit(fw89_screen_app(s), (int)i);
 	} else if (index == 1) {
-		saved(fw89_alarm_delete(alarms[i].id));
-		refresh();
-		fw89_screen_rebuild(s);
+		static char what[24 + FW89_ALARM_LABEL_SIZE];
+		char time[24];
+		asked = alarms[i].id;
+		time_text(time, sizeof(time), alarms[i].minute_of_day);
+		snprintf(what, sizeof(what), "%s%s%s", time, alarms[i].label[0] ? " " : "", alarms[i].label);
+		struct fw89_dialog d = {.icon = FW89_ICON_TRASH | FW89_ICON_FILL,
+		        .tone = FW89_DIALOG_DANGER,
+		        .title = fw89_tr("alarm.delete_ask"),
+		        .subject = what,
+		        .accept_label = fw89_tr("alarm.delete"),
+		        .dismiss_label = fw89_tr("ui.cancel"),
+		        .answered = deleted};
+		fw89_dialog_show(s, &d);
 	}
 }
 
@@ -426,11 +496,21 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 
 static const struct fw89_screen_definition def = {
         .id = "alarm", .build = build, .key = key, .row_chosen = activate};
-static fw89_screen *view;
+
+/* One rang, or its snooze began or ended. */
+static void changed_outside(const struct fw89_event *event, void *context) {
+	(void)event;
+	(void)context;
+	refresh();
+	fw89_list_refresh_visible_rows(view);
+}
 
 static int create(fw89_app *app) {
 	view = fw89_screen_push(app, &def, NULL);
-	return view ? 0 : -ENOMEM;
+	if (!view)
+		return -ENOMEM;
+	fw89_event_subscribe(app, FW89_EVENT_SCHEDULE, changed_outside, NULL);
+	return 0;
 }
 
 /* An alarm that rang once is off now. */

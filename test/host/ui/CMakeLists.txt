@@ -569,7 +569,7 @@ foreach(board el71 s75)
 	target_link_options(${cname} PRIVATE ${UI_SANITIZE}
 		-Wl,--wrap=fw89_ussd_start,--wrap=fw89_ussd_get_result,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
 		-Wl,--wrap=fw89_sms_get_by_index,--wrap=fw89_sms_get_by_id,--wrap=fw89_sms_mark_read,--wrap=fw89_sms_get_length
-		-Wl,--wrap=fw89_sms_submit_parts,--wrap=fw89_file_pick
+		-Wl,--wrap=fw89_sms_submit_parts,--wrap=fw89_picture_pick
 		-Wl,--wrap=fw89_sms_delete,--wrap=fw89_sms_is_waiting_for_space
 		-Wl,--wrap=fw89_sms_get_mailbox_counts,--wrap=fw89_sms_get_flash_message)
 	target_link_libraries(${cname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
@@ -580,6 +580,14 @@ foreach(board el71 s75)
 	add_test(NAME ui.contacts.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/contacts.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix contacts-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.contacts_file.${board} COMMAND "${Python3_EXECUTABLE}"
+		"${CMAKE_CURRENT_SOURCE_DIR}/contacts_file.py"
+		"${CMAKE_CURRENT_BINARY_DIR}/contacts-full-${board}/contacts.vcf")
+	add_test(NAME ui.contacts_full.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/contacts-full.walk"
+		--root "${CMAKE_CURRENT_BINARY_DIR}/contacts-full-${board}"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/contacts-full-out-${board}" --data)
+	set_tests_properties(ui.contacts_file.${board} PROPERTIES FIXTURES_SETUP ui_contacts_${board})
+	set_tests_properties(ui.contacts_full.${board} PROPERTIES FIXTURES_REQUIRED ui_contacts_${board})
 	add_test(NAME ui.messages.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/messages.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/messages-${board}" --data --prefix messages-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -958,6 +966,9 @@ foreach(board el71 s75)
 	add_test(NAME ui.app_memory.${board} COMMAND ${mname}
 		--walk "${FW89_ROOT}/test/ui/app-memory.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix app-memory-)
+	add_test(NAME ui.small_apps.${board} COMMAND ${mname} --walk "${FW89_ROOT}/test/ui/small-apps.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/small-apps-${board}" --data)
+	set_tests_properties(ui.small_apps.${board} PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 	if(board STREQUAL "s75")
 		add_test(NAME ui.square_apps.s75 COMMAND ${mname}
 			--walk "${FW89_ROOT}/test/ui/square-apps.walk"
@@ -972,15 +983,18 @@ foreach(board el71 s75)
 	endif()
 	foreach(lang en ru)
 		foreach(look ${looks})
-			set(test ui.texts_${lang}_switcher_names.${look})
 			set(names_env "ASAN_OPTIONS=detect_leaks=0")
 			if(look STREQUAL "square")
 				list(APPEND names_env "FW89_TEST_SQUARE=1")
 			endif()
-			add_test(NAME ${test} COMMAND ${mname} --texts ${lang}
-				--walk "${FW89_ROOT}/test/ui/switcher-names.walk" --root "${FW89_ROOT}" --data
-				--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-switcher-names-${look}")
-			set_tests_properties(${test} PROPERTIES ENVIRONMENT "${names_env}")
+			foreach(walk switcher-names small-apps)
+				string(REPLACE "-" "_" name ${walk})
+				set(test ui.texts_${lang}_${name}.${look})
+				add_test(NAME ${test} COMMAND ${mname} --texts ${lang}
+					--walk "${FW89_ROOT}/test/ui/${walk}.walk" --root "${FW89_ROOT}" --data
+					--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-${walk}-${look}")
+				set_tests_properties(${test} PROPERTIES ENVIRONMENT "${names_env}")
+			endforeach()
 		endforeach()
 	endforeach()
 	# A CLDC program's output, with javad and a model of the VM (java_model.c).

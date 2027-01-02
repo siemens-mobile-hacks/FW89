@@ -300,6 +300,28 @@ int main(int argc, char **argv) {
 	CHECK(form.key(shown_form, &back) && dialog_title);
 	dialog_done(shown_form, true);
 	CHECK(the_app.top != shown_form && events[0].repeat == ONCE && !strcmp(events[0].title, "event 0"));
+	/* Saved from another day's list: that day stays, unless the date was changed. */
+	const struct fw89_key save_key = {.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_SOFT_LEFT};
+	day = events[0].day + 7;
+	edit(the_app.top, 0);
+	shown_form = the_app.top;
+	repeat(shown_form, WEEKLY);
+	CHECK(form.key(shown_form, &save_key) && the_app.top != shown_form && day == events[0].day + 7);
+	/* A series says that all of it goes. */
+	edit(the_app.top, 0);
+	shown_form = the_app.top;
+	change(shown_form, 5);
+	CHECK(!strcmp(dialog_last.title, "cal.delete") && dialog_last.tone == FW89_DIALOG_DANGER &&
+	      !strcmp(dialog_last.text, "cal.delete_all"));
+	/* 930 is 09:30. */
+	change(shown_form, 2);
+	sheet_chosen(shown_form, 1);
+	CHECK(editor_save("930") && draft.minute == 9 * 60 + 30);
+	sheet_chosen(shown_form, 1);
+	const char *why = NULL;
+	CHECK(!editor_done(the_app.top, "93", &why, NULL) && !editor_done(the_app.top, "960", &why, NULL));
+	fw89_screen_pop(the_app.top);
+	fw89_screen_pop(shown_form);
 	/* A new event. */
 	edit(the_app.top, count);
 	shown_form = the_app.top;

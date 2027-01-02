@@ -32,6 +32,13 @@ static void set_input(struct calc *c, const char *text) {
 	c->entered = true;
 }
 
+/* A number being entered has its exponent without a plus. */
+static void drop_plus(char *text) {
+	char *exp = strstr(text, "e+");
+	if (exp)
+		memmove(exp + 1, exp + 2, strlen(exp + 2) + 1);
+}
+
 static void begin_input(struct calc *c) {
 	if (c->error)
 		calc_reset(c);
@@ -66,6 +73,16 @@ void calc_dot(struct calc *c) {
 		strcat(c->input, ".");
 }
 
+void calc_enter(struct calc *c, double value) {
+	char text[CALC_NUMBER];
+	if (c->error)
+		calc_reset(c);
+	calc_format(value, text);
+	drop_plus(text);
+	c->last_op = CALC_NONE;
+	set_input(c, text);
+}
+
 void calc_clear_input(struct calc *c) {
 	if (c->error)
 		calc_reset(c);
@@ -82,9 +99,7 @@ void calc_delete(struct calc *c) {
 		c->fresh = false;
 		c->entered = true;
 		c->last_op = CALC_NONE;
-		char *exp = strstr(c->input, "e+");
-		if (exp)
-			memmove(exp + 1, exp + 2, strlen(exp + 2) + 1);
+		drop_plus(c->input);
 	}
 	size_t n = strlen(c->input);
 	c->input[n - 1] = 0;

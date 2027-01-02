@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: MIT
+#
+# Ways in and out of the small apps (doc/ui/README.md, "Organizer"): what the stopwatch measured
+# stays until Reset, the calculator's right softkey and edited result, and the pinned note and the
+# search of Notes. Host only (ctest ui.small_apps.<board>, the runner of every app).
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1
+expect home
+# Nothing measured: no options.
+ui app-open stopwatch
+expect stopwatch/stopwatch
+key soft_left
+expect stopwatch/stopwatch
+key center
+wait 200
+key center
+key soft_right
+expect home
+ui app-open stopwatch
+key soft_left
+expect stopwatch/stopwatch+sheet
+text @utility.reset
+key soft_right
+key center
+key soft_left
+text @utility.lap
+key center
+key soft_left
+key down
+text @utility.lap_times
+key center
+expect stopwatch/laps
+shot laps
+key soft_right
+key center
+key soft_left
+key down
+key center
+text 00:00:00.00
+key soft_left
+expect stopwatch/stopwatch
+key soft_right
+expect home
+
+ui app-open calculator
+expect calculator/calc
+type 75
+text @tools.calc_delete
+key soft_right
+key soft_right
+expect calculator/calc
+text @ui.back
+type 75
+key soft_left
+key down
+key down
+key down
+key down
+key down
+key center
+expect calculator/editor
+key soft_right
+key soft_right
+type 12
+key center
+expect calculator/calc
+text 12
+shot edited
+key soft_right
+key soft_right
+key soft_right
+expect home
+
+ui app-open notes
+expect notes/notes
+key center
+type 23
+key center
+expect notes/notes
+key center
+key up
+text @extras.pin
+key center
+expect notes/notes+dialog
+text @extras.pin_hint
+shot pin-hint
+key soft_right
+shot pinned
+key center
+key up
+text @extras.unpin
+key soft_right
+# A search without a hit: the right softkey shows all notes again, and then leaves.
+key soft_left
+key down
+key center
+expect notes/editor
+type 9
+key center
+expect notes/notes
+text @ui.clear
+key soft_right
+expect notes/notes
+text Ad
+key soft_right
+expect home

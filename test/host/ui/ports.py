@@ -54,6 +54,9 @@ def run(board, app, work):
             thumb.write_bytes(b'bad')
             walk(board, app, work, 'fallback', kept=data)
             assert (photos / 'incoming-photo.png').read_bytes() != (data / 'fallback.png').read_bytes()
+            (work / 'damaged.jpg').write_bytes(b'not a picture')
+            out = walk(board, app, work, 'photo-damaged')
+            assert not list((out / 'contacts').glob('contacts/photo*'))
         if app == 'organizer':
             assert (out / 'notes/pin').read_bytes() == bytes([0])
 
@@ -109,6 +112,8 @@ def walk(board, app, work, scenario, suffix='', kept=None):
     env = dict(os.environ, MENU_MODEL_DIR=str(out / 'model'), FW89_TEST_BT='1', ASAN_OPTIONS='detect_leaks=0:exitcode=99')
     if scenario == 'photo':
         env['FW89_TEST_CONTACT_PHOTO'] = str(ROOT / 'test/ui/pictures/landscape.jpg')
+    if scenario == 'photo-damaged':
+        env['FW89_TEST_CONTACT_PHOTO'] = str(work / 'damaged.jpg')
     subprocess.run([HOST / f'ui_{app}_{board}', '--walk', ROOT / f'test/ui/ports-{scenario}.walk',
                     '--root', work, '--out', out, '--data-kept' if kept else '--data'],
                    check=True, env=env)

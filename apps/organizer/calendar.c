@@ -322,7 +322,8 @@ static bool entered(fw89_screen *s, const char *value, const char **why, void *c
 			return false;
 		strcpy(draft.title, value);
 	} else if (which == 2) {
-		if (strlen(value) != 4 || strspn(value, "0123456789") != 4)
+		/* 930 is 09:30. */
+		if ((strlen(value) != 3 && strlen(value) != 4) || value[strspn(value, "0123456789")])
 			return false;
 		int t = atoi(value);
 		if (t >= 2400 || t % 100 >= 60)
@@ -330,8 +331,10 @@ static bool entered(fw89_screen *s, const char *value, const char **why, void *c
 		draft.minute = t / 100 * 60 + t % 100;
 	} else {
 		int d = pim_parse_date(value);
-		if (d < 0)
+		if (d < 0) {
+			*why = tr("utility.invalid_date");
 			return false;
+		}
 		if (which == 1)
 			draft.day = d;
 		else
@@ -344,7 +347,8 @@ static void date_editor(fw89_screen *s, unsigned which, int value) {
 	pim_parts(value, &y, &m, &d);
 	char buf[16];
 	snprintf(buf, sizeof(buf), "%02d%02d%04d", d, m, y);
-	struct fw89_editor_definition ed = {.title = tr("tools.date_format"),
+	bool narrow = fw89_theme_size(FW89_SIZE_SCREEN_W) < 200;
+	struct fw89_editor_definition ed = {.title = tr(narrow ? "cal.date" : "tools.date_format"),
 	        .max_characters = 8,
 	        .start_with_digits = true,
 	        .done = entered,
@@ -414,8 +418,10 @@ static void change(fw89_screen *s, unsigned i) {
 			items[j] = tr(repeats[j]);
 		fw89_sheet(s, tr("cal.repeat"), items, 5, draft.repeat, repeat);
 	} else {
-		struct fw89_dialog dialog = {.title = tr("tools.delete"),
-		        .text = draft.title,
+		struct fw89_dialog dialog = {.tone = FW89_DIALOG_DANGER,
+		        .title = tr("cal.delete"),
+		        .subject = draft.title,
+		        .text = saved.repeat ? tr("cal.delete_all") : NULL,
 		        .accept_label = tr("tools.delete"),
 		        .dismiss_label = tr("ui.cancel"),
 		        .answered = confirm};
@@ -448,7 +454,8 @@ static bool form_key(fw89_screen *s, const struct fw89_key *k) {
 	if (!draft.title[0])
 		change(s, 0);
 	else if (store(false)) {
-		day = draft.day;
+		if (draft.day != saved.day)
+			day = draft.day;
 		fw89_screen_pop(s);
 	}
 	return true;
@@ -465,7 +472,8 @@ static struct {
 static unsigned born_n;
 static void event_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
-	static char time[24];
+	static char when[80];
+	char time[24];
 	if (i < born_n) {
 		r->label = born[i].name;
 		r->second_line = tr("cal.birthday");
@@ -475,8 +483,10 @@ static void event_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	i -= born_n;
 	struct event *event = &events[order[i]];
 	time_string(time, event->minute);
+	snprintf(when, sizeof(when), "%s%s%s", time, event->repeat ? " · " : "",
+	        event->repeat ? tr(repeats[event->repeat]) : "");
 	r->label = event->title;
-	r->second_line = time;
+	r->second_line = when;
 	r->label_scrolls = true;
 }
 static void list_day(fw89_screen *s) {
@@ -562,11 +572,13 @@ static bool birthday[42];
 static int day_color(int value) {
 	if (value == day)
 		return FW89_COLOR_TEXT_ON_ACCENT;
+	if (value == painted_today)
+		return FW89_COLOR_SUCCESS;
 	if (value < start || value >= end)
 		return FW89_COLOR_TEXT_HINT;
 	if (birthday[value - first] || on_day(value))
 		return FW89_COLOR_ACCENT;
-	return value == painted_today || value % 7 >= 5 ? FW89_COLOR_WARNING : FW89_COLOR_TEXT;
+	return value % 7 >= 5 ? FW89_COLOR_WARNING : FW89_COLOR_TEXT;
 }
 
 static void show_date(fw89_screen *s, int next) {
@@ -587,12 +599,14 @@ static void show_date(fw89_screen *s, int next) {
 		for (int i = 0; i < 42; i++) {
 			int value = first + i;
 			char label[16] = " ";
+			birthday[i] = value >= start && value < end && birthdays(value, NULL, 0);
 			if (value < year_start(2201)) {
 				pim_parts(value, &y, &m, &d);
-				snprintf(label, sizeof(label), "%d", d);
+				/* Today has a color of its own, so a dot tells that it has entries. */
+				bool dot = value == now && (birthday[i] || on_day(value));
+				snprintf(label, sizeof(label), "%d%s", d, dot ? "·" : "");
 			}
 			fw89_element_set_text(s, cells[i], label);
-			birthday[i] = value >= start && value < end && birthdays(value, NULL, 0);
 			fw89_element_set_color(s, cells[i], day_color(value));
 		}
 	} else {
@@ -601,7 +615,8 @@ static void show_date(fw89_screen *s, int next) {
 	}
 	char date[16], summary[48];
 	date_string(date, day);
-	snprintf(summary, sizeof(summary), "%s  ·  %u", date, on_day(day) + birthdays(day, NULL, 0));
+	snprintf(summary, sizeof(summary), "%s  ·  %u", day == now ? tr("cal.today") : date,
+	        on_day(day) + birthdays(day, NULL, 0));
 	fw89_element_set_text(s, footer, summary);
 }
 

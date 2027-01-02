@@ -6,7 +6,8 @@
  * region from a list (Centre) or an offset without summer time (Left and Right). The editors are
  * panels of fields: Left and Right move between them, Up and Down step the value, digits type it (a
  * field moves on when it is full); while typing the right softkey erases the last digit, else it
- * goes back. The left softkey or Centre sets the clock.
+ * goes back. The left softkey or Centre sets the clock. Two digits of a year are 20xx; any other value
+ * that is unfinished or doesn't exist is refused.
  */
 #include <fw89/system/app.h>
 #include <fw89/system/clock.h>
@@ -117,24 +118,30 @@ static void show(fw89_screen *s, struct editor *e) {
 	        fw89_tr(e->typed ? "ui.clear" : "ui.back"));
 }
 
-/* Ends typing: a value out of range becomes the nearest one. */
-static void settle(struct editor *e) {
-	int lo, hi;
-	e->typed = 0;
-	for (int f = fields(e) - 1; f >= 0; f--) {
-		range(e, f, &lo, &hi);
-		/* The day may be there before its month: 31, then 03, while the clock is in February. */
-		if (e->date && f == 0)
-			hi = 31;
-		e->v[f] = clamp(e->v[f], lo, hi);
-	}
+static void refuse(const struct editor *e) {
+	fw89_error_show(fw89_tr(e->date ? "settings.date_invalid" : "alarm.time_invalid"));
 }
 
-/* The same once the date is whole: the day follows the month. */
-static void settle_day(struct editor *e) {
-	settle(e);
-	if (e->date)
-		e->v[0] = clamp(e->v[0], 1, days_in(e->v[1], e->v[2]));
+/* Ends typing. A value that can't be is taken back with an error. */
+static bool settle(struct editor *e) {
+	int f = e->field, *v = &e->v[f], lo, hi;
+	if (!e->typed)
+		return true;
+	bool whole = e->typed == width(e, f);
+	if (e->date && f == 2 && e->typed == 2) {
+		*v += 2000;
+		whole = true;
+	}
+	e->typed = 0;
+	range(e, f, &lo, &hi);
+	/* The day may be there before its month: 31, then 03, while the clock is in February. */
+	if (e->date && f == 0)
+		hi = 31;
+	if (whole && *v >= lo && *v <= hi)
+		return true;
+	*v = e->before;
+	refuse(e);
+	return false;
 }
 
 static void editor_build(fw89_screen *s) {
@@ -164,7 +171,14 @@ static void editor_build(fw89_screen *s) {
 }
 
 static void editor_set(fw89_screen *s, struct editor *e) {
-	settle_day(e);
+	if (!settle(e)) {
+		show(s, e);
+		return;
+	}
+	if (e->date && e->v[0] > days_in(e->v[1], e->v[2])) {
+		refuse(e);
+		return;
+	}
 	struct fw89_date_time t;
 	fw89_clock_get(&t);
 	if (e->date) {
@@ -193,24 +207,21 @@ static bool editor_key(fw89_screen *s, const struct fw89_key *k) {
 		if (!e->typed)
 			e->before = e->v[e->field];
 		e->v[e->field] = e->typed ? e->v[e->field] * 10 + d : d;
-		if (++e->typed == width(e, e->field)) {
-			if (e->field < fields(e) - 1) {
-				settle(e);
-				e->field++;
-			} else {
-				settle_day(e);
-			}
-		}
+		if (++e->typed == width(e, e->field) && settle(e) && e->field < fields(e) - 1)
+			e->field++;
 	} else if (k->role == FW89_KEY_ROLE_LEFT || k->role == FW89_KEY_ROLE_RIGHT) {
-		settle(e);
 		int n = fields(e);
-		e->field = (e->field + (k->role == FW89_KEY_ROLE_RIGHT ? 1 : n - 1)) % n;
+		if (settle(e))
+			e->field = (e->field + (k->role == FW89_KEY_ROLE_RIGHT ? 1 : n - 1)) % n;
 	} else if (k->role == FW89_KEY_ROLE_UP || k->role == FW89_KEY_ROLE_DOWN) {
-		settle(e);
-		range(e, e->field, &lo, &hi);
-		int v = e->v[e->field] + (k->role == FW89_KEY_ROLE_UP ? 1 : -1);
-		e->v[e->field] = v > hi ? lo : v < lo ? hi : v;
-		settle_day(e);
+		if (settle(e)) {
+			range(e, e->field, &lo, &hi);
+			int v = e->v[e->field] + (k->role == FW89_KEY_ROLE_UP ? 1 : -1);
+			e->v[e->field] = v > hi ? lo : v < lo ? hi : v;
+			/* The day follows the month. */
+			if (e->date)
+				e->v[0] = clamp(e->v[0], 1, days_in(e->v[1], e->v[2]));
+		}
 	} else if (k->role == FW89_KEY_ROLE_SOFT_RIGHT && e->typed) {
 		/* Clear: the last digit typed; with none left, the value from before. */
 		e->v[e->field] = --e->typed ? e->v[e->field] / 10 : e->before;

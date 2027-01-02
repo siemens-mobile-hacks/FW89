@@ -22,6 +22,7 @@ struct pick {
 	int count, err;
 	uint32_t generation;
 	bool top; /* the next build focuses the first contact, for a new search */
+	uint32_t wanted; /* the next build focuses this one; or 0 */
 	struct fw89_contact chosen;
 	uint8_t slots[FW89_CONTACT_MAX_NUMBERS];
 };
@@ -73,6 +74,12 @@ static const char *pill(const struct pick *p, const char *title) {
 	return q[0] ? text : NULL;
 }
 
+static void find(const struct pick *p, uint32_t id, unsigned *focus) {
+	for (unsigned i = 0; i < p->n; i++)
+		if (p->ids[i] == id)
+			*focus = i;
+}
+
 static void build(fw89_screen *s) {
 	struct pick *p = pick_of(s);
 	unsigned focus = p->top ? 0 : fw89_list_focused_row(s);
@@ -80,11 +87,11 @@ static void build(fw89_screen *s) {
 		/* The same contact stays focused, wherever it is now. */
 		uint32_t id = focused(s);
 		search(p);
-		for (unsigned i = 0; i < p->n; i++)
-			if (p->ids[i] == id)
-				focus = i;
+		find(p, id, &focus);
 	}
+	find(p, p->wanted, &focus);
 	p->top = false;
+	p->wanted = 0;
 	const char *title = p->title[0] ? p->title : fw89_tr("contacts.name");
 	fw89_screen_set_title(s, title);
 	fw89_screen_set_title_badge(s, pill(p, title));
@@ -193,6 +200,10 @@ static const struct fw89_screen_definition screen = {.id = "contacts",
         .key = key,
         .row_chosen = activate,
         .destroy = destroy};
+
+void fw89_contact_picker_focus(fw89_screen *s, uint32_t id) {
+	pick_of(s)->wanted = id;
+}
 
 static void set_aside(void) {
 	char path[128], shown[160], text[320];

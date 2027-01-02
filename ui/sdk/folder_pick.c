@@ -34,7 +34,7 @@ struct item {
 
 struct pick {
 	char title[64], select[32], reset[64], reset_sub[96];
-	bool has_reset, new_folder, files;
+	bool has_reset, new_folder, files, pictures; /* pictures: no other files */
 	bool (*done)(fw89_screen *s, const char *path, void *ctx);
 	void *ctx;
 	char at[PATH_MAX_PICK]; /* the folder shown; "" for the drives */
@@ -112,6 +112,8 @@ static void load_items(struct pick *p) {
 			continue;
 		if (snprintf(path, sizeof(path), "%s/%s", p->at, de->d_name) >= (int)sizeof(path) ||
 		        stat(path, &st) != 0 || !(S_ISDIR(st.st_mode) || (p->files && S_ISREG(st.st_mode))))
+			continue;
+		if (p->pictures && !S_ISDIR(st.st_mode) && fw89_file_get_kind(path) != FW89_FILE_PICTURE)
 			continue;
 		if (p->nitems == cap) {
 			cap = cap ? cap * 2 : 16;
@@ -414,13 +416,15 @@ static const struct fw89_screen_definition pick_def = {.id = "folder-pick",
         .destroy = destroy,
         .switcher_subtitle = where};
 
-static fw89_screen *push(fw89_app *app, const struct fw89_folder_picker *def, void *ctx, bool files) {
+static fw89_screen *push(fw89_app *app, const struct fw89_folder_picker *def, void *ctx, bool files,
+        bool pictures) {
 	struct pick *p = calloc(1, sizeof(*p));
 	if (!p)
 		return NULL;
 	snprintf(p->title, sizeof(p->title), "%s", def->title ? def->title : "");
 	snprintf(p->select, sizeof(p->select), "%s", def->choose_label ? def->choose_label : fw89_tr("ui.select"));
 	p->files = files;
+	p->pictures = pictures;
 	p->has_reset = def->default_label && !files;
 	snprintf(p->reset, sizeof(p->reset), "%s", def->default_label ? def->default_label : "");
 	snprintf(p->reset_sub, sizeof(p->reset_sub), "%s", def->default_subtitle ? def->default_subtitle : "");
@@ -441,11 +445,15 @@ static fw89_screen *push(fw89_app *app, const struct fw89_folder_picker *def, vo
 }
 
 fw89_screen *fw89_folder_picker_push(fw89_app *app, const struct fw89_folder_picker *def, void *ctx) {
-	return push(app, def, ctx, false);
+	return push(app, def, ctx, false, false);
 }
 
 fw89_screen *fw89_file_pick(fw89_app *app, const struct fw89_folder_picker *def, void *ctx) {
-	return push(app, def, ctx, true);
+	return push(app, def, ctx, true, false);
+}
+
+fw89_screen *fw89_picture_pick(fw89_app *app, const struct fw89_folder_picker *def, void *ctx) {
+	return push(app, def, ctx, true, true);
 }
 
 /* --- The screenshot location ------------------------------------------------------------------ */
