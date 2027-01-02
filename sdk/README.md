@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v1.2
+# FW89 SDK v1.3
 
 For a standalone app, start with [the project manifest](guide.md#project-manifest).
 `tools/sdk/fw89pkg.py new myapp` creates a project and `tools/sdk/fw89pkg.py build myapp`
@@ -235,6 +235,7 @@ These names describe the earlier SDK. Use the migration guide for current spelli
 | 0.106 | `fw89_device_model`, `_chip`, `_hardware_id`, `_slider`, `_imei`, `fw89_build_version`, `_commit`, `_date`. **Removed:** `fw89_device_info` and `struct fw89_device`: a package that uses them has to be built again |
 | 1.1 | `fw89_app_get_path`: each app's own folder with subfolders, found from the calling app. `fw89_app_get_file_path` is deprecated |
 | 1.2 | `fw89_app_get_large_path`: the app's folder on the memory card if there is one, for caches and other large files. `fw89_app_get_path` is always in the phone's memory (1.1: on the card if there was one); `FW89_PICTURE_MODE_THUMBNAIL`: a small copy of any picture with one call, without reading an animation to its end; `fw89_sms_get_text`: the whole text of a long message, of which `struct fw89_sms` has the beginning |
+| 1.3 | `FW89_ICON_CELL_TOWER`, `FW89_ICON_FLASHLIGHT` |
 
 ## The function table and the exports
 

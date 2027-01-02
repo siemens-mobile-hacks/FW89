@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 #
 # The idle screen's Phone menu (doc/ui/README.md, "power-menu"): a short END opens it with Switch
-# off, Restart and Turn GSM off/on; GSM off sends services/telephony's radio request (the stand-in
-# here, "saw radio off"), puts the airplane where the signal bars were and turns the row into
-# Turn GSM on; the dialler refuses calls while it is off; Back and END close the menu; END held
+# off, Restart and GSM with its state now and after; GSM off sends services/telephony's radio request (the stand-in
+# here, "saw radio off"), puts the airplane where the signal bars were and in the row, which
+# is then Off → On; the dialler refuses calls while it is off; Back and END close the menu; END held
 # on the idle screen switches the phone off; a dark screen's first key only lights it. Host golden test
 # (test/host/ui/runner.c, ctest ui.power.<board>; shots goldens/<board>/power-NAME.png).
 svc telephony
@@ -12,7 +12,7 @@ status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=3 registration=
 expect home
 key end
 expect home+sheet
-shot menu                     # Switch off, Restart, Turn GSM off
+shot menu                     # Switch off, Restart, GSM On → Off
 key soft_right                # Back closes it
 expect home
 key end
@@ -77,7 +77,7 @@ key center
 saw radio off
 expect home+toast
 shot gsm-off                  # the airplane in place of the bars, the toast
-key end                       # closes the toast (hold=1) and opens the menu: Turn GSM on
+key end                       # closes the toast (hold=1) and opens the menu: GSM Off → On
 expect home+sheet
 shot menu-gsm-on
 key soft_right
@@ -134,4 +134,14 @@ key end
 key center                    # Switch off, the first row
 expect home+shutdown
 alert none
+expect home
+# The longest words: the states beside GSM and the flashlight.
+cfg lang=ru
+key end
+expect home+sheet
+shot menu-ru
+key down
+key down
+shot menu-ru-gsm
+key soft_right
 expect home

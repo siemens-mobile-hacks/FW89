@@ -313,12 +313,23 @@ struct ui_list_state {
 	bool has_state; /* focus and scroll survive a rebuild */
 };
 
+/* What a sheet's row shows beside its label: an icon, and for a row that switches something its
+   state now and the one after choosing it ("On → Off"). */
+struct ui_sheet_mark {
+	uint16_t icon; /* enum fw89_icon, or FW89_ICON_NONE */
+	bool switches, on;
+};
+
+/* FW89_ROW_TAIL_*'s place for a row that switches something: "On → Off" from r->on, before its keys. */
+#define UI_TAIL_SWITCH 0x81
+
 struct ui_sheet {
 	int ids[UI_SHEET_MAX];
 	void (*closed)(fw89_screen *s);
 	bool by_id;
 	char *title;
 	char *items[UI_SHEET_MAX];
+	struct ui_sheet_mark marks[UI_SHEET_MAX];
 	unsigned count, focus;
 	void (*chosen)(fw89_screen *s, int index);
 	/* Built: the rows' box and its first item, so a move remakes only what changed. */
@@ -964,6 +975,10 @@ bool ui_power_lit(void);
 void ui_power_rest(void);
 /* powerd's events, handled by the app manager and the system layer. */
 void ui_autolock(void);
+/* fw89_sheet with a mark for each item (NULL: none). */
+void ui_sheet_marked(fw89_screen *s, const char *title, const char *const *items,
+        const struct ui_sheet_mark *marks, unsigned count, unsigned focus,
+        void (*chosen)(fw89_screen *s, int index));
 void ui_power_menu_close(void);
 void ui_power_alert(int alert, int value);
 /* powerd's battery is no longer empty (a charger, a recovered or faked voltage): the countdown

@@ -5,7 +5,7 @@
 Builds the image (unless --no-build), makes a flash from the user's fullflash with UI
 traces on, boots it with the serial console and checks, each step after the one before:
   menu:    END on the idle screen opens the menu ("ui: shown home+sheet");
-  gsm off: once services/telephony reports a registration state, Turn GSM off (the third row)
+  gsm off: once services/telephony reports a registration state, GSM (the third row)
            keeps the setting ("telephony: gsm off 0"), stops layer 1 ("telephony: radio off")
            and the status is "gsm off"; the stack's search stopped: layer 1's indication
            counters in two of telephony's reports 10 s apart after that ("fw89 telephony
@@ -14,7 +14,7 @@ traces on, boots it with the serial console and checks, each step after the one 
            "power: restart: SCU reset as the stock's (...)", the SCU reset) and FW89 starts
            again, with GSM still off: the setting read at start ("telephony: l1 start 0, radio
            off", status "gsm off");
-  gsm on:  Turn GSM on starts layer 1 ("telephony: radio on 0") and the search resumes (a
+  gsm on:  GSM again starts layer 1 ("telephony: radio on 0") and the search resumes (a
            status other than "gsm off" and "off");
   reset:   after a system reset of the emulator GSM is on from the start ("telephony: l1 start
            0" without "radio off");
