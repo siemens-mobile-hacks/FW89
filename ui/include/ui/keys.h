@@ -44,5 +44,8 @@ static inline bool ui_act_media(enum ui_act a) {
 	return a >= UI_ACT_PLAY_PAUSE && a <= UI_ACT_VOLUME_DOWN;
 }
 
+/* The action of a target's id; UI_ACT_COUNT for one that isn't a key's. */
+enum ui_act ui_keys_act_of(const char *id);
+
 /* Tests: the choices are read from the files again. */
 void ui_keys_forget(void);

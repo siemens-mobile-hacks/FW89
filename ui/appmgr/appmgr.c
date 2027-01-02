@@ -1788,6 +1788,75 @@ static void lock_keypad(void) {
 	ui_status_changed();
 }
 
+static void run_action(enum ui_act act, const struct fw89_target *t);
+
+bool ui_idle_action(const char *id) {
+	const char *sign = fw89_target_is(id, FW89_TARGET_DIAL);
+	enum ui_act act = ui_keys_act_of(id);
+	if (sign) {
+		ui_call_open_dialler(sign);
+	} else if (!strcmp(id, FW89_TARGET_MENU)) {
+		other_open = false;
+		moving = -1;
+		menu_open = true;
+		show_front();
+	} else if (!strcmp(id, FW89_TARGET_ACTION "call-list") && UI_HAS_GSM) {
+		ui_call_open_list();
+	} else if (act == UI_ACT_NOW_PLAYING) {
+		fw89_app_start("music", "now-playing");
+	} else if (act != UI_ACT_COUNT) {
+		run_action(act, NULL);
+	} else {
+		return false;
+	}
+	return true;
+}
+
+/* The place of a key of the idle screen, or -1. */
+static int idle_place(const struct fw89_key *k) {
+	int digit = fw89_menu_key_index(k);
+	if (digit >= 0)
+		return FW89_PLACE_DIGITS + digit;
+	switch (k->role) {
+		case FW89_KEY_ROLE_SOFT_LEFT:
+			return FW89_PLACE_SOFT_LEFT;
+		case FW89_KEY_ROLE_SOFT_RIGHT:
+			return FW89_PLACE_SOFT_RIGHT;
+		case FW89_KEY_ROLE_CENTER:
+			return FW89_PLACE_CENTER;
+		case FW89_KEY_ROLE_UP:
+			return FW89_PLACE_UP;
+		case FW89_KEY_ROLE_DOWN:
+			return FW89_PLACE_DOWN;
+		case FW89_KEY_ROLE_LEFT:
+			return FW89_PLACE_LEFT;
+		case FW89_KEY_ROLE_RIGHT:
+			return FW89_PLACE_RIGHT;
+		case FW89_KEY_ROLE_SEND:
+			return FW89_PLACE_SEND;
+		default:
+			return -1;
+	}
+}
+
+/* A digit or * that doesn't open the dialler waits for its release: held, it still does what the
+   dialler makes of a held first sign. */
+static int waiting = -1;
+static unsigned waiting_press;
+
+static bool idle_held(const struct fw89_key *k) {
+	int d = fw89_key_digit(k);
+	if (d > 0 && !UI_HAS_GSM)
+		return false;
+	if (d > 0)
+		ui_call_speed_dial((unsigned)d);
+	else if (d == 0)
+		ui_call_open_dialler("+");
+	else
+		ui_ringtones_toggle();
+	return true;
+}
+
 static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 	static struct fw89_target t;
 	(void)s;
@@ -1795,51 +1864,37 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 		lock_keypad();
 		return true;
 	}
-	if (k->type != FW89_KEY_PRESS)
-		return false;
 	if (UI_SHELL_ONLY && k->role != FW89_KEY_ROLE_CENTER)
 		return false;
 	if (S66_RAM_UI && k->role != FW89_KEY_ROLE_CENTER && k->role != FW89_KEY_ROLE_SOFT_LEFT &&
 	        k->role != FW89_KEY_ROLE_SOFT_RIGHT)
 		return false;
-	/* A digit or * starts a number: the dialler (doc/ui/README.md, "Calls"). */
-	int d = fw89_key_digit(k);
-	if (d >= 0 || k->code == FW89_KEY_CODE_STAR) {
-		char digit[2] = {d >= 0 ? (char)('0' + d) : '*'};
-		ui_call_open_dialler(digit);
+	int place = idle_place(k);
+	if (place < 0)
+		return false;
+	bool waited = place == waiting && waiting_press == presses;
+	if (k->type == FW89_KEY_LONG_PRESS && waited && idle_held(k)) {
+		waiting = -1;
 		return true;
 	}
-	if (k->role == FW89_KEY_ROLE_SEND && UI_HAS_GSM) {
-		ui_call_open_list();
-		return true;
-	}
-	switch (k->role) {
-		case FW89_KEY_ROLE_CENTER:
-			other_open = false;
-			moving = -1;
-			menu_open = true;
-			show_front();
-			return true;
-		case FW89_KEY_ROLE_SOFT_LEFT:
-		case FW89_KEY_ROLE_SOFT_RIGHT:
-			/* An empty one does nothing. */
-			if (fw89_menu_get(k->role == FW89_KEY_ROLE_SOFT_LEFT ? FW89_PLACE_SOFT_LEFT
-			                                                 : FW89_PLACE_SOFT_RIGHT,
-			            &t))
-				fw89_target_open(&t);
-			return true;
-		case FW89_KEY_ROLE_LEFT:
-			media_skip(false);
-			return true;
-		case FW89_KEY_ROLE_RIGHT:
-			media_skip(true);
-			return true;
-		case FW89_KEY_ROLE_DOWN:
-			fw89_app_start("music", "now-playing");
-			return true;
-		default:
+	bool press = k->type == FW89_KEY_PRESS;
+	if (!press && !(k->type == FW89_KEY_RELEASE && waited) &&
+	        !(k->type == FW89_KEY_REPEAT && place < FW89_PLACE_DIGITS))
+		return false;
+	bool any = fw89_menu_get((unsigned)place, &t);
+	if (k->type == FW89_KEY_REPEAT) {
+		if (!any || !ui_act_volume(ui_keys_act_of(t.id)))
 			return false;
+	} else if (press && place >= FW89_PLACE_DIGITS && k->code != FW89_KEY_CODE_HASH &&
+	           !(any && fw89_target_is(t.id, FW89_TARGET_DIAL))) {
+		waiting = place;
+		waiting_press = presses;
+		return true;
 	}
+	waiting = -1;
+	if (any)
+		fw89_target_open(&t);
+	return true;
 }
 
 static const struct fw89_screen_definition home_def = {.id = "home", .build = home_build, .key = home_key};

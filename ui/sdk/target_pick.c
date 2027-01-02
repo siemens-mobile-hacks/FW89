@@ -18,6 +18,8 @@
 #define QUERY_MAX 16
 #define PIN_ITEM  "pin" /* the search's own, no target: the SIM's PIN, while it asks for it */
 
+enum { CONTACT, NUMBER, APP, PAGE, ACTION, KINDS };
+
 struct root {
 	struct target_pick def;
 	char title[64], number[FW89_PHONE_NUMBER_MAX + 1];
@@ -34,7 +36,7 @@ struct item {
 struct list {
 	struct root *root;
 	bool own_root; /* which goes with the list */
-	bool pages;
+	uint8_t kind; /* APP, PAGE or ACTION */
 	struct item *items;
 	unsigned n, cap;
 	uint16_t *shown; /* the items the query finds */
@@ -143,6 +145,15 @@ static void add_pages(struct list *l) {
 	}
 }
 
+static void add_actions(struct list *l) {
+	static struct fw89_target t;
+	struct fw89_target_look look;
+	for (unsigned i = 0; fw89_idle_action_at(l->root->def.idle_place, i, &t); i++) {
+		fw89_target_look(&t, &look);
+		add(l, t.id, look.name, NULL, look.icon, false);
+	}
+}
+
 static const struct item *item_at(struct list *l, unsigned i) {
 	return i < l->nshown ? &l->items[l->shown[i]] : NULL;
 }
@@ -174,7 +185,10 @@ static void build(fw89_screen *s) {
 	struct list *l = fw89_screen_data(s);
 	unsigned focus = l->top ? 0 : fw89_list_focused_row(s);
 	l->top = false;
-	const char *kind = fw89_tr(!l->root ? "extras.search" : l->pages ? "target.page" : "target.app");
+	const char *kind = fw89_tr(!l->root              ? "extras.search"
+	                           : l->kind == PAGE   ? "target.page"
+	                           : l->kind == ACTION ? "target.action"
+	                                               : "target.app");
 	fw89_screen_set_title(s, l->own_root && fits(l->root->title, l->query) ? l->root->title : kind);
 	fw89_screen_set_title_badge(s, l->query[0] ? l->query : NULL);
 	const char *right = fw89_tr(l->query[0] ? "ui.clear" : "ui.back");
@@ -184,7 +198,7 @@ static void build(fw89_screen *s) {
 		return;
 	}
 	/* Search has apps and pages. */
-	enum fw89_row_kind rows = !l->root ? FW89_ROW_MIXED : l->pages ? FW89_ROW_DOUBLE : FW89_ROW_SINGLE;
+	enum fw89_row_kind rows = !l->root ? FW89_ROW_MIXED : l->kind == PAGE ? FW89_ROW_DOUBLE : FW89_ROW_SINGLE;
 	fw89_screen_set_list(s, l->nshown, rows, row, 0);
 	fw89_list_set_focused_row(s, focus < l->nshown ? focus : l->nshown - 1);
 	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, right);
@@ -333,18 +347,20 @@ void target_search(fw89_app *app) {
 		free_list(l);
 }
 
-static fw89_screen *open_list(fw89_app *app, struct root *root, bool pages) {
+static fw89_screen *open_list(fw89_app *app, struct root *root, uint8_t kind) {
 	struct list *l = calloc(1, sizeof(*l));
 	if (!l)
 		return NULL;
 	l->root = root;
 	l->own_root = !root->screen;
-	l->pages = pages;
-	if (pages)
+	l->kind = kind;
+	if (kind == PAGE)
 		add_pages(l);
+	else if (kind == ACTION)
+		add_actions(l);
 	else if (!root->def.kinds || (root->def.kinds & FW89_LAUNCHABLE_KIND_APP))
 		add_apps(l);
-	if (!pages && (!root->def.kinds || (root->def.kinds & FW89_LAUNCHABLE_KIND_JAVA)) && java_there()) {
+	if (kind == APP && (!root->def.kinds || (root->def.kinds & FW89_LAUNCHABLE_KIND_JAVA)) && java_there()) {
 		l->events = fw89_system_event_subscribe(app, FW89_SYSTEM_EVENT_JAVA, java_changed, l);
 		if (jars_get(&l->jars))
 			add_java(l);
@@ -361,9 +377,7 @@ static fw89_screen *open_list(fw89_app *app, struct root *root, bool pages) {
 
 /* --- The kinds -------------------------------------------------------------------------------- */
 
-enum { CONTACT, NUMBER, APP, PAGE };
-
-static unsigned kinds(const struct root *r, uint8_t kind[4]) {
+static unsigned kinds(const struct root *r, uint8_t kind[KINDS]) {
 	unsigned n = 0;
 	bool only = r->def.only == TARGET_PICK_NUMBER;
 	if (r->def.numbers || only) {
@@ -377,6 +391,8 @@ static unsigned kinds(const struct root *r, uint8_t kind[4]) {
 		kind[n++] = APP;
 	if (!r->def.kinds || (r->def.kinds & FW89_LAUNCHABLE_KIND_SETTINGS_PAGE))
 		kind[n++] = PAGE;
+	if (r->def.idle_place)
+		kind[n++] = ACTION;
 	return n;
 }
 
@@ -389,8 +405,9 @@ static void root_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	        [NUMBER] = {"contacts.enter_number", FW89_ICON_DEVICE_MOBILE},
 	        [APP] = {"target.app", FW89_ICON_SQUARES_FOUR},
 	        [PAGE] = {"target.page", FW89_ICON_GEAR_SIX},
+	        [ACTION] = {"target.action", FW89_ICON_KEY_PRESS},
 	};
-	uint8_t kind[4];
+	uint8_t kind[KINDS];
 	if (i >= kinds(fw89_screen_data(s), kind))
 		return;
 	r->icon = rows[kind[i]].icon;
@@ -400,7 +417,7 @@ static void root_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void root_build(fw89_screen *s) {
 	struct root *r = fw89_screen_data(s);
-	uint8_t kind[4];
+	uint8_t kind[KINDS];
 	fw89_screen_set_title(s, r->title);
 	fw89_screen_set_list(s, kinds(r, kind), FW89_ROW_SINGLE, root_row, 0);
 	fw89_list_enable_digit_shortcuts(s);
@@ -451,7 +468,7 @@ static bool chosen(fw89_screen *s, const struct fw89_contact *c, const char *num
 
 static void root_activate(fw89_screen *s, unsigned i) {
 	struct root *r = fw89_screen_data(s);
-	uint8_t kind[4];
+	uint8_t kind[KINDS];
 	if (i >= kinds(r, kind))
 		return;
 	if (kind[i] == CONTACT) {
@@ -464,7 +481,7 @@ static void root_activate(fw89_screen *s, unsigned i) {
 		        .done = typed};
 		fw89_number_push(fw89_screen_app(s), &ed, r);
 	} else {
-		open_list(fw89_screen_app(s), r, kind[i] == PAGE);
+		open_list(fw89_screen_app(s), r, kind[i]);
 	}
 }
 
@@ -488,7 +505,7 @@ fw89_screen *target_pick(fw89_app *app, const struct target_pick *def) {
 	snprintf(r->number, sizeof(r->number), "%s", def->number ? def->number : "");
 	fw89_screen *s;
 	if (def->only == TARGET_PICK_APP || def->only == TARGET_PICK_PAGE)
-		s = open_list(app, r, def->only == TARGET_PICK_PAGE);
+		s = open_list(app, r, def->only == TARGET_PICK_PAGE ? PAGE : APP);
 	else
 		s = r->screen = fw89_screen_push(app, &root_def, r);
 	if (!s)

@@ -514,6 +514,8 @@ const struct fw89_app_definition *ui_image_app(const char *id);
 bool ui_app_missing(const struct fw89_app_definition *def);
 /* The page that app ID has become, or NULL. */
 const struct fw89_settings_page *ui_moved_app(const char *id);
+/* Does what the action ID ("act:NAME") of a key of the idle screen says; false for an unknown one. */
+bool ui_idle_action(const char *id);
 /* NULL past the last. */
 const struct fw89_app_definition *ui_image_app_at(unsigned index);
 /* Opens an app as the main menu does: Back returns to what is in front now. PAGE: what the app
@@ -594,6 +596,8 @@ void ui_call_event(const struct ui_call_details *c);
 void ui_call_open_dialler(const char *digit);
 /* The idle screen's Send key: the dialled calls, or the dialler without the Calls app. */
 void ui_call_open_list(void);
+/* As the digit KEY (1 to 9) held when it has just opened the dialler from the idle screen. */
+void ui_call_speed_dial(unsigned key);
 void ui_call_close_dialler(void);
 fw89_screen *ui_call_screen(void);
 fw89_screen *ui_dial_screen(void);

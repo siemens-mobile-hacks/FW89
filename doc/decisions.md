@@ -1182,10 +1182,13 @@ As on the stock, a notice or an error on the idle screen doesn't keep the keys u
 and an open editor do hold the lock off; it comes once the idle screen is back.
 [powerd.md](powerd.md), [hw/keypad.md](hw/keypad.md)
 
-### D211. The idle screen's softkeys are targets like the menu's places
+### D211. The idle screen's keys are targets like the menu's places
 
-They are stored with the menu, as places 12 and 13, and have the same picker. Speed dial, the softkeys and
-the main menu are set in Settings, Keyboard (D171). [ui/README.md](ui/README.md#idle-screen-and-main-menu-keys)
+They are stored with the menu, the softkeys as places 12 and 13 and the others as 14 to 31, and have the same picker.
+What they do by default is an action target (`act:main-menu`, `act:dial:1`), so it can be chosen again. END is not
+among them (D213), and holding a digit, `*` or `#` keeps its meaning whatever the press does. One key always keeps the
+main menu: without it Settings could not be reached to undo the change. Speed dial, these keys and the main menu are
+set in Settings, Keyboard (D171). [ui/README.md](ui/README.md#idle-screen-and-main-menu-keys)
 
 ### D222. The music key leads into Music and back; `*` and `#` switch inside it
 

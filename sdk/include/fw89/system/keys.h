@@ -13,8 +13,6 @@
 
 #include <fw89/system/target.h>
 
-#define FW89_TARGET_ACTION "act:"
-
 /* The phone's keys in the page's order, the softkeys last; FW89_KEY_ROLE_NONE past the end. */
 int fw89_keys_at(unsigned index);
 /* "END", "Voice memo": as the phone's own keypad has it. */

@@ -357,7 +357,7 @@ screen adds to the conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
-| `idle` | Status bar with the time and network name, the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), top widget (by default the clock and date), card status line, bottom widget (by default the player with cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys with the names of what they open (Music and Files by default, Music and Phone on the E71 and the SK65) and the menu icon between them | Centre: main menu. The softkeys: their targets, set in [Settings → Keyboard](#idle-screen-and-main-menu-keys), an app resumed where you left it (Music: Now playing when it starts, Library when nothing is queued); one without a target has no name and does nothing. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the Phone menu (`power-menu`). Hold END: the phone switches off. Send: the [dialled calls](#call-lists) |
+| `idle` | Status bar with the time and network name, the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), top widget (by default the clock and date), card status line, bottom widget (by default the player with cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys with the names of what they open (Music and Files by default, Music and Phone on the E71 and the SK65) and the menu icon between them | Every key but END does what [Settings → Keyboard](#idle-screen-and-main-menu-keys) gives it; these are the defaults. Centre: main menu. The softkeys: their targets, an app resumed where you left it (Music: Now playing when it starts, Library when nothing is queued); one without a target has no name and does nothing. Up: nothing. Digits, `*` and `#`: the dialler with that sign. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the Phone menu (`power-menu`). Hold END: the phone switches off. Send: the [dialled calls](#call-lists) |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card", "Can't read the card", or "Shared with PC" while a PC has the slot | as idle |
 
@@ -407,9 +407,9 @@ phone, also in the 3×3 menu.
   (`collect_other`, `ui/appmgr/appmgr.c`). Installed packages and Java programs that the image has
   no place for are listed in Apps, whether they are in the menu or not.
 - **Storage:** `/data/fw89var/apps/mainmenu/layout` holds only the places the user changed, the idle
-  screen's softkeys as places 12 and 13 with them, so a new default reaches the others with an update.
+  screen's keys as places 12 to 31 with them, so a new default reaches the others with an update.
   It is checked and replaced whole: a damaged file gives the defaults. *Reset menu* and *Reset
-  softkeys* leave each other's places alone; Settings → Reset settings resets both.
+  keys* leave each other's places alone; Settings → Reset settings resets both.
 
 Developer contains Cell monitor, then System log: the newest lines of the system log's RAM ring
 (`fw89_system_log()`) in the log font (`fw89_textview_log()`: 10/12 px on the 240 × 320 screens, 5 ×
@@ -483,15 +483,15 @@ in [keypad order](#main-menu) and moves with its tile. Folders cannot contain ot
 
 ### Targets
 
-What a place of the main menu, a softkey of the idle screen or a speed dial key opens
+What a place of the main menu, a key of the idle screen or a speed dial key opens
 (`fw89/system/target.h`, `ui/appmgr/target.c`). The picker (`apps/shortcuts/pick.c`) is the same for all:
 
 | Id | Screen | Keys |
 |---|---|---|
-| `target` | *From contacts* (with contacts in the phone) and *Enter number*, for speed dial only; *App*; *Settings page* | centre or the digit |
-| `targets` | The apps by name: the image's, the installed packages and the Java programs. Or the pages of Settings in its menus' order, each with the page it is on below. A pill shows the digits searched for | 0–9 search, as in Contacts: the start of any word. Right softkey *Clear* takes a digit back, then *Back*. Centre chooses |
+| `target` | *From contacts* (with contacts in the phone) and *Enter number*, for speed dial only; *App*; *Settings page*; *Action*, for the idle screen's keys only | centre or the digit |
+| `targets` | The apps by name: the image's, the installed packages and the Java programs. Or the pages of Settings in its menus' order, each with the page it is on below. Or the [actions](#idle-screen-and-main-menu-keys). A pill shows the digits searched for | 0–9 search, as in Contacts: the start of any word. Right softkey *Clear* takes a digit back, then *Back*. Centre chooses |
 
-- **Names, not positions:** a target is saved as `tel:NUMBER`, `app:ID`, `java:PATH` or `set:PAGE`,
+- **Names, not positions:** a target is saved as `tel:NUMBER`, `app:ID`, `java:PATH`, `set:PAGE` or `act:NAME`,
   with the name it had, so a restart or an update of the app changes nothing. The page ids are in
   `pages` (`ui/appmgr/target.c`) and never get another meaning. What moves keeps its old name as well
   (`moved`): `app:speeddial` and `set:display/menu` open their pages of Settings → Keyboard.
@@ -525,15 +525,23 @@ The sheet of END on the idle screen (`power-menu`) is a target too, **App → Ph
 
 ### Idle screen and main menu keys
 
-Settings → Keyboard has a page each for what the speed dial keys, the idle screen's softkeys and the main menu's
+Settings → Keyboard has a page each for what the speed dial keys, the idle screen's keys and the main menu's
 places open (`apps/shortcuts`). The Idle screen row shows the softkeys' names. Back returns to Keyboard.
 
 | Id | Screen | Keys |
 |---|---|---|
 | `speed` | The keys 1 to 9 with what they open ([below](#speed-dial)) | centre or the digit |
-| `idle` | Left softkey and Right softkey, each with the icon and name of its target | Centre or the digit: the picker of [targets](#targets), without phone numbers. Options (left softkey): *Change* (*Assign* for an empty one), *Remove*, *Reset softkeys*, which asks first and brings the defaults back: Music and Files, on the E71 and the SK65 Music and the [Phone menu](#phone-menu) |
+| `idle` | Left and Right softkey, Centre key, Up, Down, Left, Right, Green key, then the keys 1 to 9, `*`, `0` and `#`, each with the icon and name of its target | Centre, or the digit, `*` or `#` for its own row: the picker of [targets](#targets), without phone numbers and with *Action*. Options (left softkey): *Change* (*Assign* for an empty one), *Remove*, *Reset keys*, which asks first and brings all the defaults back: for the softkeys Music and Files, on the E71 and the SK65 Music and the [Phone menu](#phone-menu); for the others [what they do on the idle screen](#boot-and-idle) |
 | `layout` | The places of the [main menu](#main-menu) but `*` | as `idle`, with *Reset menu* |
 
+- **Actions:** Open dialler and dial the key's own sign (digits, `*` and `#` only), Main menu, Dialled calls, Open switcher,
+  Now playing, Play/pause, Next track, Previous track, Volume up, Volume down, Lock keypad and Screen off
+  (`idle_actions`, `ui/appmgr/target.c`). An arrow, Centre, Send or a softkey set to a volume action repeats while held.
+- **Holding a digit, `*` or `#`** does the same whatever its press is set to: [speed dial](#speed-dial), `+`
+  for `0`, ringtones off or on for `*`, the keypad lock for `#`. So a digit or `*` that doesn't open the
+  dialler acts when it is let go.
+- **One key always opens the main menu,** the only way to Settings: the last one with *Main menu* can't be
+  changed or removed, and an error says to give it to another key first.
 - **On the idle screen** a softkey has its target's name in the interface's language, an app of the
   image its short one (*Music*, not *Mediaplayer*). Both have the same width beside the menu icon,
   52 pixels on the 132-pixel screens; a longer name ends in dots.

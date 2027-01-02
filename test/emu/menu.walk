@@ -97,7 +97,7 @@ expect settings/keyboard
 shot keyboard
 key 3
 expect shortcuts/idle
-key 1
+key center
 expect shortcuts/target
 key 1
 expect shortcuts/targets
@@ -109,7 +109,8 @@ key 7
 key 9                           # Stopw: Stor(e) has the same first four
 key center
 expect shortcuts/idle
-key 2
+key down
+key center
 expect shortcuts/target
 key 2
 expect shortcuts/targets
@@ -119,12 +120,33 @@ key 8                           # Equ
 key center
 expect shortcuts/idle
 shot softkeys-set
+# The digit 1: Next track, which leaves its hold to speed dial.
+key 1
+expect shortcuts/target
+key 3
+expect shortcuts/targets
+shot idle-actions
+key 6
+key 3
+key 9
+key 8                           # Next
+key center
+expect shortcuts/idle
+shot idle-digit
 key end
 expect home
 shot softkeys-idle
 @restart
 expect home
 shot softkeys-restart
+key 1:long
+expect shortcuts/target
+key soft_right
+expect home
+key 2
+expect dial
+key end
+expect home
 key soft_left
 expect stopwatch/stopwatch
 key end
@@ -143,7 +165,7 @@ expect home
 # The Java program on the left one.
 ui app-open shortcuts idle
 expect shortcuts/idle
-key 1
+key center
 key 1
 sleep 3
 key 3

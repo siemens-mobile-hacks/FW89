@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* Settings, Keyboard (doc/ui/README.md, "Idle screen and main menu keys"): the speed dial keys (speed.c), the idle
-   screen's softkeys and the main menu's places. The menu itself opens the picker for one of its
+   screen's keys and the main menu's places. The menu itself opens the picker for one of its
    places with "change:PLACE". */
 #include <fw89/system/app.h>
 #include <fw89/system/ui.h>
@@ -21,11 +21,19 @@
 
 static unsigned selected; /* a place */
 
-static bool softkey(unsigned place) {
+/* The cable image's idle screen has no more keys than the softkeys and Centre. */
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+#define IDLE_KEYS 3
+#else
+#define IDLE_KEYS (FW89_PLACES - FW89_PLACE_SOFT_LEFT)
+#endif
+#define IDLE_DIGITS (FW89_PLACE_DIGITS - FW89_PLACE_SOFT_LEFT) /* the row of 1 */
+
+static bool idle_key(unsigned place) {
 	return place >= FW89_MENU_PLACES;
 }
 
-/* --- The menu's places and the softkeys -------------------------------------------------------- */
+/* --- The menu's places and the idle screen's keys ---------------------------------------------- */
 
 static const struct fw89_screen_definition idle_def, menu_def;
 
@@ -40,12 +48,20 @@ static unsigned place_of(fw89_screen *s, unsigned row) {
 	return row < FW89_MENU_OTHER ? row : row + 1;
 }
 
-static const char *softkey_name(unsigned place) {
-	return fw89_tr(place == FW89_PLACE_SOFT_LEFT ? "shortcuts.left" : "shortcuts.right");
-}
 
 static const char *const keys[FW89_MENU_PLACES] = {
         "1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"};
+
+static void place_name(unsigned place, char *buf, size_t len) {
+	static const char *const names[] = {"shortcuts.left", "shortcuts.right", "shortcuts.center",
+	        "shortcuts.up", "shortcuts.down", "shortcuts.arrow_left", "shortcuts.arrow_right",
+	        "shortcuts.send"};
+	if (idle_key(place) && place < FW89_PLACE_DIGITS)
+		snprintf(buf, len, "%s", fw89_tr(names[place - FW89_PLACE_SOFT_LEFT]));
+	else
+		snprintf(buf, len, "%s %s", fw89_tr("speeddial.key"),
+		        keys[idle_key(place) ? place - FW89_PLACE_DIGITS : place]);
+}
 
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static struct fw89_target t;
@@ -60,8 +76,10 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->app_id = look.app;
 	}
 	r->dimmed = !any || look.missing;
-	if (softkey(place)) {
-		r->label = softkey_name(place);
+	if (idle_key(place)) {
+		static char label[64];
+		place_name(place, label, sizeof(label));
+		r->label = label;
 		r->second_line = name;
 		r->second_line_scrolls = any && look.data;
 	} else {
@@ -74,31 +92,44 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static void build(fw89_screen *s) {
 	bool idle = on_idle(s);
 	fw89_screen_set_title(s, fw89_tr(idle ? "ui.idle_screen" : "mainmenu.name"));
-	fw89_screen_set_list(s, idle ? FW89_PLACES - FW89_PLACE_SOFT_LEFT : FW89_MENU_PLACES - 1,
+	fw89_screen_set_list(s, idle ? IDLE_KEYS : FW89_MENU_PLACES - 1,
 	        idle ? FW89_ROW_DOUBLE : FW89_ROW_SINGLE, row, 0);
-	fw89_list_enable_digit_shortcuts(s);
+	if (!idle) /* there a digit is its own row: key() */
+		fw89_list_enable_digit_shortcuts(s);
 	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static const char *failed(unsigned place, int err) {
 	return fw89_tr(err == -ENOSPC   ? "files.err_phone_full"
-	               : softkey(place) ? "tools.failed"
-	                                : "mainmenu.failed");
+	               : idle_key(place) ? "tools.failed"
+	                                 : "mainmenu.failed");
+}
+
+/* Settings are only reached through the main menu: one key has to keep it. t NULL: empty. */
+static bool menu_lost(unsigned place, const struct fw89_target *t) {
+	static struct fw89_target other;
+	if (!idle_key(place) || (t && !strcmp(t->id, FW89_TARGET_MENU)))
+		return false;
+	for (unsigned i = FW89_PLACE_SOFT_LEFT; i < FW89_PLACE_SOFT_LEFT + IDLE_KEYS; i++)
+		if (i != place && fw89_menu_get(i, &other) && !strcmp(other.id, FW89_TARGET_MENU))
+			return false;
+	return true;
 }
 
 static const char *store(const struct fw89_target *t, void *ctx) {
 	(void)ctx;
+	if (menu_lost(selected, t))
+		return fw89_tr("shortcuts.keep_menu");
 	int ret = fw89_menu_set(selected, t);
 	return ret ? failed(selected, ret) : NULL;
 }
 
 static void change(fw89_app *app) {
 	char title[64];
-	if (softkey(selected))
-		snprintf(title, sizeof(title), "%s", softkey_name(selected));
-	else
-		snprintf(title, sizeof(title), "%s %s", fw89_tr("speeddial.key"), keys[selected]);
-	struct target_pick p = {.title = title, .done = store};
+	place_name(selected, title, sizeof(title));
+	struct target_pick p = {.title = title,
+	        .idle_place = idle_key(selected) ? (uint8_t)selected : 0,
+	        .done = store};
 	target_pick(app, &p);
 }
 
@@ -121,11 +152,13 @@ static void changed(fw89_screen *s, int err) {
 
 static void reset(fw89_screen *s, bool yes) {
 	if (yes)
-		changed(s, on_idle(s) ? fw89_softkeys_reset() : fw89_menu_reset());
+		changed(s, on_idle(s) ? fw89_idle_keys_reset() : fw89_menu_reset());
 }
 
 static void remove_place(fw89_screen *s, bool yes) {
-	if (yes)
+	if (yes && menu_lost(selected, NULL))
+		fw89_error_show(fw89_tr("shortcuts.keep_menu"));
+	else if (yes)
 		changed(s, fw89_menu_set(selected, NULL));
 }
 
@@ -157,7 +190,15 @@ static void choose(fw89_screen *s, int index) {
 
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	static struct fw89_target t;
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT)
+	if (k->type != FW89_KEY_PRESS)
+		return false;
+	int digit = on_idle(s) ? fw89_menu_key_index(k) : -1;
+	if (digit >= 0 && IDLE_DIGITS + digit < IDLE_KEYS) {
+		fw89_list_set_focused_row(s, IDLE_DIGITS + (unsigned)digit);
+		activate(s, IDLE_DIGITS + (unsigned)digit);
+		return true;
+	}
+	if (k->role != FW89_KEY_ROLE_SOFT_LEFT)
 		return false;
 	const char *items[3];
 	unsigned n = 0;

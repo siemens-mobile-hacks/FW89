@@ -14,7 +14,7 @@
 #include "target_file.h"
 
 #define HEAD     8
-#define FILE_MAX (HEAD + 16 * (1 + FW89_TARGET_ID_MAX + FW89_TARGET_NAME_MAX))
+#define FILE_MAX (HEAD + FW89_PLACES * (1 + FW89_TARGET_ID_MAX + FW89_TARGET_NAME_MAX))
 static const char magic[4] = {'F', 'W', 'T', '1'};
 
 const char *fw89_target_is(const char *id, const char *prefix) {

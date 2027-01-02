@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* Choosing what a speed dial key, a softkey of the idle screen or a place of the main menu opens
+/* Choosing what a speed dial key, a key of the idle screen or a place of the main menu opens
    (fw89/system/target.h): ui/sdk/target_pick.c. */
 #pragma once
 
@@ -18,6 +18,7 @@ struct target_pick {
 	uint8_t only;       /* enum target_pick_kind */
 	bool numbers;       /* phone numbers too, unless only one kind */
 	const char *number; /* the one to edit, or NULL */
+	uint8_t idle_place; /* the key of the idle screen it is for, which can have actions too; or 0 */
 	/* Saves t. An error text keeps the picker open; NULL closes it. */
 	const char *(*done)(const struct fw89_target *t, void *ctx);
 	void *ctx;

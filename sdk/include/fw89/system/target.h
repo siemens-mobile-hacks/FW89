@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * What a speed dial key, a place of the main menu or a softkey of the idle screen opens
+ * What a speed dial key, a place of the main menu or a key of the idle screen opens
  * (doc/ui/README.md, "Targets"), for FW89's own apps. Call from the UI thread.
  *
  * A target is a name that stays the same over a restart and an update, never a position:
@@ -8,6 +8,7 @@
  *   app:ID       an app of the image or an installed package
  *   java:PATH    a Java program, by its jar
  *   set:PAGE     a page of Settings (fw89_settings_page_at)
+ *   act:NAME     something a key does (fw89/system/keys.h, fw89_idle_action_at)
  */
 #pragma once
 
@@ -26,6 +27,9 @@
 #define FW89_TARGET_APP    "app:"
 #define FW89_TARGET_JAVA   "java:"
 #define FW89_TARGET_PAGE   "set:"
+#define FW89_TARGET_ACTION "act:"
+#define FW89_TARGET_MENU   FW89_TARGET_ACTION "main-menu"
+#define FW89_TARGET_DIAL   FW89_TARGET_ACTION "dial:" /* the dialler with the sign that follows */
 
 struct fw89_target {
 	char id[FW89_TARGET_ID_MAX]; /* "" for nothing */
@@ -72,14 +76,21 @@ void fw89_settings_page_where(const char *id, char *buf, size_t len);
 
 /*
  * The main menu's places: 0 to 8 are keys 1 to 9, FW89_MENU_OTHER is *, then 0 and #. A place has
- * the default until it is given another target or emptied. The idle screen's softkeys are the two
- * places after them.
+ * the default until it is given another target or emptied. The idle screen's keys are the places
+ * after them, its digits in the menu's order. Places are in the users' files: never renumber them.
  */
 #define FW89_MENU_PLACES      12
 #define FW89_MENU_OTHER       9
 #define FW89_PLACE_SOFT_LEFT  12
 #define FW89_PLACE_SOFT_RIGHT 13
-#define FW89_PLACES           14
+#define FW89_PLACE_CENTER     14
+#define FW89_PLACE_UP         15
+#define FW89_PLACE_DOWN       16
+#define FW89_PLACE_LEFT       17
+#define FW89_PLACE_RIGHT      18
+#define FW89_PLACE_SEND       19
+#define FW89_PLACE_DIGITS     20 /* 1 to 9, *, 0, # */
+#define FW89_PLACES           (FW89_PLACE_DIGITS + FW89_MENU_PLACES)
 
 /* The grid and its folders use keypad order, including the bottom row. */
 static inline int fw89_menu_key_index(const struct fw89_key *k) {
@@ -100,10 +111,12 @@ bool fw89_menu_folder_ask(fw89_screen *s, unsigned place, bool replace,
         void (*answered)(fw89_screen *s, bool yes));
 /* WAS left the menu: says so if it is in Other now. */
 void fw89_menu_left(const struct fw89_target *was);
-/* Back to the defaults: the menu's places, the softkeys, all of them. */
+/* Back to the defaults: the menu's places, the idle screen's keys, all of them. */
 int fw89_menu_reset(void);
-int fw89_softkeys_reset(void);
+int fw89_idle_keys_reset(void);
 int fw89_places_reset(void);
+/* The actions a key of the idle screen can have; false past the end. */
+bool fw89_idle_action_at(unsigned place, unsigned index, struct fw89_target *out);
 /* What the idle screen writes above a softkey: its target's name, short for an app of the image
    ("Music", not "Mediaplayer"); "" for an empty place. */
 void fw89_place_label(unsigned place, char *buf, size_t len);
