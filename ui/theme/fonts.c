@@ -148,6 +148,15 @@ void fw89_font_close(struct fw89_font_job *j) {
 	free(j);
 }
 
+static bool has_letters(FT_Face face) {
+	for (unsigned i = 0; i < LETTERS; i++) {
+		unsigned c = code(0, i);
+		if (c != ' ' && c != 0xA0 && FT_Get_Char_Index(face, c))
+			return true;
+	}
+	return false;
+}
+
 int fw89_font_open(const char *path, struct fw89_font_job **out) {
 	*out = NULL;
 	int fd = open(path, O_RDONLY);
@@ -177,6 +186,9 @@ int fw89_font_open(const char *path, struct fw89_font_job **out) {
 	if (memcmp(j->source, "\0\1\0\0", 4) ||
 	        FT_New_Memory_Face(j->library, j->source, st.st_size, 0, &j->face) ||
 	        !FT_IS_SCALABLE(j->face) || FT_Select_Charmap(j->face, FT_ENCODING_UNICODE))
+		goto end;
+	ret = -ENODATA;
+	if (!has_letters(j->face))
 		goto end;
 	j->pack->h.magic = MAGIC;
 	j->pack->h.size = j->capacity;

@@ -1306,7 +1306,8 @@ static void offer_editor(void *ctx) {
 	struct files *f = ctx;
 	if (!f->folders || f->front != f->folders->screen)
 		return;
-	struct fw89_dialog dlg = {.title = fw89_tr("files.file_created"),
+	struct fw89_dialog dlg = {.icon = FW89_ICON_FILE_TEXT,
+	        .title = fw89_tr("files.file_created"),
 	        .subject = fw89_path_file_name(f->dialog_path),
 	        .text = fw89_tr("files.open_editor"),
 	        .accept_label = fw89_tr("ui.ok"),
@@ -1845,7 +1846,8 @@ static void attr_choose(fw89_screen *s, int index) {
 			return;
 		f->recursive = index == (int)f->bit_count + 1;
 		char count[64];
-		struct fw89_dialog dlg = {.title = fw89_tr("files.attributes"),
+		struct fw89_dialog dlg = {.icon = FW89_ICON_FILE,
+		        .title = fw89_tr("files.attributes"),
 		        .text = fw89_tr(f->recursive ? "files.attr_tree" : "files.apply_attr"),
 		        .subject = f->dialog_list->n == 1
 		                        ? fop_list_name(f->dialog_list, 0)
@@ -2412,7 +2414,8 @@ static void clip_action(fw89_screen *s, int i) {
 			fw89_error_show(fw89_tr("files.read_only"));
 			return;
 		}
-		struct fw89_dialog dlg = {.title = fw89_tr("files.change_intent"),
+		struct fw89_dialog dlg = {.icon = FW89_ICON_COPY,
+		        .title = fw89_tr("files.change_intent"),
 		        .subject = fw89_path_file_name(path),
 		        .text = fw89_tr(
 		                f->clip->items[f->clip_index].move ? "files.clip_copy" : "files.clip_move"),
@@ -2507,7 +2510,8 @@ static void transfer_ask(fw89_screen *s, struct fop_list *l, int kind, const cha
 	f->transfer_kind = kind;
 	char buf[64], at[FOP_PATH_MAX + 32];
 	files_display_path(at, sizeof(at), path);
-	struct fw89_dialog dlg = {.title = fw89_tr(l->direct ? (kind == FOP_MOVE ? "files.move_panel"
+	struct fw89_dialog dlg = {.icon = kind == FOP_MOVE ? FW89_ICON_ARROW_RIGHT : FW89_ICON_COPY,
+	        .title = fw89_tr(l->direct ? (kind == FOP_MOVE ? "files.move_panel"
 	                                                                         : "files.copy_panel")
 	                                                     : "files.paste"),
 	        .subject = fw89_trn("files.items", l->n, buf, sizeof(buf)),

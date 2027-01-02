@@ -93,6 +93,8 @@ key down
 key down
 key down
 key down
+key down
+key down
 shot page-equalizer
 key center
 expect menu
@@ -266,6 +268,8 @@ key down
 key down
 key down
 key down
+key down
+key down
 key center
 expect home+toast
 wait 3000
@@ -301,6 +305,7 @@ shot speed-options
 key down
 key center
 expect shortcuts/speed+dialog
+shot speed-clear
 key soft_left
 expect shortcuts/speed
 key end

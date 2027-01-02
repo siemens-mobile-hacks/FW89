@@ -16,8 +16,7 @@
   "build": {
     "firmware": true,
     "sources": [
-      "apps/about/about.c",
-      "apps/about/battery.c"
+      "apps/about/about.c"
     ]
   }
 }

@@ -144,7 +144,7 @@ static void stock_ok(struct mem *m, const char *where) {
 	        stock_problems(r.problems), m->bad);
 }
 
-static const char *const INFO[SIESEXIT_INFO_STRINGS] = {"FW89 0.1.0", "0123abcd-debug",
+static const char *const INFO[SIESEXIT_INFO_STRINGS] = {"FW89", "0123abcd-debug",
         "20261215T120000", EXITLOG_PROJECT, "el71"};
 
 static void fault_kinds(void) {
@@ -857,7 +857,7 @@ static void viewer(enum siesexit_layout layout) {
 	CHECK(exitlog_text(&m.f, ids[1], text, sizeof(text)) > 0 &&
 	                !strncmp(text,
 	                        "TurnOff! Undervoltage_REG_2a\n#4 turn-off 0x0004 counter 0\n"
-	                        "2026-12-25 14:35:43 (next start)\nFW89 0.1.0 0123abcd-debug",
+	                        "2026-12-25 14:35:43 (next start)\nFW89 0123abcd-debug",
 	                        100) &&
 	                !strstr(text, "r14") && !strstr(text, "\n\n"),
 	        "viewer: turn-off text\n%s", text);

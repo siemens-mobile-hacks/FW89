@@ -183,7 +183,7 @@ foreach(board el71 s75)
 		"${FW89_ROOT}/apps/settings/icon_packs.c" "${FW89_ROOT}/apps/settings/fonts.c"
 		"${FW89_ROOT}/apps/settings/bluetooth.c"
 		"${FW89_ROOT}/apps/settings/phone.c" "${FW89_ROOT}/apps/settings/network.c" phone_model.c
-		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c" ${ui_srcs_extra}
+		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/settings/battery.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" "${gen}/ui_tokens.h")
 	add_dependencies(${sname} fw89_build_info_${board})
 	set_target_properties(${sname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -196,7 +196,8 @@ foreach(board el71 s75)
 	target_compile_options(${font_test} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE} -ffunction-sections)
 	target_link_options(${font_test} PRIVATE ${UI_SANITIZE} -Wl,--gc-sections)
 	target_link_libraries(${font_test} PRIVATE ui_host_assets_${board} ui_host_lvgl ${ui_link})
-	add_test(NAME ui.fonts.${board} COMMAND ${font_test} "${FW89_ROOT}/assets/fonts/sans-regular.ttf")
+	add_test(NAME ui.fonts.${board} COMMAND ${font_test} "${FW89_ROOT}/assets/fonts/sans-regular.ttf"
+		"${FW89_ROOT}/assets/fonts/jp-regular-1.ttf")
 	target_include_directories(${sname} PRIVATE ${dirs})
 	set(schemes "${CMAKE_CURRENT_BINARY_DIR}/schemes-${board}")
 	set(icon_rom "${CMAKE_CURRENT_BINARY_DIR}/icon-rom-${board}")
@@ -764,7 +765,7 @@ foreach(board el71 s75)
 		"${FW89_ROOT}/apps/settings/themes.c" "${FW89_ROOT}/apps/settings/profiles.c"
 		"${FW89_ROOT}/apps/settings/icon_packs.c" "${FW89_ROOT}/apps/settings/fonts.c" "${FW89_ROOT}/apps/settings/phone.c"
 		"${FW89_ROOT}/apps/settings/network.c" "${FW89_ROOT}/apps/settings/bluetooth.c"
-		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c"
+		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/settings/battery.c"
 		"${FW89_ROOT}/apps/contacts/contacts.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_menu.c" "${gen}/ui_tokens.h")
 	add_dependencies(${uname} fw89_build_info_${board} ui_icon_packs_${board})
@@ -804,14 +805,14 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.shortcuts.${board} PROPERTIES ENVIRONMENT
 		"${menu_env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/shortcuts-${board}")
-	# The switcher and Settings, Keys, also with other phones' keys (board_facts.c, FW89_TEST_KEYS) and
+	# The switcher, Search and Settings, Keys, also with other phones' keys (board_facts.c, FW89_TEST_KEYS) and
 	# on a square screen.
 	set(looks ${board})
 	if(board STREQUAL "s75")
 		list(APPEND looks square)
 	endif()
 	foreach(look ${looks})
-		foreach(test switcher keys keys-rules keys-e71 keys-s68 keys-s66 keys-c65 keys-sl65)
+		foreach(test switcher search keys keys-rules keys-e71 keys-s68 keys-s66 keys-c65 keys-sl65)
 			string(REPLACE "-" "_" id ${test})
 			set(walk ${test})
 			set(env "${menu_env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/${test}-${look}")
@@ -832,7 +833,7 @@ foreach(board el71 s75)
 				--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${look}")
 			set_tests_properties(${name_of} PROPERTIES ENVIRONMENT "${env}")
 			foreach(lang en ru)
-				if(test MATCHES "^(switcher|keys|keys-e71)$")
+				if(test MATCHES "^(switcher|search|keys|keys-e71)$")
 					string(REPLACE "ui." "ui.texts_${lang}_" texts ${name_of})
 					add_test(NAME ${texts} COMMAND ${uname} --texts ${lang}
 						--walk "${FW89_ROOT}/test/ui/${walk}.walk"

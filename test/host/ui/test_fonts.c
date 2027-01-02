@@ -19,7 +19,7 @@ const char *fw89_path_file_name(const char *path) {
 }
 
 int main(int argc, char **argv) {
-	assert(argc == 2);
+	assert(argc == 3);
 	unlink(FONT_DIR "/1");
 	unlink(FONT_DIR "/selected");
 	lv_init();
@@ -27,6 +27,7 @@ int main(int argc, char **argv) {
 	ui_fonts_start();
 	struct fw89_font_job *j = NULL;
 	assert(fw89_font_open(argv[0], &j) < 0 && !j);
+	assert(fw89_font_open(argv[2], &j) == -ENODATA && !j);
 	assert(!fw89_font_open(argv[1], &j));
 	uint16_t preview[100 * 100];
 	fw89_font_preview(j, preview, 100, 100, 0, 0xffff);

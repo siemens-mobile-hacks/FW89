@@ -13,6 +13,7 @@ static void failed(int r) {
 	                   : r == -ENOSPC ? "fonts.full"
 	                   : r == -EEXIST ? "fonts.exists"
 	                   : r == -EINVAL ? "fonts.invalid"
+	                   : r == -ENODATA ? "fonts.letters"
 	                                  : "fonts.failed"));
 }
 
@@ -35,7 +36,7 @@ static void preview_build(fw89_screen *s) {
 		fw89_font_preview(
 		        p->job, p->pixels, w, h, fw89_theme_color(FW89_COLOR_TEXT), fw89_theme_color(FW89_COLOR_SURFACE));
 	fw89_panel_add_image(s, root, 0, p->pixels, w, h, w);
-	fw89_screen_set_softkeys(s, fw89_tr("theme.install"), FW89_ICON_CHECK, fw89_tr("ui.cancel"));
+	fw89_screen_set_softkeys(s, fw89_tr("files.install"), FW89_ICON_CHECK, fw89_tr("ui.cancel"));
 }
 
 static void stop(fw89_screen *s) {

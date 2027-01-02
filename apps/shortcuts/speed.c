@@ -122,7 +122,9 @@ static void choose(fw89_screen *s, int index) {
 	} else if (index == CHANGE) {
 		change(fw89_screen_app(s));
 	} else {
-		struct fw89_dialog d = {.title = fw89_tr("speeddial.clear"),
+		struct fw89_dialog d = {.icon = FW89_ICON_TRASH,
+		        .tone = FW89_DIALOG_DANGER,
+		        .title = fw89_tr("speeddial.clear"),
 		        .subject = keys[selected].look.name,
 		        .accept_label = fw89_tr("ui.clear"),
 		        .dismiss_label = fw89_tr("ui.cancel"),

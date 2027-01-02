@@ -67,8 +67,7 @@ struct still {
    (D138: Exif). */
 static void still_exif(struct still *s) {
 	snprintf(s->model, sizeof(s->model), "%s", fw89_device_model());
-	snprintf(s->software, sizeof(s->software), "FW89 %s %s", fw89_build_version(),
-	        fw89_build_commit());
+	snprintf(s->software, sizeof(s->software), "FW89 %s", fw89_build_commit());
 	int32_t tz = 0;
 	bool zone = fw89_system_setting_get(FW89_SYSTEM_SETTING_TIME_ZONE_MINUTES, &tz) == 0;
 	time_t t = time(NULL) + (time_t)tz * 60;

@@ -419,7 +419,7 @@ static fw89_screen *push(fw89_app *app, const struct fw89_folder_picker *def, vo
 	if (!p)
 		return NULL;
 	snprintf(p->title, sizeof(p->title), "%s", def->title ? def->title : "");
-	snprintf(p->select, sizeof(p->select), "%s", def->choose_label ? def->choose_label : fw89_tr("ui.select"));
+	snprintf(p->select, sizeof(p->select), "%s", def->choose_label ? def->choose_label : fw89_tr("ui.save_here"));
 	p->files = files;
 	p->has_reset = def->default_label && !files;
 	snprintf(p->reset, sizeof(p->reset), "%s", def->default_label ? def->default_label : "");

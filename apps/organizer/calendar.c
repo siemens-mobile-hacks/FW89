@@ -414,7 +414,9 @@ static void change(fw89_screen *s, unsigned i) {
 			items[j] = tr(repeats[j]);
 		fw89_sheet(s, tr("cal.repeat"), items, 5, draft.repeat, repeat);
 	} else {
-		struct fw89_dialog dialog = {.title = tr("tools.delete"),
+		struct fw89_dialog dialog = {.icon = FW89_ICON_TRASH,
+		        .tone = FW89_DIALOG_DANGER,
+		        .title = tr("tools.delete"),
 		        .text = draft.title,
 		        .accept_label = tr("tools.delete"),
 		        .dismiss_label = tr("ui.cancel"),

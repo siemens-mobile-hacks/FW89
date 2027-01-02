@@ -1861,8 +1861,8 @@ static void grid_body(fw89_screen *s, lv_obj_t *body) {
 			lv_obj_t *icon = ui_app_icon(
 			        tile, look.app, tight ? UI_ICON_LIST : UI_ICON_MENU_ART, UI_C_MENU_ICON);
 			if (!icon)
-				icon = ui_icon(tile, look.icon | FW89_ICON_FILL, tight ? UI_IS_LIST : UI_IS_MENU,
-				        UI_C_MENU_ICON);
+				icon = (look.app ? ui_icon_own : ui_icon)(tile, look.icon | FW89_ICON_FILL,
+				        tight ? UI_IS_LIST : UI_IS_MENU, UI_C_MENU_ICON);
 			lv_obj_center(icon);
 		}
 		tiles[i] = tile;

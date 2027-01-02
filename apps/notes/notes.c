@@ -289,7 +289,9 @@ static void choose(fw89_screen *s, int which) {
 	if (which == 0)
 		editor(fw89_screen_app(s), text, slot + 1);
 	if (which == 1) {
-		struct fw89_dialog d = {.title = fw89_tr("tools.delete"),
+		struct fw89_dialog d = {.icon = FW89_ICON_TRASH,
+		        .tone = FW89_DIALOG_DANGER,
+		        .title = fw89_tr("tools.delete"),
 		        .text = text,
 		        .accept_label = fw89_tr("tools.delete"),
 		        .dismiss_label = fw89_tr("ui.cancel"),

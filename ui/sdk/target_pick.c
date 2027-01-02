@@ -181,7 +181,9 @@ static void build(fw89_screen *s) {
 		fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, right);
 		return;
 	}
-	fw89_screen_set_list(s, l->nshown, l->pages ? FW89_ROW_DOUBLE : FW89_ROW_SINGLE, row, 0);
+	/* Search has apps and pages. */
+	enum fw89_row_kind rows = !l->root ? FW89_ROW_MIXED : l->pages ? FW89_ROW_DOUBLE : FW89_ROW_SINGLE;
+	fw89_screen_set_list(s, l->nshown, rows, row, 0);
 	fw89_list_set_focused_row(s, focus < l->nshown ? focus : l->nshown - 1);
 	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, right);
 }

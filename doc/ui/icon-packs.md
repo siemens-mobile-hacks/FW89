@@ -9,7 +9,7 @@ Settings > Appearance > Icons has three groups, each with its own choice:
 
 | Group | What it replaces |
 |---|---|
-| Applications | apps in the main menu, *Other*, the switcher and *Apps* |
+| Applications | apps in the main menu, *Other*, the switcher, *Search* and *Apps*; an app that the pack lacks has FW89's own icon |
 | System icons | lists, softkeys, dialogs, and the status bar where no status bar pack has the icon |
 | Status bar | the status bar |
 
@@ -17,7 +17,7 @@ Under the list is a preview: some of the group's icons as they would be with the
 it lacks included. Centre on a pack uses it at once. *FW89* brings FW89's own icons back, and so do deleting
 the pack in use and Settings > Reset settings.
 
-Options installs a file, and shows, exports or deletes a pack. The image's packs can't be deleted or
+Options installs a file, and shows (a pack that another one completes names it under *Needs*), exports or deletes a pack. The image's packs can't be deleted or
 replaced by a file. Centre on a `.7cicons` file in Files opens the same installer; the pack is then in
 use.
 

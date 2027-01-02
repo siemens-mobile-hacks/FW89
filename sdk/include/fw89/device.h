@@ -18,7 +18,7 @@ const char *fw89_device_model(void);       /* "EL71", "S75" */
 const char *fw89_device_chip(void);        /* the baseband: "PMB8876" */
 unsigned fw89_device_hardware_id(void);    /* the one the phone's model has (boards/<board>.toml) */
 bool fw89_device_has_slider(void);             /* a slider over the number keys (FW89_SYSTEM_SETTING_SLIDER_LOCK) */
-const char *fw89_build_version(void);      /* FW89's version: "0.1.0-dev" */
+const char *fw89_build_version(void);      /* what names the build to the user: its commit */
 const char *fw89_build_commit(void);       /* its git commit: "aea5a04", "aea5a04+" with changes */
 const char *fw89_build_date(void);         /* "2026-12-07" */
 

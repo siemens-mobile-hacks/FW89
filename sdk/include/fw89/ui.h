@@ -344,7 +344,7 @@ int fw89_editor_get_text(fw89_screen *s, char *buf, size_t len);
 struct fw89_folder_picker {
 	const char *title;  /* the header */
 	const char *start_folder;  /* the folder shown first (a missing one: its drive); NULL: the drives */
-	const char *choose_label; /* the left softkey in a folder; NULL for "Select" */
+	const char *choose_label; /* the left softkey in a folder; NULL for "Save here" */
 	/* A first row above the drives ("Default"); NULL for none. Its value line is default_subtitle. */
 	const char *default_label, *default_subtitle;
 	bool can_create_folder;

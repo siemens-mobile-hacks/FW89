@@ -375,7 +375,7 @@ static void put_log(void) {
 /* --- EXIT ------------------------------------------------------------------------------------ */
 
 #if CRASH_EXIT
-/* The image header (tools/fw89img/README.md): version, git id, flags. */
+/* The image header (tools/fw89img/README.md): git id, flags. */
 extern const uint8_t _fw89_header[];
 
 static uint32_t header32(unsigned off) {
@@ -388,16 +388,14 @@ uint32_t platform_build_id(void) {
 }
 
 void fw89_crash_info(const char *info[]) {
-	static char version[24], git[24], built[24];
+	static char git[24], built[24];
 	static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
 	/* In the image's first block with ui/sdk/build.c's. */
 	static const char date[] __attribute__((section(".fw89.build"))) = __DATE__;
 	static const char time[] __attribute__((section(".fw89.build"))) = __TIME__;
-	uint32_t v = header32(0x48), flags = _fw89_header[0x50];
+	uint32_t flags = _fw89_header[0x50];
 	int month = 0;
 
-	snprintf(version, sizeof(version), "FW89 %lu.%lu.%lu", (unsigned long)(v >> 24),
-	        (unsigned long)((v >> 16) & 0xFF), (unsigned long)(v & 0xFFFF));
 	snprintf(git, sizeof(git), "%08lx%s%s", (unsigned long)platform_build_id(),
 	        flags & 1 ? "-dirty" : "", flags & 2 ? "-debug" : "");
 	for (int i = 0; i < 12; i++)
@@ -406,7 +404,7 @@ void fw89_crash_info(const char *info[]) {
 	/* "Dec 15 2026" and "12:34:56" as the stock writes its build time: 20261215T123456 */
 	snprintf(built, sizeof(built), "%.4s%02d%02dT%.2s%.2s%.2s", date + 7, month, atoi(date + 4), time,
 	        time + 3, time + 6);
-	info[0] = version;
+	info[0] = "FW89";
 	info[1] = git;
 	info[2] = built;
 	info[3] = EXITLOG_PROJECT;

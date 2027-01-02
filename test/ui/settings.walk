@@ -156,6 +156,7 @@ shot date-time-no-region
 key soft_right
 # --- Language
 key down
+key down
 key center
 expect settings/language
 shot language
@@ -241,7 +242,7 @@ key 1
 expect about/about
 shot about
 key up
-key up                       # Battery, at the end
+key up                       # the memory card, at the end
 shot-frame about-end
 expect about/about
 key soft_right

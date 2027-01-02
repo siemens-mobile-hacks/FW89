@@ -358,14 +358,16 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 		lv_obj_set_size(tile, UI_TILE, UI_TILE);
 		lv_obj_set_style_radius(tile, UI_RADIUS_M, 0);
 		bg(tile, f, UI_C_ACCENT_SOFT, LV_OPA_COVER, UI_C_MENU_SELECTION_FOREGROUND, 41);
-		lv_obj_t *ic = ui_icon(tile, r->icon | FW89_ICON_FILL, UI_IS_MENU, UI_C_MENU_ICON);
+		lv_obj_t *ic = (r->app_id ? ui_icon_own : ui_icon)(
+		        tile, r->icon | FW89_ICON_FILL, UI_IS_MENU, UI_C_MENU_ICON);
 		lv_obj_center(ic);
 		tint(ic, f, UI_C_MENU_ICON, LV_OPA_COVER, false);
 	} else if (image) {
 		row_image(row, r);
 	} else if (r->icon != FW89_ICON_NONE) {
 		lv_obj_t *box = r->icon_as_wide_as_image ? image_box(row, r) : row;
-		lv_obj_t *ic = ui_icon(box, r->icon, dense ? UI_IS_INLINE : UI_IS_LIST, UI_C_TEXT2);
+		lv_obj_t *ic = (r->app_id ? ui_icon_own : ui_icon)(
+		        box, r->icon, dense ? UI_IS_INLINE : UI_IS_LIST, UI_C_TEXT2);
 		if (box != row)
 			lv_obj_center(ic);
 		tint(ic, f, r->accent_icon ? UI_C_ACCENT_SECONDARY : UI_C_LIST_ICON,

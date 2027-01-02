@@ -47,9 +47,11 @@ static const struct {
         {{"appearance/icons/system", "icons.system", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
         {{"appearance/icons/status", "icons.status", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
         {{"appearance/fonts", "fonts.title", FW89_ICON_FILE_TEXT, NULL, NULL}, ALWAYS},
+        {{"appearance/wallpaper", "target.wallpaper", FW89_ICON_FILE_IMAGE, NULL, NULL}, ALWAYS},
         {{"appearance/status-bar", "settings.status_bar", FW89_ICON_BATTERY_FULL, NULL, NULL}, ALWAYS},
         {{"appearance/widgets", "extras.widget", FW89_ICON_CLOCK, NULL, NULL}, ALWAYS},
         {{"appearance/switcher", "settings.task_switcher", FW89_ICON_CARDS, NULL, NULL}, ALWAYS},
+        {{"appearance/launcher", "ui.launcher", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
         {{"display", "settings.display", FW89_ICON_SUN, NULL, NULL}, INSTALLED},
         {{"display/backlight", "settings.backlight", FW89_ICON_TIMER, NULL, NULL}, INSTALLED},
         {{"sound", "settings.sound", FW89_ICON_SPEAKER_HIGH, NULL, NULL}, INSTALLED},
@@ -86,9 +88,9 @@ static const struct {
         {{"phone/codes", "phone.codes", FW89_ICON_SIM_CARD, NULL, NULL}, ALWAYS},
         {{"phone/fixed", "phone.fixed", FW89_ICON_SIM_CARD, NULL, NULL}, ALWAYS},
 #endif
+        {{"battery", "settings.battery", FW89_ICON_BATTERY_FULL, NULL, NULL}, ALWAYS},
+        {{"battery/statistics", "history.stats", FW89_ICON_BATTERY_FULL, NULL, NULL}, ALWAYS},
         {{"about", "settings.about", FW89_ICON_INFO, "about", NULL}, LEGACY},
-        {{"about/battery", "history.name", FW89_ICON_BATTERY_FULL, "about", "battery"}, LEGACY},
-        {{"about/battery/statistics", "history.stats", FW89_ICON_BATTERY_FULL, "about", "statistics"}, LEGACY},
 };
 #define N_PAGES (sizeof(pages) / sizeof(pages[0]))
 
@@ -143,6 +145,8 @@ static const struct {
         {FW89_TARGET_PAGE "display/icons/apps", FW89_TARGET_PAGE "appearance/icons/apps"},
         {FW89_TARGET_PAGE "display/icons/system", FW89_TARGET_PAGE "appearance/icons/system"},
         {FW89_TARGET_PAGE "display/icons/status", FW89_TARGET_PAGE "appearance/icons/status"},
+        {FW89_TARGET_PAGE "about/battery", FW89_TARGET_PAGE "battery"},
+        {FW89_TARGET_PAGE "about/battery/statistics", FW89_TARGET_PAGE "battery/statistics"},
         {FW89_TARGET_APP "speeddial", FW89_TARGET_PAGE "keyboard/speed"},
         {FW89_TARGET_APP "mainmenu", FW89_TARGET_PAGE "keyboard/menu"},
         {FW89_TARGET_PAGE "display/menu", FW89_TARGET_PAGE "keyboard/menu"},

@@ -107,7 +107,7 @@ static void icon_tile(lv_obj_t *strip, const struct fw89_app *a, unsigned number
 	enum ui_color c = f ? UI_C_ACCENT_SECONDARY : UI_C_TEXT2;
 	lv_obj_t *icon = ui_app_icon(tile, a->def->id, (unsigned)ui_icon_px(UI_IS_INLINE), c);
 	if (!icon)
-		icon = ui_icon(tile, a->def->icon | FW89_ICON_FILL, UI_IS_INLINE, c);
+		icon = ui_icon_own(tile, a->def->icon | FW89_ICON_FILL, UI_IS_INLINE, c);
 	lv_obj_align(icon, LV_ALIGN_TOP_RIGHT, -1, 1);
 	if (number <= 9) {
 		char text[2] = {(char)('0' + number)};
@@ -170,7 +170,7 @@ static void cards(lv_obj_t *body, const struct sw_view *v) {
 	lv_obj_t *line = ui_row(nm, UI_SPACE_XS);
 	lv_obj_set_style_max_width(line, LV_PCT(100), 0);
 	if (!ui_app_icon(line, a->def->id, (unsigned)ui_icon_px(UI_IS_INLINE), UI_C_ACCENT_SECONDARY))
-		ui_icon(line, a->def->icon | FW89_ICON_FILL, UI_IS_INLINE, UI_C_ACCENT_SECONDARY);
+		ui_icon_own(line, a->def->icon | FW89_ICON_FILL, UI_IS_INLINE, UI_C_ACCENT_SECONDARY);
 	lv_label_set_long_mode(
 	        ui_label(line, UI_T_BODY_STRONG, UI_C_TEXT, name_of(a)), LV_LABEL_LONG_MODE_DOTS);
 	/* The compact screens have room for the name only. */

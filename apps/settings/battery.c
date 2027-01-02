@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <fw89/fw89.h>
 #include <fw89/system/battery.h>
-#include "battery.h"
+#include "settings.h"
 
 static const char *const categories[BATTERY_ACTIVITIES] = {
         "history.screen", "history.calls", "history.audio", "history.background", "history.mixed"};
@@ -198,7 +198,7 @@ static void graph_build(fw89_screen *s) {
 	fw89_panel_add_text(s, row, 0, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY, text);
 	fw89_panel_add_image(s, root, 0, chart->pixels, w, chart->height, chart->stride);
 	row = fw89_panel_add_box(s, root, FW89_ELEMENT_ROW | FW89_ELEMENT_FILL, FW89_GAP_XS);
-	snprintf(text, sizeof(text), "−%u %s", hours[zoom], fw89_tr("history.hour"));
+	snprintf(text, sizeof(text), "−%u %s ←→", hours[zoom], fw89_tr("history.hour"));
 	fw89_panel_add_text(s, row, FW89_ELEMENT_GROW, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY, text);
 	fw89_panel_add_text(s, row, 0, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY, fw89_tr("history.now"));
 	fw89_panel_add_text(s, root, FW89_ELEMENT_FILL, FW89_TEXT_CAPTION, h->external ? FW89_COLOR_SUCCESS : FW89_COLOR_ACCENT,
@@ -208,7 +208,7 @@ static bool graph_key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return false;
 	if (k->role == FW89_KEY_ROLE_SOFT_LEFT || k->role == FW89_KEY_ROLE_CENTER)
-		battery_statistics_open(fw89_screen_app(s));
+		battery_statistics_push(fw89_screen_app(s));
 	else if (k->role == FW89_KEY_ROLE_LEFT || k->role == FW89_KEY_ROLE_RIGHT) {
 		zoom = (zoom + (k->role == FW89_KEY_ROLE_RIGHT ? 1 : 2)) % 3;
 		fw89_screen_rebuild(s);
@@ -226,11 +226,11 @@ static void graph_close(fw89_screen *s) {
 }
 static const struct fw89_screen_definition graph = {
         .id = "battery-history", .build = graph_build, .key = graph_key, .destroy = graph_close};
-void battery_statistics_open(fw89_app *app) {
+void battery_statistics_push(fw89_app *app) {
 	focus = 0;
 	fw89_screen_push(app, &stats, NULL);
 }
-void battery_open(fw89_app *app) {
+void battery_push(fw89_app *app) {
 	zoom = 2;
 	fw89_screen_push(app, &graph, NULL);
 }

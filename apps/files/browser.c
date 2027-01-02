@@ -294,7 +294,8 @@ static bool form_key(fw89_screen *s, const struct fw89_key *k) {
 	struct files_folder *d = form_folder(s);
 	if (d && d->marked && (a->mode == SORT ? strcmp(a->mask, d->panel->mask) != 0
 	                                  : a->hidden != files_of(s)->prefs.hidden)) {
-		struct fw89_dialog dialog = {.title = tr(a->mode),
+		struct fw89_dialog dialog = {.icon = FW89_ICON_WARNING,
+		        .title = tr(a->mode),
 		        .text = fw89_tr("files.clear_marks"),
 		        .accept_label = fw89_tr("ui.ok"),
 		        .dismiss_label = fw89_tr("ui.cancel"),
@@ -423,7 +424,8 @@ static void reset_keys(fw89_screen *s, bool yes) {
 }
 static void key_chosen(fw89_screen *s, unsigned i) {
 	if (i == COUNT(digits)) {
-		struct fw89_dialog dlg = {.title = fw89_tr("keys.reset_ask"),
+		struct fw89_dialog dlg = {.icon = FW89_ICON_KEYBOARD,
+		        .title = fw89_tr("keys.reset_ask"),
 		        .text = fw89_tr("keys.reset_text"),
 		        .accept_label = fw89_tr("ui.ok"),
 		        .dismiss_label = fw89_tr("ui.cancel"),
@@ -971,7 +973,8 @@ static void run(fw89_screen *s, int c) {
 				return;
 			} else
 				strcpy(text, d->path);
-			struct fw89_dialog dialog = {.title = c == DRIVE ? files_drive_name(drive) : tr(c),
+			struct fw89_dialog dialog = {.icon = FW89_ICON_INFO,
+			        .title = c == DRIVE ? files_drive_name(drive) : tr(c),
 			        .text = text,
 			        .dismiss_label = fw89_tr("ui.ok")};
 			fw89_dialog_show(s, &dialog);

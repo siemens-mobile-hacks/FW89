@@ -962,9 +962,8 @@ static void build_modal(void) {
 	lv_obj_set_size(L.modal_obj, UI_SCREEN_W, UI_SCREEN_H);
 	switch (L.modal) {
 		case UI_SYS_BOOT: {
-			char version[sizeof(UI_FW_BASE_VERSION) + 16];
-			snprintf(version, sizeof(version), UI_FW_BASE_VERSION "-%s",
-			        ui_test.build_fixed ? "0000000" : ui_build_commit);
+			char version[24];
+			snprintf(version, sizeof(version), "FW89 %s", ui_test.build_fixed ? "0000000" : ui_build_commit);
 			build_boot(L.modal_obj, version, NULL);
 			return;
 		}
