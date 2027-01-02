@@ -135,6 +135,16 @@ static void slider_init(void) {
 static int expander_line;
 static volatile uint64_t expander_due = NEVER;
 static bool expander_down[FW89_KEY_EXPANDER_LIMIT];
+/* A missed edge would leave the keypad silent for good: until EDGES_TRUSTED have come in a row, the
+ * line's level is looked at too. */
+#define WATCH_US      30000u
+#define EDGES_TRUSTED 3u
+static volatile unsigned int expander_edges;
+static uint64_t watch_due;
+
+static bool watching(void) {
+	return expander_keys && expander_edges < EDGES_TRUSTED;
+}
 
 static uint8_t expander_key(uint8_t code) {
 	if (code == 0x29)
@@ -152,6 +162,8 @@ static uint8_t expander_key(uint8_t code) {
 static void expander_asks(unsigned int line, void *arg) {
 	(void)arg;
 	hal_exti_disable(line);
+	if (expander_edges < EDGES_TRUSTED)
+		expander_edges++;
 	expander_due = hal_time_us();
 	hal_sem_post(&wake);
 }
@@ -202,6 +214,8 @@ static void expander_read(uint64_t now) {
 	}
 	if (events[0])
 		expander_again(now + EXPANDER_AGAIN_US);
+	else if (!hal_gpio_read(7))
+		expander_edges = 0; /* low without an event: no edge can come */
 	for (unsigned i = 0; i < sizeof(events) && events[i]; i++) {
 		uint8_t key = expander_key(events[i] & 0x7f);
 		bool down = (events[i] & 0x80) != 0;
@@ -223,7 +237,46 @@ static void expander_read(uint64_t now) {
 		input_core_contact(&core, key, down, now);
 	}
 }
+
+static void expander_watch(uint64_t now) {
+	static bool said;
+	if (!watching() || now < watch_due)
+		return;
+	watch_due = now + WATCH_US;
+	if (hal_gpio_read(7) || expander_deadline() != NEVER)
+		return;
+	if (!said)
+		hal_log(HAL_LOG_WARN, "input: SK65 keypad line low without its edge");
+	said = true;
+	expander_edges = 0;
+	expander_read(now);
+}
 #endif
+
+bool input_has_letters(void) {
+#ifdef FW89_SK65
+	return fw89_board_is(FW89_PHONE_SK65);
+#else
+	return false;
+#endif
+}
+
+bool input_letters_ru(void) {
+#ifdef FW89_SK65
+	return expander_keys == sk65ru_keys;
+#else
+	return false;
+#endif
+}
+
+void input_letters_set_ru(bool ru) {
+#ifdef FW89_SK65
+	if (input_has_letters())
+		expander_keys = ru ? sk65ru_keys : fw89_board()->keys;
+#else
+	(void)ru;
+#endif
+}
 
 int input_init(const struct input_timing *timing) {
 	static const struct input_timing defaults = {
@@ -341,6 +394,7 @@ static bool start_scan(uint64_t now) {
 		/* The COP8 reports a held key as a press: held back until the read below. */
 		start_ignored = START_KEYS;
 		expander_read(now);
+		expander_edges = 0;
 	}
 #endif
 	start_held = keys_now();
@@ -372,6 +426,8 @@ static void drain(uint64_t now) {
 #ifdef FW89_SK65
 	if (expander_keys && now >= expander_deadline())
 		expander_read(now);
+	if (expander_keys)
+		expander_watch(now);
 #endif
 	for (;;) {
 		hal_irqstate_t state = hal_irq_save();
@@ -433,6 +489,8 @@ bool input_wait(struct input_event *ev, uint32_t timeout_ms) {
 #ifdef FW89_SK65
 		if (expander_keys && start_read && expander_deadline() < due)
 			due = expander_deadline();
+		if (watching() && start_read && watch_due < due)
+			due = watch_due;
 #endif
 		uint64_t slider = slider_deadline();
 		if (slider < due)

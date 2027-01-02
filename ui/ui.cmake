@@ -98,6 +98,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/chrome/layer.c
 	${FW89_UI_DIR}/i18n/i18n.c
 	${FW89_UI_DIR}/textinput/multitap.c
+	${FW89_UI_DIR}/textinput/qwerty.c
 	${FW89_UI_DIR}/textinput/t9.c
 	${FW89_UI_DIR}/textinput/t9word.c
 	${FW89_UI_DIR}/theme/icon_pack.c

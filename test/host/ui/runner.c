@@ -188,6 +188,21 @@ bool input_held_at_start(unsigned int key) {
 	return false;
 }
 
+/* A letter keyboard: the codes 128 + what input_letter() gives. */
+static bool keycaps_ru;
+bool input_has_letters(void) {
+	return false; /* the row of Settings, Keyboard is the SK65's alone */
+}
+int input_letter(unsigned int key) {
+	return key >= 128 ? (int)key - 128 : 0;
+}
+bool input_letters_ru(void) {
+	return keycaps_ru;
+}
+void input_letters_set_ru(bool ru) {
+	keycaps_ru = ru;
+}
+
 void cpu_stats_snapshot(struct cpu_snapshot *out) {
 	uint64_t now = (uint64_t)now_ms * 1000u, d = now - fake_cpu.s.now_us;
 	fake_cpu.s.wait_us[fake_cpu.level] += d * (100 - fake_cpu.pct) / 100;
@@ -919,6 +934,19 @@ static bool parse_key(const char *name, uint8_t *role, uint8_t *code) {
 	if (!strcmp(name, "hash")) {
 		*code = FW89_KEY_CODE_HASH;
 		return true;
+	}
+	if (name[0] == '~') { /* the letter keyboard: ~a, ~, and the names below */
+		static const struct {
+			const char *name;
+			uint8_t key;
+		} others[] = {{"shift", INPUT_LETTER_SHIFT}, {"alt", INPUT_LETTER_ALT}, {"symbol", INPUT_LETTER_SYMBOL},
+		        {"backspace", INPUT_LETTER_BACKSPACE}, {"enter", INPUT_LETTER_ENTER}, {"space", ' '}};
+		for (unsigned i = 0; i < sizeof(others) / sizeof(others[0]); i++)
+			if (!strcmp(name + 1, others[i].name))
+				*code = 128 + others[i].key;
+		if (name[1] && !name[2])
+			*code = (uint8_t)(128 + name[1]);
+		return *code;
 	}
 	for (unsigned i = 1; i < sizeof(roles) / sizeof(roles[0]); i++) {
 		if (!strcmp(name, roles[i])) {

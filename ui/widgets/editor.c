@@ -16,9 +16,11 @@
 
 #include <fw89/settings.h>
 #include <fw89/system/market_ui.h>
+#include <platform/input.h>
 
 #include "sdk_port.h"
 #include "ui/core.h"
+#include "ui/qwerty.h"
 #include "ui/t9word.h"
 
 enum input {
@@ -67,6 +69,10 @@ struct ui_editor {
 	struct ui_mtfield f; /* the field */
 	/* objects while in front */
 	int8_t star_down; /* * is down and no hold has come: its release opens the sheet */
+	/* The letter keyboard's Shift and symbol key: down, and used with another key since. */
+	bool shift_down, shift_used, symbol_down, symbol_used;
+	bool symbol;      /* the next key types its symbol */
+	bool typed;       /* the last letter key put its character in */
 	struct mt before; /* the text before the press of Left, Right or Clear that may be a hold */
 	int pressed;      /* the code + 1 of the last key pressed here */
 	unsigned press;   /* its ui_appmgr_presses() */
@@ -152,6 +158,13 @@ static void close_word(struct ui_editor *e, bool learn) {
 static void mode(const struct ui_editor *e, const struct mt *m, char *buf, size_t size) {
 	bool t9 = available(e) && m->t9 && m->mode != MT_DIGITS;
 	snprintf(buf, size, "%s%s", t9 ? "T9" : "", mt_mode_label(m));
+}
+
+static void pill_text(const struct ui_editor *e, char *buf, size_t size) {
+	if (e->symbol || e->symbol_down)
+		snprintf(buf, size, "@#&");
+	else
+		mode(e, &e->m, buf, size);
 }
 
 /* A next word is offered at the end of the text, where Down and Right do nothing in the stock:
@@ -302,7 +315,7 @@ static void redraw(fw89_screen *s) {
 
 	if (!e->search) {
 		char pill[16];
-		mode(e, m, pill, sizeof(pill));
+		pill_text(e, pill, sizeof(pill));
 		ui_strset(&s->pill, pill);
 		if (s->header)
 			ui_label_update(lv_obj_get_child(s->header, -1), s->pill);
@@ -351,6 +364,7 @@ void ui_editor_build(fw89_screen *s) {
 	lv_obj_set_style_pad_hor(e->field, UI_SPACE_M, 0);
 	ui_mtfield_init(&e->f, e->field, lines);
 	e->pressed = e->star_down = 0;
+	e->shift_down = e->symbol_down = e->symbol = false;
 	if (e->prose) {
 		lv_obj_set_style_bg_color(e->f.label, ui_color(UI_C_ACCENT), LV_PART_SELECTED);
 		lv_obj_set_style_text_color(e->f.label, ui_color(UI_C_ON_ACCENT), LV_PART_SELECTED);
@@ -863,8 +877,127 @@ static void edit_menu(fw89_screen *s, struct ui_editor *e) {
 	fw89_sheet(s, ui_tr("ui.options"), items, n, 0, edit_action);
 }
 
+/* --- The letter keyboard (doc/ui/README.md, "Letter keyboard") */
+
+/* The capitals of Shift alone: one, then all, then none. A sentence's own capital is taken back. */
+static void shift_tapped(struct mt *m) {
+	mt_set_mode(m, m->mode == MT_UPPER                 ? MT_LOWER
+	               : m->mode == MT_ONCE && m->manual ? MT_UPPER
+	               : m->mode == MT_ONCE              ? MT_LOWER
+	                                                 : MT_ONCE);
+}
+
+/* A key that works with others while it is down, and for the next one after a tap. True: a tap. */
+static bool modifier(const struct fw89_key *k, bool *down, bool *used) {
+	if (k->type == FW89_KEY_PRESS) {
+		*down = true;
+		*used = false;
+	} else if (k->type == FW89_KEY_RELEASE && *down) {
+		*down = false;
+		return !*used;
+	}
+	return false;
+}
+
+static void type_letter(struct ui_editor *e, int key) {
+	struct mt *m = &e->m;
+	const char *text = key == ' ' ? " "
+	                              : qw_text(key, m->lang == MT_RU, input_letters_ru(), e->symbol || e->symbol_down);
+	char letter[5] = "";
+	e->typed = false;
+	e->symbol = false;
+	e->symbol_used = e->shift_used = true;
+	if (!text || !mt_symbol_allowed(m, text))
+		return;
+	erase_marked(e);
+	close_word(e, true);
+	mt_commit(m);
+	uint32_t c = tx_utf8_next(&text);
+	if (e->shift_down || m->mode == MT_ONCE || m->mode == MT_UPPER)
+		c = mt_upper(c);
+	letter[tx_utf8_encode(c, letter)] = 0;
+	e->typed = mt_insert(m, letter);
+	if (!e->typed)
+		ui_toast_show(full(m), FW89_ICON_WARNING);
+}
+
+/* The letter that shares the key, in place of the one its press typed. */
+static void hold_letter(struct ui_editor *e) {
+	struct mt *m = &e->m;
+	uint32_t c = e->typed && m->cur ? mt_char(m, m->cur - 1) : 0;
+	bool capital = mt_is_upper(c);
+	const char *held = qw_held(capital && c >= 0x410 && c <= 0x42F ? c + 32 : c);
+	if (held && mt_symbol_allowed(m, held) && mt_replace_word(m, 1, held, capital))
+		mt_recase(m, false);
+}
+
+/* False: not one of its keys. */
+static bool letter_key(fw89_screen *s, const struct fw89_key *k) {
+	struct ui_editor *e = ed_of(s);
+	struct mt *m = &e->m;
+	int key = k->role == FW89_KEY_ROLE_NONE ? input_letter(k->code) : 0;
+	bool press = k->type == FW89_KEY_PRESS;
+	if (!key)
+		return false;
+	if (press)
+		m->cycling = false;
+	switch (key) {
+		case INPUT_LETTER_SHIFT:
+			if (modifier(k, &e->shift_down, &e->shift_used) && !m->phone)
+				shift_tapped(m);
+			break;
+		case INPUT_LETTER_SYMBOL:
+			if (modifier(k, &e->symbol_down, &e->symbol_used))
+				e->symbol = true;
+			else if (press && e->symbol) /* a second tap ends it */
+				e->symbol = false, e->symbol_used = true;
+			break;
+		case INPUT_LETTER_ALT:
+			if (!press || m->phone)
+				return true;
+			close_word(e, true);
+			input_language = m->lang == MT_RU ? MT_EN : MT_RU;
+			mt_set_lang(m, (enum mt_lang)input_language);
+			sync_dictionary(e);
+			break;
+		case INPUT_LETTER_ENTER:
+			if (!press)
+				return true;
+			if (!e->prose) {
+				save(s);
+				return true;
+			}
+			erase_marked(e);
+			close_word(e, true);
+			if (!mt_insert(m, "\n"))
+				ui_toast_show(full(m), FW89_ICON_WARNING);
+			break;
+		default:
+			if (press)
+				type_letter(e, key);
+			else if (k->type == FW89_KEY_LONG_PRESS)
+				hold_letter(e);
+			else
+				return true;
+			fit_space(e);
+	}
+	redraw(s);
+	return true;
+}
+
 bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 	struct ui_editor *e = ed_of(s);
+	struct fw89_key clear;
+	/* Backspace is Clear that never leaves the editor or opens Spell. */
+	if (k->role == FW89_KEY_ROLE_NONE && input_letter(k->code) == INPUT_LETTER_BACKSPACE) {
+		if (nothing_to_clear(e))
+			return true;
+		if (k->type == FW89_KEY_PRESS && prediction(e) && t9w_blank(&prediction(e)->w))
+			t9w_unblank(&prediction(e)->w, &e->m);
+		clear = *k;
+		clear.role = FW89_KEY_ROLE_SOFT_RIGHT;
+		k = &clear;
+	}
 	struct mt *m = &e->m;
 	int d = fw89_key_digit(k);
 	bool press = k->type == FW89_KEY_PRESS, nav = press || k->type == FW89_KEY_REPEAT;
@@ -877,6 +1010,8 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 	           (e->pressed != k->code + 1 || e->press != ui_appmgr_presses())) {
 		return true; /* its press went to a menu, a call or another screen */
 	}
+	if (letter_key(s, k))
+		return true;
 	if (e->prose && press && k->role == FW89_KEY_ROLE_SEND) {
 		edit_menu(s, e);
 		return true;

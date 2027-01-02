@@ -1784,6 +1784,7 @@ enum {
 	SYS_MENU_3X3,
 	SYS_BATTERY_PERCENT,
 	SYS_SWITCHER_LIST,
+	SYS_RUSSIAN_KEYCAPS,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -1825,6 +1826,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_INT(SYS_BATTERY_PERCENT, "battery_percent", FW89_BATTERY_PERCENT_INSIDE_ICON, FW89_BATTERY_PERCENT_HIDDEN,
                 FW89_BATTERY_PERCENT_INSIDE_ICON),
         SETTINGS_KEY_INT(SYS_SWITCHER_LIST, "switcher_list", -1, -1, 1), /* the same */
+        SETTINGS_KEY_INT(SYS_RUSSIAN_KEYCAPS, "russian_keycaps", -1, -1, 1), /* -1: as the image says */
 };
 
 static const struct settings_ns sys_ns = {
@@ -2112,6 +2114,11 @@ int fw89_system_setting_get(enum fw89_system_setting id, int32_t *value) {
 			if (*value < 0)
 				*value = UI_DENSITY_COMPACT;
 			return 0;
+		case FW89_SYSTEM_SETTING_RUSSIAN_KEYCAPS:
+			if (!input_has_letters())
+				return -ENOSYS;
+			*value = input_letters_ru();
+			return 0;
 		case FW89_SYSTEM_SETTING_MEMORY_WIDGET:
 			*value = ui_status.ram;
 			return 0;
@@ -2268,6 +2275,16 @@ int fw89_system_setting_set(enum fw89_system_setting id, int32_t value) {
 			if (!is_bool(value))
 				return -ERANGE;
 			ret = sys_store(SYS_SWITCHER_LIST, value == UI_DENSITY_COMPACT ? -1 : value);
+			break;
+		case FW89_SYSTEM_SETTING_RUSSIAN_KEYCAPS:
+			if (!input_has_letters())
+				return -ENOSYS;
+			if (!is_bool(value))
+				return -ERANGE;
+			ret = sys_store(SYS_RUSSIAN_KEYCAPS, value);
+			if (ret < 0)
+				return ret;
+			input_letters_set_ru(value);
 			break;
 		case FW89_SYSTEM_SETTING_CPU_WIDGET:
 		case FW89_SYSTEM_SETTING_MEMORY_WIDGET: {
@@ -2551,6 +2568,7 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYSTEM_SETTING_MENU_THREE_ROWS] = "menu_3x3",
 	        [FW89_SYSTEM_SETTING_BATTERY_PERCENT] = "battery_percent",
 	        [FW89_SYSTEM_SETTING_SWITCHER_LIST] = "switcher_list",
+	        [FW89_SYSTEM_SETTING_RUSSIAN_KEYCAPS] = "russian_keycaps",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_system_setting_reset_all();
@@ -2683,6 +2701,8 @@ void ui_sdk_start(struct bus *bus) {
 		cpu_apply(cap);
 	sdk_audio_set_tones((unsigned)sys_int(SYS_KEY_TONES));
 	key_clicks = sys_int(SYS_KEY_CLICKS);
+	if (input_has_letters() && sys_int(SYS_RUSSIAN_KEYCAPS) >= 0)
+		input_letters_set_ru(sys_int(SYS_RUSSIAN_KEYCAPS));
 	ui_wallpaper_load();
 	playback_start();
 }

@@ -3,7 +3,7 @@ SPDX-License-Identifier: MIT
 FW89 checks every bus access and polls lock status. A buffer can contain just one
 word. Keep the stock AMD confirm address and leave a failed buffer setup alone
 until reset. Suspend and resume at the program address, and on Intel clear status
-only after an error (doc/hw/nor-flash.md, doc/hw/sgold-flash.md).
+only after an error. Only the M18 has region error bits (doc/hw/nor-flash.md, doc/hw/sgold-flash.md).
 
 --- a/nor.h
 +++ b/nor.h
@@ -59,14 +59,16 @@ only after an error (doc/hw/nor-flash.md, doc/hw/sgold-flash.md).
 +	if (!intel_wait_buffer(die, program->offset))
 @@ -305 +303,0 @@
 -	}
-@@ -345,2 +343,4 @@
+@@ -345,2 +343,6 @@
 -	intel_reset(die, operation->status_offset);
 -	nor_status_t result = intel_decode_status(status);
++	if (die->command_set != NOR_COMMAND_SET_INTEL_M18) /* the others' upper byte means nothing */
++		status &= (uint16_t)~INTEL_STATUS_REGION_ERRORS;
 +	nor_status_t result = intel_decode_status(status);
 +	if (result != NOR_STATUS_DONE)
 +		nor_write_word(die, operation->status_offset, INTEL_CLEAR_STATUS);
 +	nor_write_word(die, operation->status_offset, INTEL_READ_ARRAY);
-@@ -356 +355,0 @@
+@@ -356 +357,0 @@
 -	nor_write_word(die, operation->status_offset, INTEL_CLEAR_STATUS);
 --- a/nor.c
 +++ b/nor.c

@@ -1163,12 +1163,46 @@ static void test_s66_limits(void) {
 	CHECK_INT(c.state, POWERD_CHARGE_FAULT);
 	CHECK_INT(c.reason, POWERD_CHARGE_TIMEOUT);
 	CHECK_INT(charge_output(&c), 0);
-	/* USB is refused as on the other phones. */
+	/* USB is refused where the phone doesn't take it. */
 	charge_init_form(&c, CHARGE_FORM_S66, 100);
-	CHECK(charge_present(&c, POWER_CHARGER_USB, true));
+	CHECK(charge_present(&c, POWER_CHARGER_USB, false));
 	CHECK_INT(c.reason, POWERD_CHARGE_UNSUPPORTED);
 	CHECK(!tick(&c, 3500, ROOM_DK));
 	CHECK_INT(charge_output(&c), 0);
+	/* Else class 2's 400 mA without pulses, 100 mA a check down above 4200 mV, full at 0. */
+	for (int form = CHARGE_FORM_S66; form <= CHARGE_FORM_S65; form++) {
+		unsigned on, off;
+		charge_init_form(&c, (uint8_t)form, 102);
+		CHECK(charge_present(&c, POWER_CHARGER_USB, true));
+		CHECK_INT(c.state, POWERD_CHARGE_WAIT);
+		CHECK_INT(charge_output(&c), 0);
+		CHECK(tick(&c, 3700, ROOM_DK));
+		CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+		CHECK_INT(c.path, POWERD_PATH_STEPPED);
+		CHECK_INT(charge_output(&c), CHARGE_USB_MA);
+		charge_pulse_ticks(&c, &on, &off);
+		CHECK(!on && !off);
+		tick(&c, 4150, ROOM_DK);
+		CHECK_INT(charge_output(&c), CHARGE_USB_MA);
+		tick(&c, 4210, ROOM_DK);
+		CHECK_INT(charge_output(&c), 300);
+		tick(&c, 4210, ROOM_DK);
+		CHECK_INT(charge_output(&c), 200);
+		tick(&c, 4210, ROOM_DK);
+		CHECK_INT(charge_output(&c), 0);
+		CHECK_INT(c.state, POWERD_CHARGE_FULL);
+		/* A hot battery pauses it, and a wall charger begins again with pulses. */
+		charge_init_form(&c, (uint8_t)form, 102);
+		charge_present(&c, POWER_CHARGER_USB, true);
+		tick(&c, 3700, ROOM_DK);
+		tick(&c, 3700, CHARGE_TB_MAX_DK + CHARGE_TB_OFFSET_DK);
+		CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
+		CHECK_INT(charge_output(&c), 0);
+		CHECK(charge_present(&c, POWER_CHARGER_CHARGER, true));
+		tick(&c, 3700, ROOM_DK);
+		CHECK_INT(c.path, POWERD_PATH_PULSED);
+		CHECK_INT(charge_output(&c), CHARGE_NO_LIMIT);
+	}
 }
 
 /* The supply's settle time (fact 76): the PMIC's USB bit for a moment while a plug comes out

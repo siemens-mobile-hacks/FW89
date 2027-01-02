@@ -5,6 +5,8 @@
  * channel of the same CAPCOM stays. The SK65 gets its keypad controller's and switches' lines
  * (doc/hw/sgold-sk65.md fact 8) and reads the controller only when that asks. The other phones have none.
  */
+#include <sys/wait.h>
+#include <unistd.h>
 #include <stdarg.h>
 #include <string.h>
 
@@ -239,6 +241,20 @@ static void sk65_lines(void) {
 	uint64_t before = now;
 	CHECK(!input_wait(&ev, 60000));
 	CHECK(reads == 0 && now == before + 60000000u);
+
+	/* A phone whose line gives no edge: its level is looked at. In a child, which alone learns it. */
+	pid_t child = fork();
+	if (!child) {
+		for (unsigned int i = 0; i < 4; i++) {
+			expander(0x83, 0, false);
+			CHECK(input_wait(&ev, 40) && ev.type == INPUT_PRESS);
+			expander(0x03, 0, false);
+			CHECK(input_wait(&ev, 40) && ev.type == INPUT_RELEASE);
+		}
+		_exit(failures != 0);
+	}
+	int status = -1;
+	CHECK(waitpid(child, &status, 0) == child && status == 0);
 
 	expander(0x83, 0, true);
 	CHECK(input_wait(&ev, 0) && ev.type == INPUT_PRESS);

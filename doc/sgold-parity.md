@@ -70,7 +70,7 @@ Started by its charger alone, a phone FW89 knows only charges
 
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
-| Letter keyboard | no such part | the SK65's letter keys reach the input service (`fw89 key-log`), but no screen takes them: text is typed with the digits | key codes for the letters in the SDK, and the editor's use of them, Shift and the symbols |
+| Letter keyboard | no such part | the SK65's types in the editor ([ui/README.md](ui/README.md#letter-keyboard)); emulator only | a phone with each set of keycaps; fields that apps draw themselves and Java programs don't take it |
 
 **Bluetooth, USB and storage**
 

@@ -386,7 +386,9 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
 	add_test(NAME ui.next_word.${board} COMMAND ${ename} --walk "${FW89_ROOT}/test/ui/next-word.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
-	set_tests_properties(ui.editor.${board} ui.next_word.${board} PROPERTIES ENVIRONMENT
+	add_test(NAME ui.letter_keys.${board} COMMAND ${ename} --walk "${FW89_ROOT}/test/ui/letter-keys.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
+	set_tests_properties(ui.editor.${board} ui.next_word.${board} ui.letter_keys.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	# The Camera on camera_model.c's camera.
 	set(cam ui_camera_${board})

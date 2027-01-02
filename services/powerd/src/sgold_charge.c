@@ -131,6 +131,10 @@ static void usb_supply(enum power_charger c) {
 #endif
 }
 
+static bool allowed(enum power_charger c) {
+	return S.supported && (c != POWER_CHARGER_USB || power_charge_usb());
+}
+
 int sgold_charge_init(const struct fakes *fakes) {
 	S.fakes = fakes;
 	charge_init_form(&S.chg, power_charge_s65() ? CHARGE_FORM_S65 : CHARGE_FORM_S66,
@@ -160,7 +164,7 @@ int sgold_charge_init(const struct fakes *fakes) {
 		return -ret;
 	usb_supply(S.charger);
 	sampler_want(S.charger != POWER_CHARGER_NONE);
-	if (charge_present(&S.chg, S.charger, S.supported)) {
+	if (charge_present(&S.chg, S.charger, allowed(S.charger))) {
 		S.next_charge = powerd_now_ms() + CHARGE_TICK_MS;
 		output_apply();
 	}
@@ -216,7 +220,7 @@ bool sgold_charge_poll(uint32_t now, int mv) {
 		sampler_want(c != POWER_CHARGER_NONE);
 		charge_log("charger %s", power_charger_name(c));
 		S.end = (struct charge_end){0};
-		if (charge_present(&S.chg, c, S.supported)) {
+		if (charge_present(&S.chg, c, allowed(c))) {
 			S.next_charge = now + CHARGE_TICK_MS;
 			output_apply();
 		}
@@ -266,6 +270,10 @@ bool sgold_charge_low(int *mv) {
 	if (have && low > 0)
 		*mv = low;
 	return have && low > 0;
+}
+
+int sgold_charge_lift_mv(void) {
+	return S.chg.usb ? DISPLAY_LIFT_USB_MV : DISPLAY_LIFT_MV;
 }
 
 void sgold_charge_display(struct display_in *in) {

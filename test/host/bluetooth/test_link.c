@@ -326,6 +326,27 @@ static void test_policy(void) {
 }
 
 /* The peer asks for a mode at the same moment: asked again after another quiet while, a few times. */
+/* Both ends start the encryption after a new key: the refused one asks again, a few times. */
+static void test_encryption_collision(void) {
+	for (unsigned good = 0; good < 2; good++) {
+		struct link *l = online(BT_PAIR_ONLY);
+		l->phase = SECURE;
+		l->credits = acl_packets(l);
+		request.encrypted = false;
+		for (unsigned i = 1; i < ENCRYPT_TRIES; i++) {
+			assert(!event(l, 8, (uint8_t[]){0x23, 1, 0, 0}, 4));
+			assert(l->encrypt_again && l->phase == SECURE);
+			assert(!encrypt_link(l) && !l->encrypt_again && last[1] == 0x13 && last[2] == 4);
+			command_waits = false;
+		}
+		if (good)
+			assert(!event(l, 8, (uint8_t[]){0, 1, 0, 1}, 4) && request.encrypted && !l->encrypt_again);
+		else
+			assert(event(l, 8, (uint8_t[]){0x23, 1, 0, 0}, 4) == -EACCES);
+		free(l);
+	}
+}
+
 static void test_sniff_collision(void) {
 	struct link *l = online(BT_BROWSE);
 	assert(wrote_policy(l, 0x0f));
@@ -1337,6 +1358,7 @@ int main(void) {
 	test_encryption_pause();
 	test_summary();
 	test_policy();
+	test_encryption_collision();
 	test_sniff_collision();
 	test_search_while_pairing();
 	test_speaker_calls();

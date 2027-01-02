@@ -404,8 +404,10 @@ HAL_RAMFUNC uint16_t hal_cfi_status(uint32_t addr) {
 }
 
 HAL_RAMFUNC int hal_cfi_decode_status(uint16_t sr) {
+#ifndef CFI_S66 /* no SGOLD die has these bits, and the stocks don't test them (doc/hw/sgold-flash.md) */
 	if (sr & HAL_CFI_SR_REGION_ERR)
 		return HAL_CFI_ERR_REGION;
+#endif
 	if ((sr & (HAL_CFI_SR_PROGRAM_ERR | HAL_CFI_SR_ERASE_ERR)) ==
 	        (HAL_CFI_SR_PROGRAM_ERR | HAL_CFI_SR_ERASE_ERR))
 		return HAL_CFI_ERR_SEQUENCE;

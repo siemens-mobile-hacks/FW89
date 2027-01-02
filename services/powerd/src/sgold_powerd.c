@@ -151,7 +151,7 @@ static int sample(struct powerd_battery *out, uint32_t now, bool startup) {
 	}
 	struct display_in in = {.supplied = out->charging,
 	        .gauge_pct = out->charging ? plug_pct : volt,
-	        .l_pct = low ? sgold_percent(mv - DISPLAY_LIFT_MV) : -1,
+	        .l_pct = low ? sgold_percent(mv - sgold_charge_lift_mv()) : -1,
 	        .volt_pct = volt};
 	sgold_charge_display(&in);
 	out->percent = (uint8_t)shown_update(&disp, &in, now);

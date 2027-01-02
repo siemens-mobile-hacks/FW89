@@ -11,6 +11,7 @@
 #include <fw89/fw89.h>
 #include <fw89/settings.h>
 #include <fw89/system/t9.h>
+#include <platform/input.h>
 
 #include "ui/core.h"
 #include "ui/t9.h"
@@ -169,6 +170,16 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 	}
 	if (!strcmp(step, "field"))
 		return field(app, arg, argc > 2 ? argv[2] : "") ? 0 : -1;
+	if (!strcmp(step, "keycaps")) {
+		input_letters_set_ru(!strcmp(arg, "ru"));
+		return 0;
+	}
+	if (!strcmp(step, "pill")) {
+		if (!strcmp(ui_front()->pill, arg))
+			return 0;
+		printf("editor: FAIL pill \"%s\", not \"%s\"\n", ui_front()->pill, arg);
+		return -1;
+	}
 	if (!strcmp(step, "forget")) {
 		(void)fw89_t9_delete(NULL); /* the host may have no place for the file */
 		return 0;

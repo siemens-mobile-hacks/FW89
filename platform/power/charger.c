@@ -243,6 +243,14 @@ bool power_charge_supported(void) {
 #endif
 }
 
+bool power_charge_usb(void) {
+#ifdef FW89_SK65 /* the SGOLD image */
+	return fw89_board_is(FW89_PHONE_CX70) || fw89_board_is(FW89_PHONE_SK65);
+#else
+	return false;
+#endif
+}
+
 unsigned int power_charge_pulse_ms(void) {
 	return fw89_board()->charge_pulse_ms;
 }
@@ -312,8 +320,9 @@ static int request(unsigned int ma, unsigned int *code_out) {
 		return 0;
 	}
 	enum power_charger now = fake ? (enum power_charger)fake : power_charger();
-	/* USB needs the USB stack's negotiation, which FW89 doesn't have (D98). */
-	if (ended || !power_charge_supported() || now != POWER_CHARGER_CHARGER ||
+	/* USB needs the USB stack's negotiation, which FW89 doesn't have (D98), but on two phones. */
+	if (ended || !power_charge_supported() ||
+	        (now != POWER_CHARGER_CHARGER && !(now == POWER_CHARGER_USB && power_charge_usb())) ||
 	        !power_charge_bits(code, now, &clear, &set)) {
 		hal_charge_pulse(0, 0);
 		hal_pmic_charge_uc_low();

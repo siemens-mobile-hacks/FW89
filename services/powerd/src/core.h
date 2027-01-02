@@ -389,6 +389,8 @@ const char *policy_alert_name(unsigned int alert);
 #define CHARGE_LOW_START_MV   3600    /* a start below this: full current, duty 100 */
 #define CHARGE_CEIL_MA        1000    /* the row's and the profile's limit (facts 29, 37) */
 #define CHARGE_WALL_MA        450     /* class 1's limit and step (fact 30) */
+#define CHARGE_USB_MA         400     /* class 2's limit ... */
+#define CHARGE_USB_STEP_MA    100     /* ... and step: always the stepped path, without pulses */
 #define CHARGE_NO_LIMIT       0xFFFFu /* the ceiling outside the stepped path: code 5 */
 #define CHARGE_PULSE_TARGET   4200    /* the pulsed path's target ... */
 #define CHARGE_PULSE_TOP      4240    /* ... at most this */
@@ -580,7 +582,8 @@ struct charge {
 	uint8_t resume;          /* the state INHIBITED returns to */
 	uint8_t path;            /* enum powerd_charge_path */
 	bool present;            /* a supply is in */
-	bool supported;          /* it is a wall charger (class 1); USB and car kit are refused */
+	bool supported;          /* it is a wall charger (class 1), or USB power on an SGOLD that takes it */
+	bool usb;                /* the supply is USB power (class 2) */
 	bool hyst;               /* the last battery temperature check failed */
 	unsigned int guard;      /* consecutive checks above CHARGE_GUARD_MV */
 	uint32_t ticks;          /* checks since the start */
@@ -630,6 +633,7 @@ struct charge {
  * the estimate stands still at the resting voltage's level.
  */
 #define DISPLAY_LIFT_MV        200 /* L over the resting voltage while charging (E71 log) */
+#define DISPLAY_LIFT_USB_MV    50  /* the same with USB's 400 mA: an SK65 rose 48 mV, and fell 34 to 64 mV */
 /* The same on the steady path: what the probe measured, for the current that flows; else 200. */
 int charge_lift_mv(const struct charge *c);
 #define DISPLAY_TAPER_PCT      90
@@ -711,7 +715,8 @@ const char *charge_peak_name(uint8_t peak);
 void charge_init_form(struct charge *c, uint8_t form, unsigned pulse_ms);
 /*
  * The supply came, changed or went (enum power_charger); going clears everything, faults
- * included. A USB supply, or any supply when !allowed (power_charge_supported()), is refused:
+ * included. A USB supply but on the SGOLD forms, or any supply when !allowed (power_charge_supported(),
+ * power_charge_usb()), is refused:
  * INHIBITED, reason UNSUPPORTED. True on a change.
  */
 bool charge_present(struct charge *c, int charger, bool allowed);

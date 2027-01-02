@@ -46,7 +46,7 @@ siemens-sk65ru. Numbers below are hexadecimal unless noted.
 8. The stock never polls the expander or the switches (v50, a GPIO, SCU, CAPCOM and I2C trace with
    keys pressed). P7's function 0003 is EXTI1: SCU_EXTI_EDGE is set to its falling edge (A0979E2C), its
    SRC cleared (A0979858) and enabled (A0979D6C). Each press and each release gives one interrupt,
-   which clears the request (A0979EAC), and one read of the events 25 us later. P3's function is
+   which clears the request (A0979EAC), and 25 us later the reads of fact 14. P3's function is
    CAPCOM0 CC0 and P5's CAPCOM1 CC0, both on both edges (CCM0 mode 3, A0979E2C) from 0.35 s after the
    start, their requests enabled at 3.8 s (A0979D6C).
 9. FW89 does the same. Its differences: the switches count from the start of the input service; after a
@@ -59,3 +59,20 @@ siemens-sk65ru. Numbers below are hexadecimal unless noted.
     the bytes from RTB (first byte at bits 7:0), and A09DFD50 clears INT. A09E0050 checks BB,
     A09E0074 clears BUM if still busy, and A09E00A8 and A09E00BC clear IRQE, then IRQD. The D0
     response was 01 and the first 20 burst returned A9 00 00 00 (End held at boot).
+11. **The stock's letter tables** (v50 lg4) are pairs of a 16-bit key code and a UTF-16 character from
+    A09358EA on. The codes are of the contact, by the Latin keycaps: 50 Q, 56 W, 44 E, 51 R, 53 T, 58 Y,
+    54 U, 48 I, 4E O, 4F P, 40 A, 52 S, 43 D, 45 F, 46 G, 47 H, 49 J, 4A K, 4B L, 59 Z, 57 X, 42 C, 55 V,
+    41 B, 4D N, 4C M, 5C comma, 5D dot, 63 question mark, 61 and 62 the spaces, 5A Backspace, 5B the symbol
+    key, 5F the right Shift. Capitals come first, then the small letters, for each layout.
+12. **Russian** (A0935BD2, small letters A0935C52) has thirty letters and the dot: 50-4F йцукенгшзх,
+    40-4B фывапролд with ж at 5A, 5B я, 59 ч, 57 с, 42 м, 55 и, 41 т, 4D ь, 4C б, 5C ю, 5F the dot. The Latin
+    table with the same extra keys (A0935E3A) has 5A minus, 5B Z, 59 X, 57 C, 42 V, 55 B, 41 N, 4D M, 4C
+    question mark, 5C comma: the Russian keycaps of fact 5. A09367AE on lists the letters that share a key:
+    ж э, х ъ, ш щ, е ё.
+13. **Symbols** (A0935DCE), one table for all layouts: 50 @, 56 $, 44 €, 51 £, 53 &, 58 #, 54 %, 48 /,
+    4E *, 4F =, 40 ^, 52 §, 43 ~, 45 <, 46 >, 47 (, 49 ), 4A -, 4B +, 59 ", 57 ', 42 ¡, 55 ¿, 41 _, 4D ;,
+    4C :, 63 !. Which key of the stock chooses them wasn't traced.
+14. **The status read acknowledges.** At each edge stock v50 reads D0 (one byte), then 20 (`--trace-io I2C`,
+    5.006947 s and 8.200381 s with a key pressed), as at its start. On a phone, without the D0 read
+    before it, a read of 20 still gives the events, but P7 stays low after the first edge, so no other comes.
+    The bytes after the zero that ends the events aren't zero there.

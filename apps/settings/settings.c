@@ -25,7 +25,7 @@
 
 /* --- Values --------------------------------------------------------------------------------- */
 
-#define SYS_COUNT (FW89_SYSTEM_SETTING_SWITCHER_LIST + 1)
+#define SYS_COUNT (FW89_SYSTEM_SETTING_RUSSIAN_KEYCAPS + 1)
 
 /* The running clock's caps (D65), fastest first. */
 #if defined(FW89_SGOLD_FULL)
@@ -1565,7 +1565,7 @@ static const char *softkeys_text(void) {
 	return text;
 }
 
-enum { K_LOCK, K_SPEED, K_IDLE, K_MENU, K_KEYS };
+enum { K_LOCK, K_SPEED, K_IDLE, K_MENU, K_KEYS, K_KEYCAPS };
 
 static const uint8_t keyboard_rows[] = {
 #if !CABLE_IMAGE
@@ -1574,7 +1574,8 @@ static const uint8_t keyboard_rows[] = {
 #ifndef FW89_NO_PHONE
         K_SPEED,
 #endif
-        K_IDLE, K_MENU, K_KEYS};
+        K_IDLE, K_MENU, K_KEYS,
+        K_KEYCAPS}; /* the last: only on a phone with a letter keyboard */
 
 static void keyboard_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
@@ -1604,6 +1605,12 @@ static void keyboard_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			r->icon = FW89_ICON_LIST;
 			r->label = fw89_tr("mainmenu.name");
 			break;
+		case K_KEYCAPS:
+			r->icon = FW89_ICON_KEYBOARD;
+			r->label = fw89_tr("settings.keycaps");
+			r->second_line = fw89_tr(st_get(FW89_SYSTEM_SETTING_RUSSIAN_KEYCAPS) ? "settings.keycaps_russian"
+			                                                                     : "settings.keycaps_latin");
+			break;
 		default:
 			r->icon = FW89_ICON_KEY_PRESS;
 			r->label = fw89_tr("keys.name");
@@ -1613,7 +1620,9 @@ static void keyboard_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void keyboard_build(fw89_screen *s) {
 	fw89_screen_set_title(s, fw89_tr("settings.keyboard"));
-	fw89_screen_set_list(s, sizeof(keyboard_rows), FW89_ROW_DOUBLE, keyboard_row, 0);
+	int32_t russian;
+	bool letters = fw89_system_setting_get(FW89_SYSTEM_SETTING_RUSSIAN_KEYCAPS, &russian) == 0;
+	fw89_screen_set_list(s, sizeof(keyboard_rows) - !letters, FW89_ROW_DOUBLE, keyboard_row, 0);
 	fw89_list_enable_digit_shortcuts(s);
 	back_softkeys(s, true);
 }
@@ -1629,7 +1638,10 @@ static void keyboard_activate(fw89_screen *s, unsigned row) {
 		fw89_screen_push(fw89_screen_app(s), &keypad_def, NULL);
 	else if (key == K_KEYS)
 		keys_push(fw89_screen_app(s));
-	else
+	else if (key == K_KEYCAPS) {
+		st_set(FW89_SYSTEM_SETTING_RUSSIAN_KEYCAPS, !st_get(FW89_SYSTEM_SETTING_RUSSIAN_KEYCAPS));
+		fw89_list_set_focused_row(s, row);
+	} else
 		fw89_target_open(&targets[key]);
 }
 

@@ -618,13 +618,15 @@ bool hal_sk65_init(void) {
 	return ok;
 }
 
+/* The status read before the events is what lets the line go high again (doc/hw/sgold-sk65.md fact 14). */
 bool hal_sk65_read(uint8_t events[16]) {
+	uint8_t status;
 	if (GPIO_PIN(7) & GPIO_DATA) {
 		events[0] = 0;
 		return true;
 	}
 	acquire();
-	bool ok = read_bytes(0xa2, 0x20, events, 16);
+	bool ok = read_bytes(0xa2, 0xd0, &status, 1) && read_bytes(0xa2, 0x20, events, 16);
 	release();
 	return ok;
 }

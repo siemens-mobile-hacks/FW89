@@ -550,8 +550,12 @@ static int stock_change(const struct stock *s, size_t off, size_t len, const uin
 			mounts_ready = false;
 			formatting = 0;
 			state = FW89_STORAGE_IO;
-			syslog(LOG_ERR, "sgold: CFI %08lx error %d lock %d\n",
-			       (unsigned long)addr, err, lock);
+			uint8_t phase;
+			uint16_t status;
+			uint32_t us;
+			hal_cfi_last_status(&phase, &status, &us);
+			syslog(LOG_ERR, "sgold: CFI %08lx %s error %d lock %d status %04x phase %u %lu us\n",
+			       (unsigned long)addr, src ? "program" : "erase", err, lock, status, phase, (unsigned long)us);
 			ret = -EIO;
 			break;
 		}

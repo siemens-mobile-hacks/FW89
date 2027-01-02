@@ -77,6 +77,8 @@ struct link {
 	uint8_t control_command[36], command_size;
 	unsigned attributes, push_channel;
 	bool pad_ready, wait_peer, naming;
+	uint8_t encrypt_tries;  /* refused starts of the encryption */
+	uint32_t encrypt_again; /* when it is asked for once more, or 0 */
 	bool crossed; /* both sides page: one of the two attempts may fail */
 	uint32_t name_deadline;
 	struct rfcomm *rf;
@@ -1050,8 +1052,13 @@ static int fragment(struct link *l, uint16_t flags, const uint8_t *p, size_t n) 
 	return channel_data(l, get(l->rx + 2), l->rx + 4, l->needed - 4);
 }
 
+/* Both ends may start it at once after a new key: the one refused asks again. */
+#define ENCRYPT_TRIES    4
+#define ENCRYPT_AGAIN_MS 700
+
 static int encrypt_link(struct link *l) {
 	uint8_t params[] = {0, 0, 1};
+	l->encrypt_again = 0;
 	l->wait_peer = false;
 	l->phase = SECURE;
 	put(params, l->handle);
@@ -1348,8 +1355,16 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		if (n != 4 || get(p + 1) != l->handle)
 			return -EACCES;
 		if (p[0] || !p[3]) {
-			if (!req->encrypted)
-				return -EACCES;
+			if (!req->encrypted) {
+				printf("bluetooth: encryption refused, status=%02x on=%u phase=%u try=%u\n", p[0], p[3],
+				       (unsigned)l->phase, l->encrypt_tries);
+				/* Not for a peer that has it off, or for a key that is wrong or gone. */
+				if (l->phase != SECURE || !p[0] || p[0] == 0x05 || p[0] == 0x06 ||
+				    ++l->encrypt_tries >= ENCRYPT_TRIES)
+					return -EACCES;
+				l->encrypt_again = (tick() + ENCRYPT_AGAIN_MS) | 1;
+				return 0;
+			}
 			if (!l->paused) {
 				printf("bluetooth: encryption off, status=%02x\n", p[0]);
 				l->paused = true;
@@ -1377,6 +1392,7 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			memset(r, 0, sizeof(r));
 		}
 		req->encrypted = true;
+		l->encrypt_again = 0;
 		/* From here on as if the sender had called. */
 		bool call = req->calling && !req->incoming && !req->paged;
 		req->incoming |= req->calling;
@@ -1520,8 +1536,10 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		}
 		/* Reauthentication may request the saved key again. Never pair
 		 * with a PIN or fall back to pairing on an established link. */
-		if (l->phase != AUTHENTICATE && l->phase != PAGE && (code != 23 || !req->bonded))
+		if (l->phase != AUTHENTICATE && l->phase != PAGE && (code != 23 || !req->bonded)) {
+			printf("bluetooth: %s request in phase %u\n", code == 23 ? "key" : "PIN", (unsigned)l->phase);
 			return -EACCES;
+		}
 		if (code == 23) {
 			if (!req->bonded)
 				return send_cmd(KEY_NEG, p, 6);
@@ -1675,6 +1693,8 @@ static unsigned link_wait(const struct link *l) {
 		until(&wait, l->channels[0].remote ? l->linger_end : l->linger_at);
 	if (l->paused)
 		until(&wait, l->encrypt_by);
+	if (l->encrypt_again)
+		until(&wait, l->encrypt_again);
 	if (l->naming)
 		until(&wait, l->name_deadline);
 	if (l->credit_warning)
@@ -1751,6 +1771,11 @@ int bt_link_run(struct bt_request *req) {
 			}
 			rc = l->phase == NETWORK ? -EADDRNOTAVAIL : -ETIMEDOUT;
 			break;
+		}
+		if (l->encrypt_again && (int32_t)(tick() - l->encrypt_again) >= 0) {
+			rc = encrypt_link(l);
+			if (rc)
+				break;
 		}
 		if (l->phase == AUTHORIZE && bt_prompt_take()) {
 			rc = authorize(l);

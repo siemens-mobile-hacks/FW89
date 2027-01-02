@@ -119,6 +119,8 @@ enum fw89_system_setting {
 	FW89_SYSTEM_SETTING_BATTERY_PERCENT = 26, /* enum fw89_battery_percent_place (SDK 0.96) */
 	FW89_SYSTEM_SETTING_SWITCHER_LIST = 27, /* 0 or 1: the switcher shows a list instead of cards, default on the
 	                           screens smaller than 240 x 320 (SDK 0.99) */
+	FW89_SYSTEM_SETTING_RUSSIAN_KEYCAPS = 28, /* 0 or 1: the letter keyboard has the Russian keycaps, whose
+	                           letters lie elsewhere; on phones with a letter keyboard */
 };
 
 /* Where the status bar has the battery's percentage. */

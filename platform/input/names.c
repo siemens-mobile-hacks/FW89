@@ -86,6 +86,45 @@ const char *input_type_name(unsigned int type) {
 	                                                                             : "?";
 }
 
+int input_letter(unsigned int key) {
+#ifdef FW89_SK65
+	switch (key) {
+		case FW89_KEY_QWERTY_SHIFT_LEFT:
+		case FW89_KEY_QWERTY_SHIFT_RIGHT:
+			return INPUT_LETTER_SHIFT;
+		case FW89_KEY_QWERTY_ALT:
+			return INPUT_LETTER_ALT;
+		case FW89_KEY_QWERTY_BLUE:
+			return INPUT_LETTER_SYMBOL;
+		case FW89_KEY_QWERTY_BACKSPACE:
+			return INPUT_LETTER_BACKSPACE;
+		case FW89_KEY_QWERTY_ENTER:
+			return INPUT_LETTER_ENTER;
+		case FW89_KEY_QWERTY_SPACE:
+		case FW89_KEY_QWERTY_SPACE_LEFT:
+			return ' ';
+		case FW89_KEY_QWERTY_COMMA:
+			return ',';
+		case FW89_KEY_QWERTY_DOT:
+			return '.';
+		case FW89_KEY_QWERTY_QUESTION:
+			return '?';
+		case FW89_KEY_QWERTY_MINUS:
+			return '-';
+		default:
+			if (key >= FW89_KEY_COUNT && key < FW89_KEY_EXPANDER_LIMIT) {
+				const char *name = fw89_expander_names[key - FW89_KEY_COUNT] + sizeof("QWERTY_") - 1;
+				if (name[0] >= 'A' && name[0] <= 'Z' && !name[1])
+					return name[0] - 'A' + 'a';
+			}
+			return 0;
+	}
+#else
+	(void)key;
+	return 0;
+#endif
+}
+
 unsigned input_key_limit(void) {
 #ifdef FW89_SK65
 	const struct fw89_board *b = fw89_board();

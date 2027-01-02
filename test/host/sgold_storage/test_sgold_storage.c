@@ -258,6 +258,11 @@ void hal_sched_hold(bool on) {
 
 /* An operation that timed out may still be running (hal_cfi_settle()). */
 static bool stuck;
+void hal_cfi_last_status(uint8_t *phase, uint16_t *sr, uint32_t *us) {
+	*phase = 0;
+	*sr = 0;
+	*us = 0;
+}
 int hal_cfi_busy(void) {
 	return stuck;
 }

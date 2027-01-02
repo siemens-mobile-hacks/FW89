@@ -49,12 +49,14 @@ void charge_init_form(struct charge *c, uint8_t form, unsigned pulse_ms) {
 
 bool charge_present(struct charge *c, int charger, bool allowed) {
 	bool present = charger == POWER_CHARGER_CHARGER || charger == POWER_CHARGER_USB;
-	bool supported = allowed && charger == POWER_CHARGER_CHARGER;
-	if (present == c->present && supported == c->supported)
+	bool usb = charger == POWER_CHARGER_USB;
+	bool supported = allowed && (charger == POWER_CHARGER_CHARGER || (usb && sgold(c)));
+	if (present == c->present && supported == c->supported && usb == c->usb)
 		return false;
 	charge_init_form(c, c->form, c->pulse_ms);
 	c->present = present;
 	c->supported = supported;
+	c->usb = usb;
 	if (present && supported)
 		c->state = POWERD_CHARGE_WAIT;
 	else if (present)
@@ -112,21 +114,21 @@ static uint8_t not_ok(const struct charge_in *in) {
 /* The SGOLD stocks test constants of the profile, the supply class and the row there, all 0 for a
    wall charger, not the correction: never stepped (fact 14). */
 static uint8_t choose_path(const struct charge *c, const struct charge_in *in, int low) {
-	if (!sgold(c) && correction(in->dk) != 0)
+	if (c->usb || (!sgold(c) && correction(in->dk) != 0))
 		return POWERD_PATH_STEPPED;
 	return in->busy || (in->channel && low < CHARGE_ON_MV) ? POWERD_PATH_ONOFF : POWERD_PATH_PULSED;
 }
 
-static unsigned path_ceiling(uint8_t path) {
-	return path == POWERD_PATH_STEPPED ? CHARGE_WALL_MA : CHARGE_NO_LIMIT;
+static unsigned path_ceiling(const struct charge *c, uint8_t path) {
+	return c->usb ? CHARGE_USB_MA : path == POWERD_PATH_STEPPED ? CHARGE_WALL_MA : CHARGE_NO_LIMIT;
 }
 
 /* The stock sets the ceiling only at the start (fact 37). FW89 also lowers it when the path turns
    stepped, and nothing raises it before the next start: a charge begun cold or hot stays at 400 mA. */
 static void enter_path(struct charge *c, uint8_t path) {
 	c->path = path;
-	if (path_ceiling(path) < c->ceiling)
-		c->ceiling = path_ceiling(path);
+	if (path_ceiling(c, path) < c->ceiling)
+		c->ceiling = path_ceiling(c, path);
 	if (c->current > c->ceiling)
 		c->current = c->ceiling;
 }
@@ -135,7 +137,7 @@ static bool regulate(struct charge *c, const struct charge_in *in, int high, int
 
 static void begin(struct charge *c, const struct charge_in *in, int low) {
 	c->path = choose_path(c, in, low);
-	c->ceiling = path_ceiling(c->path);
+	c->ceiling = path_ceiling(c, c->path);
 	bool weak = low < CHARGE_LOW_START_MV;
 	c->current = weak ? c->ceiling : 0;
 	c->duty = weak ? CHARGE_DUTY_LOW : CHARGE_DUTY_START;
@@ -211,6 +213,12 @@ static bool regulate_sgold(struct charge *c, const struct charge_in *in, int hig
 			c->current = c->ceiling;
 			return c->duty <= CHARGE_DUTY_FULL;
 		}
+		case POWERD_PATH_STEPPED: /* USB power */
+			if (low < CHARGE_S66_ON_MV && c->current < c->ceiling)
+				c->current += CHARGE_USB_STEP_MA;
+			else if (low > CHARGE_OFF_MV)
+				c->current = c->current <= 2 * CHARGE_USB_STEP_MA ? 0 : c->current - CHARGE_USB_STEP_MA;
+			return c->current == 0;
 		default: {
 			int below = in->dk < CHARGE_S66_ONOFF_DK ? CHARGE_S66_ONOFF_DK - in->dk : 0;
 			/* In between the stocks call nothing, so the line stays as the pulses left it. */

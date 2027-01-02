@@ -26,6 +26,8 @@ uint32_t sgold_charge_wait_ms(uint32_t now);
 bool sgold_charge_low(int *mv);
 /* The charging state, path and duty for the level shown (D121). */
 struct display_in;
+/* What the charge lifts the battery's voltage by. */
+int sgold_charge_lift_mv(void);
 void sgold_charge_display(struct display_in *in);
 /* The charger, the state, the reason and whether the supply charges. */
 void sgold_charge_status(struct powerd_battery *b);

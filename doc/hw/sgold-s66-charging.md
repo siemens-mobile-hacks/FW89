@@ -263,8 +263,10 @@ The stock leaves 10 at 00 after its first charge, too; with the line low it make
 
 ## Power on the data connector
 
-A supply on the PMIC's USB bit (IRQ_STATUS_2 = 10) is refused ("unsupported"), as on SGOLD2 (D98).
-What is known about it:
+A supply on the PMIC's USB bit (IRQ_STATUS_2 = 10) charges the CX70 and the SK65, whose charging profiles are
+the same, by supply class 2: 400 mA without pulses (CHARGE_CONTROL 93), 100 mA less at each check above
+4200 mV. The limits of every charge hold: the battery's temperature, 4250 mV, three hours. On the other
+phones it is refused ("unsupported"), as on SGOLD2 (D98). What is known about it:
 
 - The CX70v56 stock in an emulator changed to raise that bit wrote CHARGE_CONTROL = 93
   (400 mA, bit 4) once and held GPIO 44 high without pulses: supply class 2 of fact 12's table. That
@@ -301,5 +303,5 @@ What is known about it:
   `charge_s65_regulator` come from `R65_CHARGE`; enabled for `R65_CHARGE_ENABLED` (D120).
 - **Deviations:** the guard runs in every state (D98); a pause waits in WAIT for H < 4000 instead of
   going through states 6, 1 and 2 (the same restart condition); the AMC cycle
-  uses the EL71's ring slots, 44 battery samples a lap as the SGOLD ring's 45 (fact 18); USB is refused; the differences
+  uses the EL71's ring slots, 44 battery samples a lap as the SGOLD ring's 45 (fact 18); USB is refused but on the CX70 and SK65; the differences
   under [The phones](#the-phones).

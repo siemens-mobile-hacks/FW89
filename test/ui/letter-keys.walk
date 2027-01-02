@@ -1,0 +1,201 @@
+# SPDX-License-Identifier: MIT
+# The SK65's letter keyboard in the editor (ctest ui.letter_keys.<board>, test/host/ui/editor.c; host
+# only). ~a is its key a; "text" has _ for a space.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+# --- Latin: a sentence's capital, the space, marks, Backspace
+ui editor keycaps latin
+ui editor prose
+key ~h
+key ~e
+key ~l
+key ~l
+key ~o
+key ~space
+key ~w
+key ~o
+key ~r
+key ~l
+key ~d
+key ~.
+key ~space
+key ~o
+key ~k
+ui editor text Hello_world._Ok
+key ~backspace
+key ~backspace
+ui editor text Hello_world._
+# Held: the word
+ui editor prose abc_def
+key ~backspace:long
+ui editor text abc
+# On an empty text and at its start it stays in the editor
+ui editor prose
+key ~backspace
+key ~backspace:long
+expect editor/editor
+ui editor field plain
+key ~backspace
+expect editor/editor
+# --- Shift: a tap takes the sentence's capital back, one capital, all capitals, none
+ui editor prose
+key ~shift
+key ~a
+ui editor text a
+key ~shift
+key ~b
+key ~c
+ui editor text aBc
+key ~shift
+key ~shift
+ui editor pill ABC
+key ~d
+key ~e
+ui editor text aBcDE
+key ~shift
+key ~f
+ui editor text aBcDEf
+# held with letters: those alone
+down ~shift
+key ~g
+key ~h
+up ~shift
+key ~i
+ui editor text aBcDEfGHi
+# --- The symbol key: for one key after a tap, or held; a second tap ends it
+ui editor prose x
+key ~symbol
+ui editor pill @#&
+key ~q
+key ~q
+ui editor text x@q
+down ~symbol
+key ~g
+key ~h
+up ~symbol
+key ~h
+ui editor text x@q>(h
+key ~symbol
+key ~symbol
+key ~q
+ui editor text x@q>(hq
+# --- Alt: Russian, with the Latin keycaps
+ui editor prose
+key ~alt
+key ~g
+key ~h
+key ~b
+key ~d
+key ~t
+key ~n
+ui editor text Привет
+key ~space
+key ~,
+key ~.
+key ~?
+ui editor text Привет_бюж
+key ~symbol
+key ~,
+key ~symbol
+key ~.
+ui editor text Привет_бюж,.
+# Held: the letter that has no key
+ui editor prose _
+key ~t:long
+key ~i:long
+key ~p:long
+key ~?:long
+key ~m:long
+ui editor text _Ёщъэъ
+down ~shift
+key ~t:long
+key ~i:long
+up ~shift
+ui editor text _ЁщъэъЁЩ
+# --- The Russian keycaps
+ui editor keycaps ru
+ui editor prose _
+key ~q
+key ~w
+key ~e
+key ~r
+key ~t
+key ~y
+key ~u
+key ~i
+key ~o
+key ~p
+key ~a
+key ~s
+key ~d
+key ~f
+key ~g
+key ~h
+key ~j
+key ~k
+key ~l
+key ~-
+key ~z
+key ~x
+key ~c
+key ~v
+key ~b
+key ~n
+key ~m
+key ~?
+key ~,
+key ~.
+ui editor text _Йцукенгшзхфывапролджячсмитьбю.
+key ~symbol
+key ~-
+key ~symbol
+key ~.
+key ~symbol
+key ~,
+ui editor text _Йцукенгшзхфывапролджячсмитьбю.?!,
+key ~alt
+key ~-
+key ~?
+ui editor text _Йцукенгшзхфывапролджячсмитьбю.?!,-?
+# --- With T9: a letter ends the word, and digits go on after it
+ui editor keycaps latin
+ui editor open
+key 4
+key 3
+key ~x
+ui editor text Hex
+# --- Enter: a new line in prose
+ui editor prose a
+key ~enter
+key ~b
+key ~backspace
+key ~backspace
+ui editor text a
+# --- Marked text gives way
+ui editor open hello_good
+key star:long
+key 1
+key left:long
+key ~z
+ui editor text helloz
+# --- A number takes no letters, its marks with the symbol key
+ui editor field number 12
+key ~a
+key ~space
+ui editor text 12
+key ~symbol
+key ~l
+ui editor text 12+
+# --- A file's name refuses FAT's marks
+ui editor field name ab
+key ~symbol
+key ~i
+key ~c
+ui editor text abc
+# --- A password
+ui editor field secret
+key ~a
+down ~shift
+key ~b
+up ~shift
+ui editor text aB

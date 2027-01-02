@@ -281,6 +281,9 @@ bool power_charge_bits(unsigned int code, enum power_charger state, uint8_t *cle
  * the E71, the S75 and the S68, charging.md facts 28-66) and the image isn't a RAM boot (D38).
  */
 bool power_charge_supported(void);
+/* Whether USB power charges too, without a USB stack's negotiation (doc/hw/sgold-s66-charging.md,
+ * "Power on the data connector"). */
+bool power_charge_usb(void);
 /* The SGOLD stock's pulse in ms (the battery row's +0x3C, doc/hw/sgold-s66-charging.md); 0 on the
    other phones. */
 unsigned int power_charge_pulse_ms(void);

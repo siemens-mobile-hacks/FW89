@@ -1316,6 +1316,21 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
   (`\ / : * ? " < > |`). Saving refuses an empty name and a name already in the folder,
   ignoring case.
 
+### Letter keyboard
+
+The SK65's letter keys type in every editor above, beside the number keys (`ui/textinput/qwerty.c`).
+The layouts are the stock's ([hw/sgold-sk65.md](../hw/sgold-sk65.md) facts 11-13).
+- *Letters* follow the editor's alphabet and its case. With T9 a letter ends the word being chosen.
+- *Shift:* a tap is one capital (`Abc`), a second all capitals (`ABC`), a third none; where a sentence
+  starts with a capital, the first tap takes that back. Held, the letters typed meanwhile are capitals.
+- *Alt:* English or Russian, for every editor until the phone restarts, as *Input language*.
+- *The symbol key:* the next key types its symbol, and the pill shows `@#&`; held, every key does.
+- *Held letter:* in Russian `е` `ё`, `ш` `щ`, `х` and `ь` `ъ`, `ж` `э`; the symbol `!` `?`.
+- *Backspace:* as Clear, but it never leaves the editor. *Enter:* a new line in prose, else it saves.
+- *Keycaps:* Settings → Keyboard → *Letter keycaps* says whether the phone has the Russian ones, whose
+  lowest row lies elsewhere: the phone can't tell. On the Latin ones Russian has `б` on the comma, `ю` on
+  the dot and `ж` on `?`, and the symbol key gives the comma and the dot.
+
 ### Folder picker
 
 `fw89_folder_pick` (`ui/sdk/folder_pick.c`) is the SDK's screen for choosing a folder,
@@ -1515,7 +1530,7 @@ setting".
 | Id | Screen | Keys |
 |---|---|---|
 | `settings-list` | Bluetooth (where supported), Appearance, Display, Sound, Apps, Storage, Keyboard, Processor, Date and time, Battery (voltage and level), Language, SIM and network (not in the SGOLD RAM image), Reset settings | Centre or 1–9 for the first nine visible rows |
-| `keyboard` | [Keypad lock](#keypad-lock), [Speed dial](#speed-dial), [Idle screen and Main menu](#idle-screen-and-main-menu-keys), [Keys](#keys) | Centre or a digit opens a page |
+| `keyboard` | [Keypad lock](#keypad-lock), [Speed dial](#speed-dial), [Idle screen and Main menu](#idle-screen-and-main-menu-keys), [Keys](#keys), on the SK65 [Letter keycaps](#letter-keyboard) | Centre or a digit opens a page; on *Letter keycaps* it changes them |
 | `bluetooth` | The radio's switch, Add device (the search), My device and the known devices. While a link is up: the device and the service, *Disconnect*, the IP addresses and, on a network link, the SSH server ([../bluetooth.md](../bluetooth.md#pair-and-select-a-service)) | Bluetooth is first on supported phones. Centre on the switch turns the radio on or off; on *Cancel*, *Disconnect* or a failed link it cancels, disconnects or retries. In the search, the left softkey stops it or searches again |
 | `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, after *Mode* the headset's *Audio codec*, which shows the codec, sample rate and bitrate while connected; the SSH server's access; the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
 | `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |

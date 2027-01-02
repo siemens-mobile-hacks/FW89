@@ -94,3 +94,20 @@ const char *input_role_name(unsigned int role);
 const char *input_type_name(unsigned int type);
 
 uint8_t input_core_role(unsigned int key);
+
+/* The SK65's letter keyboard. */
+enum {
+	INPUT_LETTER_SHIFT = 1,
+	INPUT_LETTER_ALT,
+	INPUT_LETTER_SYMBOL,
+	INPUT_LETTER_BACKSPACE = '\b',
+	INPUT_LETTER_ENTER = '\n',
+};
+bool input_has_letters(void);
+/* A key code's Latin character ('a'-'z' , . ? - and the space) or one of the above; 0 for any other
+ * key. */
+int input_letter(unsigned int key);
+/* The keycaps, which the phone can't tell: with the Russian ones some letters have other contacts
+ * (doc/hw/sgold-sk65.md fact 5). */
+bool input_letters_ru(void);
+void input_letters_set_ru(bool ru);
