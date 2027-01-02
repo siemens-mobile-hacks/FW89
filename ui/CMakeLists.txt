@@ -38,7 +38,7 @@ if(FW89_SGOLD_SHELL)
 		target_include_directories(fw89_ui PRIVATE "${FW89_ROOT}/lib/${lib}/include")
 	endforeach()
 	target_link_libraries(fw89_ui PUBLIC fw89_sdk PRIVATE fw89_sdk_impl fw89_bus fw89_ui_assets fw89_lvgl
-		fw89_text fw89_zones fw89_platform)
+		fw89_text fw89_safefile fw89_zones fw89_platform)
 	target_compile_definitions(fw89_ui PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)
 	add_dependencies(fw89_ui fw89_build_info_${FW89_BOARD})
 	return()

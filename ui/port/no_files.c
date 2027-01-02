@@ -8,7 +8,6 @@
 #include <fw89/fs.h>
 #include <fw89/system/jars.h>
 #include <platform/cpu.h>
-#include <safefile/safefile.h>
 #include <settings/settings.h>
 
 #include "sdk_port.h"
@@ -90,13 +89,6 @@ int sdk_media_call(uint16_t type, const struct mediad_msg *req, struct mediad_ms
 /* The shell sets no cap. */
 enum cpu_level cpu_max(void) {
 	return CPU_LEVEL_104M;
-}
-
-int safefile_recover(const char *path, bool (*valid)(const char *path, void *ctx), void *ctx) {
-	(void)path;
-	(void)valid;
-	(void)ctx;
-	return -ENOSYS;
 }
 
 struct ui_image *ui_java_icon(const char *path, unsigned max) {

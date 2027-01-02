@@ -53,6 +53,11 @@ void cpu_stats_snapshot(struct cpu_snapshot *out) {
 	up_irq_restore(flags);
 }
 
+/* The Settings page asks for the running clock only. */
+void cpu_stats(struct cpu_stats *out) {
+	*out = (struct cpu_stats){.max = active_clock(), .cap = active_clock()};
+}
+
 enum cpu_level cpu_max(void) {
 	return active_clock();
 }
