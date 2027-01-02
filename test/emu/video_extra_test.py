@@ -161,6 +161,8 @@ def main():
             if not sgold:
                 play('hevc.mp4', 0, 1, 'preinstalled')
                 play('nothing.mp4', -2, 0, 'closed')
+                check(term('uninstall ffmpeg', 'These use it and will be uninstalled too: Video, Extra video codecs.'),
+                      'asked: names both packages that go with FFmpeg')
                 check(term('uninstall ffmpeg-extra', 'ffmpeg-extra uninstalled'), 'uninstalled')
             play('h264.mp4', 0, 1, 'missing')
             play('ac3.mkv', 0, 0, 'missing', 'no-sound')
