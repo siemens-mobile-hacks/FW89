@@ -585,6 +585,25 @@ static bool renamed(fw89_screen *s, const char *text, const char **why, void *co
 	return true;
 }
 
+/* Out of Music's queue, as a song of its library or as a file that was opened (their numbers come
+   after the library's songs). */
+static void dequeue(const char *path) {
+	uint32_t ids[16], song = fw89_media_find_song_by_path(path);
+	uint32_t songs = fw89_media_view_count(FW89_MEDIA_VIEW_SONGS, FW89_MEDIA_NONE);
+	char other[PATH_MAX_LEN];
+	/* From the end: a place that is left doesn't move the ones before it. */
+	for (uint32_t end = fw89_media_view_count(FW89_MEDIA_VIEW_QUEUE, FW89_MEDIA_NONE); end > 0;) {
+		uint32_t from = end > 16 ? end - 16 : 0;
+		uint32_t n = fw89_media_view_get_ids(FW89_MEDIA_VIEW_QUEUE, FW89_MEDIA_NONE, from, ids, end - from);
+		for (uint32_t i = n; i-- > 0;)
+			if (ids[i] == song ||
+			        (ids[i] >= songs && fw89_media_get_song_path(ids[i], other, sizeof(other)) >= 0 &&
+			                !strcmp(other, path)))
+				fw89_media_queue_remove(from + i);
+		end = from;
+	}
+}
+
 static void deleted(fw89_screen *s, bool left) {
 	(void)s;
 	if (!left)
@@ -593,6 +612,7 @@ static void deleted(fw89_screen *s, bool left) {
 		fw89_error_show(fw89_tr("files.cant_delete"));
 	} else {
 		fw89_toast_show(fw89_tr("files.deleted"), FW89_ICON_TRASH);
+		dequeue(g.target);
 		fw89_media_rescan(); /* Music lists recordings too */
 	}
 	reload(NULL);

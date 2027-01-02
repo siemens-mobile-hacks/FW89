@@ -512,6 +512,20 @@ static void test_sender(struct music *m) {
 	CHECK(screens("now-playing", "library"));
 }
 
+/* The card was out: a queue without an open track is paused, and its place is mediad's. */
+static void test_no_track(void) {
+	const struct fw89_media_now_playing was = queue_now;
+	queue_now.state = FW89_PLAYBACK_PAUSED;
+	queue_now.position_ms = 73000;
+	queue_now.queue_length = 1;
+	fw89_app_music.open(&the_app, "now-playing");
+	media();
+	playback(0, FW89_PLAYBACK_PAUSED, 0);
+	fw89_screen_rebuild(the_app.top);
+	CHECK(strstr(drawn, "1:13|"));
+	queue_now = was;
+}
+
 int main(void) {
 	CHECK(fw89_app_music.create(&the_app) == 0);
 	struct music *m = the_app.data;
@@ -560,6 +574,7 @@ int main(void) {
 	CHECK(elapsed(m) == 20);
 	test_switching(m);
 	test_equalizer(m);
+	test_no_track();
 	test_sender(m);
 
 	/* Closed: what plays stops, whatever the last report said. */

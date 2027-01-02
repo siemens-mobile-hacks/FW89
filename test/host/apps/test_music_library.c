@@ -30,6 +30,7 @@ static unsigned old_file_lookups;
 static uint32_t queue_ids[4];
 static uint32_t queue_len;
 static unsigned focus;
+static uint32_t many; /* songs, for the pages and the scan */
 static const char *file; /* the path of an opened file, numbered OPENED */
 #define OPENED UINT32_C(0x80000001)
 
@@ -40,6 +41,8 @@ static bool top(int view) {
 uint32_t fw89_media_view_count(enum fw89_media_view view, uint32_t parent) {
 	if (view == FW89_MEDIA_VIEW_QUEUE)
 		return queue_len;
+	if (view == FW89_MEDIA_VIEW_SONGS && many)
+		return many;
 	return top(view) ? n_groups : parent < n_groups ? 1 : 0;
 }
 
@@ -182,7 +185,7 @@ static char asked_name[64];
 void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
 	(void)s;
 	asked = *d;
-	snprintf(asked_name, sizeof(asked_name), "%s", d->subject);
+	snprintf(asked_name, sizeof(asked_name), "%s", d->subject ? d->subject : "");
 }
 const char *fw89_media_format_name(enum fw89_media_format format) {
 	(void)format;
@@ -206,8 +209,9 @@ int fw89_media_play_view(enum fw89_media_view view, uint32_t parent, uint32_t in
 	CHECK(index == (view == FW89_MEDIA_VIEW_SONGS ? focus : 0)); /* one song in each group */
 	return 0;
 }
+static struct fw89_media_library_status scan;
 int fw89_media_get_library_status(struct fw89_media_library_status *out) {
-	memset(out, 0, sizeof(*out));
+	*out = scan;
 	return 0;
 }
 bool fw89_device_has_card_slot(void) {
@@ -219,6 +223,14 @@ void fw89_list_enable_digit_shortcuts(fw89_screen *s) {
 unsigned fw89_list_focused_row(fw89_screen *s) {
 	(void)s;
 	return focus;
+}
+void fw89_list_set_focused_row(fw89_screen *s, unsigned row) {
+	(void)s;
+	focus = row;
+}
+static int screen_w = 132, screen_h = 176;
+int fw89_theme_size(enum fw89_size size) {
+	return size == FW89_SIZE_SCREEN_W ? screen_w : screen_h;
 }
 const char *fw89_trn(const char *key, long n, char *buf, size_t len) {
 	snprintf(buf, len, "%ld %s", n, key);
@@ -348,9 +360,17 @@ static void test_stale_queue_row(struct music *m) {
 	key(FW89_KEY_ROLE_SOFT_LEFT);
 	CHECK(!strcmp(sheet_items, "music.play|music.remove|music.clear_queue|music.song_info|"));
 	sheet_chosen(queue, 0);
+	/* The whole queue goes only after a question. */
+	asked = (struct fw89_dialog){0};
 	sheet_chosen(queue, 2);
+	CHECK(was_done("jump:0 ") && asked.answered && !strcmp(asked.title, "music.clear_ask"));
+	if (asked.answered) {
+		asked.answered(queue, false);
+		CHECK(was_done(""));
+		asked.answered(queue, true);
+	}
 	sheet_chosen(queue, 1);
-	CHECK(was_done("jump:0 clear dequeue:0 "));
+	CHECK(was_done("clear dequeue:0 "));
 	m->now.queue_length = queue_len = 0;
 	fw89_screen_pop(queue);
 }
@@ -493,6 +513,62 @@ static void test_delete(struct music *m, const char *dir) {
 	rmdir(dir);
 }
 
+static unsigned turn(uint8_t role, uint8_t repeats, unsigned from) {
+	const struct fw89_key k = {.type = repeats ? FW89_KEY_REPEAT : FW89_KEY_PRESS, .role = role, .repeat_count = repeats};
+	focus = from;
+	CHECK(the_app.top->def->key(the_app.top, &k));
+	return focus;
+}
+
+/* Left and Right turn pages of the rows that fit, and stop at the ends. */
+static void test_pages(struct music *m) {
+	static const uint32_t ids[] = {0, 1, 2, 3};
+	library(N, ids);
+	many = 1000;
+	music_push_view(&the_app, FW89_MEDIA_VIEW_SONGS, FW89_MEDIA_NONE, "x");
+	CHECK(turn(FW89_KEY_ROLE_RIGHT, 0, 0) == 4 && turn(FW89_KEY_ROLE_LEFT, 0, 10) == 6);
+	CHECK(turn(FW89_KEY_ROLE_LEFT, 0, 2) == 0 && turn(FW89_KEY_ROLE_RIGHT, 0, 997) == 999);
+	CHECK(turn(FW89_KEY_ROLE_RIGHT, 19, 0) == 4 && turn(FW89_KEY_ROLE_RIGHT, 20, 0) == 20);
+	screen_w = 240, screen_h = 320;
+	CHECK(turn(FW89_KEY_ROLE_RIGHT, 0, 0) == 5);
+	screen_w = screen_h = 130;
+	CHECK(turn(FW89_KEY_ROLE_RIGHT, 0, 0) == 3);
+	screen_w = 132, screen_h = 176;
+	fw89_screen_pop(the_app.top);
+	many = 0;
+	/* Rows with one line: half as many again. */
+	music_push_view(&the_app, FW89_MEDIA_VIEW_GENRES, FW89_MEDIA_NONE, "x");
+	CHECK(turn(FW89_KEY_ROLE_RIGHT, 0, 0) == 3);
+	n_groups = 0;
+	const struct fw89_key right = {.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_RIGHT};
+	CHECK(!the_app.top->def->key(the_app.top, &right));
+	fw89_screen_pop(the_app.top);
+	m->now.queue_length = 12;
+	fw89_screen_push(&the_app, &music_queue_def, NULL);
+	CHECK(turn(FW89_KEY_ROLE_RIGHT, 0, 6) == 10);
+	fw89_screen_pop(the_app.top);
+	m->now.queue_length = 0;
+	focus = 0;
+}
+
+/* A first scan says how many songs it has found, as it goes on. */
+static void test_scan(struct music *m) {
+	n_groups = 0;
+	scan.scanning = true;
+	fw89_screen_push(&the_app, &music_library_def, NULL);
+	m->front = the_app.top;
+	m->front_kind = MK_LIBRARY;
+	CHECK(!strcmp(empty_line, "music.scanning") && !empty_hint[0] && m->scan_timer);
+	scan.song_count = 640;
+	fire_timers();
+	CHECK(!strcmp(empty_hint, "640 music.songs_n") && m->scan_timer);
+	scan.scanning = false;
+	fire_timers();
+	CHECK(!strcmp(empty_line, "music.no_music") && !m->scan_timer);
+	m->front = NULL;
+	fw89_screen_pop(the_app.top);
+}
+
 int main(int argc, char **argv) {
 	static struct music m;
 	m.app = &the_app;
@@ -502,6 +578,8 @@ int main(int argc, char **argv) {
 	test_stale_queue_row(&m);
 	test_groups();
 	test_song(&m);
+	test_pages(&m);
+	test_scan(&m);
 	test_delete(&m, argc > 1 ? argv[1] : "work-music_library");
 	return failures ? 1 : 0;
 }

@@ -125,7 +125,7 @@ struct fw89_media_group {
 #define FW89_STRUCT_V_MEDIA_LIBRARY_STATUS 1
 struct fw89_media_library_status {
 	uint32_t library_version; /* changes with every new library */
-	uint32_t song_count;
+	uint32_t song_count;      /* while a scan fills an empty library: those found so far */
 	bool scanning;
 };
 

@@ -118,8 +118,8 @@ int fw89_media_get_library_status(struct fw89_media_library_status *out) {
 	if (err)
 		return err;
 	out->library_version = r.u.status.generation;
-	out->song_count = r.u.status.tracks;
 	out->scanning = r.u.status.scanning;
+	out->song_count = r.u.status.tracks || !out->scanning ? r.u.status.tracks : r.u.status.scanned;
 	return 0;
 }
 

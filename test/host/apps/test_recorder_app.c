@@ -209,6 +209,35 @@ static void list(fw89_screen *s, unsigned count, int kind, fw89_row_callback row
 #define FW89_FOLDER_CARD "card"
 #define FW89_FOLDER_PHONE "data"
 static unsigned rescans;
+/* Music's queue: two songs of its library, the recording as a song and as an opened file. */
+#define RECORDED 7u
+#define OPENED   UINT32_C(0x80000001)
+static uint32_t queue[24];
+static uint32_t queued;
+static const char *deleted_path = "";
+uint32_t fw89_media_view_count(enum fw89_media_view view, uint32_t parent) {
+	(void)parent;
+	return view == FW89_MEDIA_VIEW_QUEUE ? queued : 100;
+}
+uint32_t fw89_media_view_get_ids(
+        enum fw89_media_view view, uint32_t parent, uint32_t offset, uint32_t *ids, uint32_t n) {
+	(void)parent;
+	uint32_t got = 0;
+	for (; view == FW89_MEDIA_VIEW_QUEUE && got < n && offset + got < queued; got++)
+		ids[got] = queue[offset + got];
+	return got;
+}
+uint32_t fw89_media_find_song_by_path(const char *path) {
+	return strcmp(path, deleted_path) ? FW89_MEDIA_NONE : RECORDED;
+}
+int fw89_media_get_song_path(uint32_t id, char *buf, size_t len) {
+	return snprintf(buf, len, "%s", id == OPENED ? deleted_path : "card/other.mp3");
+}
+int fw89_media_queue_remove(uint32_t pos) {
+	queued--;
+	memmove(queue + pos, queue + pos + 1, (queued - pos) * sizeof(queue[0]));
+	return 0;
+}
 
 int fw89_media_rescan(void) {
 	rescans++;
@@ -349,10 +378,19 @@ static void test_delete(void) {
 	CHECK(rescans == 0);
 	int fd = open(g.target, O_CREAT | O_WRONLY, 0644);
 	CHECK(fd >= 0 && close(fd) == 0);
+	deleted_path = g.target;
+	queued = 20;
+	for (uint32_t i = 0; i < queued; i++)
+		queue[i] = i == 1 || i == 19 ? RECORDED : i == 4 ? OPENED : i + 20;
 	deleted(g.list, false);
-	CHECK(access(g.target, F_OK) == 0 && rescans == 0);
+	CHECK(access(g.target, F_OK) == 0 && rescans == 0 && queued == 20);
 	deleted(g.list, true);
 	CHECK(access(g.target, F_OK) < 0 && rescans == 1);
+	CHECK(queued == 17);
+	for (uint32_t i = 0; i < queued; i++)
+		CHECK(queue[i] != RECORDED && queue[i] != OPENED);
+	deleted_path = "";
+	queued = 0;
 }
 
 /* The recordings whose WAVE format is tag: 1 PCM, 0x11 IMA ADPCM. */

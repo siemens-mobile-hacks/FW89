@@ -58,6 +58,7 @@ struct music {
 	int eq_before;   /* the preset before the equalizer screen tried others */
 	bool eq_trial;   /* it isn't confirmed yet: leaving the screen brings eq_before back */
 	char *target;    /* the file that the question on screen is about */
+	int scan_timer;  /* shows how many songs a first scan has found, or 0 */
 	/* Left or right held on Now playing: its role while down, and whether the hold is scrubbing
 	   (the shown position is scrub_ms; the release seeks there instead of changing the song). */
 	uint8_t lr_role;
