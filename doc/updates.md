@@ -3,7 +3,8 @@
 FW89 installs firmware updates by itself from an `.upd89` file: on the EL71, E71, S75, S68 and C81 from an
 installed image and from a RAM boot, on the SGOLD phones from an installed image ([SGOLD](#sgold)). Opening one in Files shows its name, version, size and
 description; **Install** ends FW89 and starts the updater, which writes the flash and restarts the
-phone. Installing by cable is in [install.md](install.md).
+phone. If the firmware's SDK is older than the phone's, the question begins with a warning: apps made for the newer
+firmware don't open until the phone is updated again. Installing by cable is in [install.md](install.md).
 
 ## The file
 
@@ -15,6 +16,7 @@ Name: FW89
 Version: 0.6.0
 Description: What is new.
 Description: A second line.
+SDK: 1.2
 Image: 240x320
 File: 0x80000 00080000.bin
 ```
@@ -23,6 +25,7 @@ File: 0x80000 00080000.bin
 |---|---|
 | `Name`, `Version` | one line each, required; at most 63 and 31 bytes |
 | `Description` | any number of lines, at most 511 bytes together |
+| `SDK` | the version of the firmware's SDK; the packers take it from the tree. Firmware without the line is taken to be older than any that knows the key |
 | `Image` | the image ids (`240x320`, `132x176`) or phones (`el71`) it is for; without it the firmware's header alone decides |
 | `Layout` | the flash layouts of the SGOLD phones it is for, any number of lines or names ([SGOLD](#sgold)). An SGOLD phone refuses a file without its layout, the other phones one that has the key |
 | `File` | the offset from the flash's start, then the member's name; 1 to 16 of them |

@@ -236,6 +236,8 @@ static int parse(struct upd89 *u, const struct zip *z, char *text) {
 			ok = !u->version[0] && append(u->version, sizeof(u->version), "", value);
 		else if (!strcasecmp(key, "Description"))
 			ok = append(u->description, sizeof(u->description), "\n", value);
+		else if (!strcasecmp(key, "SDK"))
+			ok = !u->sdk[0] && append(u->sdk, sizeof(u->sdk), "", value);
 		else if (!strcasecmp(key, "Image"))
 			ok = append(u->images, sizeof(u->images), " ", value);
 		else if (!strcasecmp(key, "Layout"))

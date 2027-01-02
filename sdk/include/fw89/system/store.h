@@ -139,8 +139,9 @@ int fw89_store_install(const char *path, char *why, size_t len);
  * its bundle's libraries nothing else uses). */
 int fw89_store_uninstall(const char *name, char *why, size_t len);
 /* What an uninstall of library NAME, or of a package NAME of libraries only, would leave without
- * it: how many modules, their packages whole, and in LIST their apps' names, "A, B, C". 0 for
- * anything else. FW89_STORE_JOB_UNINSTALL_USERS uninstalls them with it. UI thread. */
+ * it: how many modules, their packages whole, and in LIST the names of their apps and of packages
+ * without one, "A, B, C". 0 for anything else. FW89_STORE_JOB_UNINSTALL_USERS uninstalls them with
+ * it. UI thread. */
 unsigned fw89_store_users(const char *name, char *list, size_t len);
 /* The text of the question before an uninstall of NAME: those users and what is closed first.
  * Returns fw89_store_users'. */

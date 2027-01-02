@@ -44,6 +44,7 @@ struct upd89 {
 	char name[64];
 	char version[32];
 	char description[512];
+	char sdk[12]; /* the firmware's SDK, "1.2"; empty: from before the files said it */
 	char images[64]; /* the image ids it is for, separated by spaces; empty: not said */
 	char layouts[64]; /* the flash layouts it is for, as images; empty: for phones with one only */
 	unsigned nfiles;

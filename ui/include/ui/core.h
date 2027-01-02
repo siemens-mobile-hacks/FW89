@@ -442,6 +442,7 @@ struct fw89_screen {
 	/* Overlay */
 	unsigned press; /* ui_appmgr_presses() at its last key press */
 	enum ui_overlay ov;
+	bool ov_stays; /* END leaves it open (fw89_overlay_stay) */
 	struct ui_sheet sheet;
 	struct ui_dialog_state dialog;
 	struct ui_progress_state progress;

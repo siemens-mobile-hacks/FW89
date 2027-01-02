@@ -92,7 +92,7 @@ def make(path, out):
              sgold2(core, packages, SGOLD2[platform], firmware[-1][0] + len(firmware[-1][1])))
     for phones, parts, layouts in files:
         name = out / f'FW89-{version}_{phones}_with_apps.upd89'
-        upd89.pack(name, 'FW89', version, TEXT, [], firmware + parts, layouts)
+        upd89.pack(name, 'FW89', version, TEXT, [], firmware + parts, layouts, release['sdk'])
         print(f'{name}: {name.stat().st_size} bytes')
 
 

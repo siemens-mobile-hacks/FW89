@@ -2594,15 +2594,24 @@ unsigned fw89_store_users(const char *arg, char *list, size_t len) {
 	if (!enter())
 		return 0;
 	n = users_of(arg, m, CLOSE_MAX);
-	/* The apps, by the name the user knows; the libraries only when nothing else is among them. */
-	for (unsigned pass = 0; pass < 2 && !k; pass++)
-		for (unsigned i = 0; i < n; i++) {
-			if ((m[i]->kind == FW89_MODULE_LIBRARY) != (pass == 1))
-				continue;
-			const char *shown = shown_name(m[i]->name), *title = module_title(m[i]);
-			snprintf(names[k++], sizeof(names[0]), "%s",
-			        shown == m[i]->name && title ? title : shown);
-		}
+	/* The apps, by the name the user knows, then the packages without one. */
+	for (unsigned i = 0; i < n; i++) {
+		if (m[i]->kind == FW89_MODULE_LIBRARY)
+			continue;
+		const char *shown = shown_name(m[i]->name), *title = module_title(m[i]);
+		snprintf(names[k++], sizeof(names[0]), "%s",
+		        shown == m[i]->name && title ? title : shown);
+	}
+	for (unsigned i = 0; i < n; i++) {
+		bool named = false;
+		for (unsigned j = 0; j < n && !named; j++)
+			named = (j < i || m[j]->kind != FW89_MODULE_LIBRARY) &&
+			        !strcmp(m[j]->bundle, m[i]->bundle);
+		if (named)
+			continue;
+		const char *title = package_title(m[i]->bundle);
+		snprintf(names[k++], sizeof(names[0]), "%s", title ? title : m[i]->bundle);
+	}
 	unlock();
 	name_list(names[0], k, sizeof(names[0]), false, list, len);
 	return n;
