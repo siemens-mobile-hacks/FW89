@@ -75,6 +75,9 @@ int fw89_java_get_status(struct fw89_java_status *out);
  * into buf and returns their number; 0 when nothing is waiting.
  */
 int fw89_java_read_output(char *buf, size_t len);
+/* What the MIDlet asks the phone to open (platformRequest), once, when the user agrees: an http or
+   https address, or "tel:" and a number. False when it asks for nothing. Also after it has ended. */
+bool fw89_java_take_link(char *url, size_t len);
 /*
  * The MIDlet's frame: the screen's size, the pixels a MIDlet last flushed, in javad's buffer
  * (its pixel format is the firmware's business: doc/decisions.md D88). fw89_java_has_frame()

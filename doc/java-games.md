@@ -19,7 +19,7 @@ at once, and the file you installed it from stays where it is. **Run** starts it
 - The installed version is deleted only once the new one is there whole. If the power goes while
   the two change places, the old one can be in Apps as "Chess (2)"; installing again puts it right.
 - A game that is running is closed first.
-- **Several at once:** mark them (`#`), then Options → Install. A `.jad` marked together with its
+- **Several at once:** mark them (`0`), then Options → Install. A `.jad` marked together with its
   `.jar` counts as one with it. What can't be installed stays marked.
 
 Install isn't offered in the folders where Apps finds games already.

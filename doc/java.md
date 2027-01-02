@@ -327,9 +327,17 @@ wait: unblocking a thread twice corrupts the VM's list.
   Down scroll it), the timeout doesn't count. More lenient than MIDP: every negative timeout is
   `FOREVER`, and 0 is allowed.
 - **A text box** moves its caret by lines with Up and Down. `UNEDITABLE` text starts at its first line
-  and scrolls. A password shows stars, but for the letter being chosen. `#` changes between small
-  letters, capitals and digits; while it isn't small letters, a line above the soft keys says "Abc"
-  or "123", for a password too.
+  and scrolls. A password shows stars, but for the letter being chosen. Its keys are the phone's
+  editor's as far as they fit:
+  - `#` goes from small letters to one capital, to digits and back; right after a capital letter, to
+    capitals and back. The line above the soft keys says which ("Abc", "ABC", "123"), for a password
+    too.
+  - `*` gives a sign; each further press the next one of those that the line shows then.
+  - A held digit gives itself, a held `0` at the start of a phone number `+`.
+  - The letters are Russian while that is the phone's input language (`fw89.input`), but for
+    addresses and passwords.
+  - Clear, the right soft key, deletes the letter before the caret while there is one and the MIDlet
+    has a box of its own up. Its command that leaves is in the left soft key's menu meanwhile.
 - **A form's text field** is a framed line with the end of its text. It is edited in a text box of
   its own: OK (left) returns to the form, Clear (right) deletes the letter before the caret.
 - **The library's own soft keys** ("Menu", "OK", "Clear") follow the phone's language.
@@ -340,6 +348,20 @@ wait: unblocking a thread twice corrupts the VM's list.
   command that leaves; in the menu the right one closes it. A canvas without commands gets the soft
   keys' presses, repeats and releases. A soft key whose hold is set in Settings → Keyboard → Keys
   ([ui/README.md](ui/README.md#keys)) gives it a short press when it is let go, and nothing when held.
+
+### platformRequest
+
+`MIDlet.platformRequest` (and Siemens' static one) opens two kinds of address, each after a question
+to the user, while the MIDlet goes on:
+
+- `http:` and `https:` in Agave, when it is installed.
+- `tel:` in the dialler, with the number typed but not called. Separators and parameters (`;ext=`)
+  are left out.
+
+It returns `false`, since the MIDlet needn't end first; one that ends at once is asked about all the
+same. Anything else, a web address without the browser included, throws `ConnectionNotFoundException`.
+Nothing tells the MIDlet what the user answered. `java_link_set()` (`runpath.c`) checks the address and
+keeps the last one until the app `apps/j2me` takes it.
 
 ### Stopping a program
 
@@ -605,7 +627,9 @@ Each suite has a "Centre on screen" option: Options in the Java list, or
 
 A full frame decides rather than everything drawn, because sprites leave the screen, backgrounds
 scroll past it and the commands' menu over a canvas spans more than the game. The first frame alone
-won't do either: it is often a logo smaller than the game.
+won't do either: it is often a logo smaller than the game. Drawing that the library does for the
+MIDlet doesn't count: a `GameCanvas` whose own `paint` puts its buffer on the screen says nothing
+about the game's size.
 
 javad draws the window (`java_frame_window`, `frame.c`): outside it the frame stays black. Keys
 carry no position and FW89's phones have no pointer, so input needs no mapping. The commands' menu
@@ -1168,9 +1192,14 @@ read, and shows no part of it before.
 **The folders decide.** A thread at a priority below everything else walks them and compares path,
 size and time of each `.jar` and `.jad` with the list. FAT and the phone's own files don't give a
 folder a new time when something in it changes, so nothing less would do. Only what differs has its
-`.jad` read. A `.jad` or jar with a time within 4 s of its reading, in the future or before 2000 (a
-clock that isn't set) is read again at every check: the next change could leave the same size and
-time. A folder that can't be read, or a card that goes during the walk, changes nothing.
+`.jad` read, and the manifest of a jar whose `.jad` gives no `MIDlet-Name`. A `.jad` or jar with a
+time within 4 s of its reading, in the future or before 2000 (a clock that isn't set) is read again
+at every check: the next change could leave the same size and time. A folder that can't be read, or
+a card that goes during the walk, changes nothing.
+
+**Names from manifests come after the list.** A manifest has to be unpacked, so a list with new jars is
+there at once under their files' names, and the names follow in growing batches. They are kept
+in the list's files: no jar is opened again for its name until it changes.
 
 The thread checks at the start, when a card comes, each time Apps comes to the front, and when files
 changed: a PC's changes over USB (`STORAGED_EVT_FILES`), `path_changed()` (`path/changed.h`) from
@@ -1184,6 +1213,13 @@ A program's options and record stores are kept under its jar's file name, so two
 share them, wherever they are. `java_data_path()` names those files; uninstalling
 (`apps/apps/uninstall.c`) deletes them unless another program uses them. A program that runs is
 stopped first; one that doesn't stop (`FW89_JAVA_STUCK`) isn't deleted.
+
+**A program on the card** ends when the card goes, with a message: it could load nothing more from its
+jar.
+
+**A MIDlet that ends before it drew anything** (`apps/j2me/j2me.c`) gets one sentence: the jar is
+damaged, has no MIDlet, or the program stopped because of an error. What it printed, its trace for
+example, is behind *Details*.
 
 **Installing** from Files is `apps/files/jarinst.c`, a job on the thread of the file operations
 (`fop_start_work`), with the questions in `install.c`. `jar_suite()` reads the name, vendor and
@@ -1258,7 +1294,7 @@ screen back. The switcher shows the running suite's `MIDlet-Name`.
 | ctest `apps.java_uninstall` | finding and naming the jars; what an uninstall deletes, keeps and reports |
 | ctest `apps.jarinst` | installing: folders and file names, replacing, jars that can't be installed, several, and every call that changes the disk failing, alone and with all after it |
 | ctest `ui.files_install.*` | Install in Files: the place, the questions, replacing a running program, errors, several |
-| ctest `apps.jars` | the list: there at once after a start, every kind of change, damaged files, cards that change or go, folders that can't be read |
+| ctest `apps.jars` | the list: there at once after a start, names from manifests after it and each read once, every kind of change, damaged files, cards that change or go, folders that can't be read |
 | ctest `apps.jar_icons` | the kept icons: there after a start without a jar being read, one write for many, changed jars and `.jad`s, every byte of the table damaged, cut files, an old version, no room, a read-only drive, the oldest of 97 going, uninstalled programs, cards |
 | ctest `ui.apps.*` | the list with FW89's apps, options, information, uninstalling, the card pulled |
 | ctest `ui.j2me_output.*` | the output screen of a CLDC program while it runs and after its end, and the question before another one starts, with javad and a model of the VM |

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Apps (D111): the installed UI apps but the hidden ones (FW89_HIDDEN_IN_MENU) and the Java programs of
- * the phone and the card, by name, from the menu's key 7; and with "manage" (Settings → Apps)
- * every installed package as one entry, and what several of them share: name, version, size, parts, RAM
+ * the phone and the card, by name, from the menu's key 7 ("programs"); and with "manage" (Settings →
+ * Apps) every installed package as one entry, and what several of them share: name, version, size, parts, RAM
  * in use, state, dependencies, and Uninstall. Rows show the friendly name (FW89_TITLE, English), else the name.
  */
 #include <fw89/system/app.h>
@@ -98,7 +98,7 @@ static void packages_build(fw89_screen *s) {
 		free(l->p);
 		l->n = fw89_store_packages(&l->p);
 	}
-	fw89_screen_set_title(s, fw89_tr("settings.apps"));
+	fw89_screen_set_title(s, fw89_tr("apps.packages"));
 	if (l->n > 0)
 		fw89_screen_set_list(s, (unsigned)l->n, FW89_ROW_DOUBLE, packages_row, 0);
 	else if (job)
@@ -539,6 +539,8 @@ static int apps_create(fw89_app *app) {
 static void apps_open(fw89_app *app, const char *arg) {
 	if (!strcmp(arg, "manage"))
 		push_packages(app);
+	else if (!strcmp(arg, "programs"))
+		fw89_screen_pop_to(g.screen);
 }
 
 static void apps_destroy(fw89_app *app) {

@@ -129,7 +129,8 @@ bool jar_describe(struct java_jar *j, const char *path, const char *jad) {
 		jad = beside;
 	}
 	read_jad(j, jad);
-	if (!j->title[0])
+	j->titled = j->title[0];
+	if (!j->titled)
 		strcpy(j->title, j->name);
 	return true;
 }

@@ -89,3 +89,52 @@ text math
 key soft_right
 wait 300
 expect home
+# A MIDlet that ends before it drew: why, and what it printed behind Details.
+ui j2me open {root}/test/java/missing.jar
+wait 3000
+wait 100
+shot crashed
+text FW89 Missing
+key soft_left
+shot crashed-details
+key soft_right
+text @j2me.crashed
+key soft_right
+wait 300
+expect home
+ui j2me open /card/damaged.jar
+wait 3000
+wait 100
+text @files.err_jar
+key soft_right
+wait 300
+# What a MIDlet wants opened is asked about, one after the other.
+ui j2me open /card/links.jar
+wait 3000
+wait 100
+text @j2me.dial_title
+text +15550100
+shot dialler
+key soft_right
+wait 1000
+wait 100
+text @j2me.link_title
+shot web
+key soft_right
+wait 100
+# The card goes: so does the program that runs from it.
+status card=0
+wait 1000
+wait 100
+expect home+error
+shot card-out
+key soft_right
+# Open: the number is typed in the dialler, and not called.
+status card=1
+ui j2me open /card/links.jar
+wait 3000
+wait 100
+key soft_left
+wait 300
+expect dial
+shot dialled

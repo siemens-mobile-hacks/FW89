@@ -139,6 +139,40 @@ static int left_queues(const char *prefix) {
 	return n;
 }
 
+static bool opens(const char *url, const char *as) {
+	char out[JAVA_PATH_MAX + 1] = "";
+	return java_link_set(url) == 0 && java_link_take(out, sizeof(out)) && !strcmp(out, as) &&
+	       !java_link_take(out, sizeof(out));
+}
+
+static void links(void) {
+	char out[JAVA_PATH_MAX + 1], longest[JAVA_PATH_MAX + 2];
+	CHECK(opens("tel:+7 (495) 555-01-00;ext=1", "tel:+74955550100"));
+	CHECK(opens("TEL:*100#", "tel:*100#"));
+	CHECK(opens("tel:5550100p12", "tel:5550100p12"));
+	CHECK_INT(java_link_set("tel:"), -EINVAL);
+	CHECK_INT(java_link_set("tel:12x"), -EINVAL);
+	CHECK_INT(java_link_set("tel:1+2"), -EINVAL);
+	CHECK_INT(java_link_set("http://a.b/"), -EINVAL); /* no browser */
+	java_locale_set((struct java_locale){.browser = true});
+	CHECK(opens("http://a.b/?c=d", "http://a.b/?c=d") && opens("HTTPS://a.b", "HTTPS://a.b"));
+	CHECK_INT(java_link_set("http://"), -EINVAL);
+	CHECK_INT(java_link_set("http://a b/"), -EINVAL);
+	CHECK_INT(java_link_set("file:///data/x"), -EINVAL);
+	CHECK_INT(java_link_set("sms:5550100"), -EINVAL);
+	memset(longest, 'a', sizeof(longest) - 1);
+	memcpy(longest, "http://", 7);
+	longest[sizeof(longest) - 1] = 0;
+	CHECK_INT(java_link_set(longest), -EINVAL);
+	/* Another run doesn't get what the last one asked for. */
+	CHECK_INT(java_link_set("tel:1"), 0);
+	java_run_jar_set("/data/Java/a.jar");
+	CHECK(!java_link_take(out, sizeof(out)));
+	CHECK_INT(java_link_set("tel:2"), 0);
+	java_run_jar_set("");
+	CHECK(java_link_take(out, sizeof(out)));
+}
+
 int main(void) {
 	char prefix[24];
 	struct bus_msg reply;
@@ -276,6 +310,7 @@ int main(void) {
 	CHECK_INT(st.state, JAVA_RUNNING);
 	n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_STOP, NULL, 0, &reply, 5000);
 	CHECK(n >= 0 && reply.h.status == 0);
+	links();
 	bus_close(b);
 	/* Its queues go with it: none of this test's are left in /dev/mqueue. */
 	CHECK_INT(javad_stop(), 0);

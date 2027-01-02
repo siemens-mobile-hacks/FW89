@@ -1340,6 +1340,10 @@ int fop_bring(fop *op, const char *src, const char *dst) {
 	if (stat(src, &st) != 0)
 		return -errno;
 	op->made = false;
+	/* One of the files of the entry that fop_at() counted. */
+	pthread_mutex_lock(&op->lock);
+	op->p.index--;
+	pthread_mutex_unlock(&op->lock);
 	int err = copy_file(op, src, dst, &st);
 	if (err && op->made)
 		unlink(dst);

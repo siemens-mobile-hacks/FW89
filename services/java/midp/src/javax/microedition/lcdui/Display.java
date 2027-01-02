@@ -135,6 +135,14 @@ public class Display {
 		g.tracker = centring == Centre.AUTO ? this : null;
 	}
 
+	/* A GameCanvas' buffer, as large as the canvas whatever the game drew into it: no full frame. */
+	public static void drawBuffer(Graphics g, Image buffer) {
+		Display tracker = g.tracker;
+		g.tracker = null;
+		g.drawImage(buffer, 0, 0, Graphics.TOP | Graphics.LEFT);
+		g.tracker = tracker;
+	}
+
 	/* The size of the window: the canvas's, the game's found so far, or the screen's. */
 	private int windowWidth(boolean canvas) {
 		return !canvas ? sw : centring == Centre.AUTO && gameW > 0 ? gameW : cw;
@@ -928,13 +936,7 @@ public class Display {
 
 	/* The chrome of a Screen: its soft keys' labels at the bottom of the screen buffer. */
 	void drawSoftkeys(Graphics g, Displayable d) {
-		Vector commands = d.softCommands();
-		int n = commands.size();
-		String left = n > 0 ? d.leftLabel() : null, right = null;
-		if (n > 1) {
-			Command c = d.rightCommand();
-			right = c == null ? null : c.label;
-		}
+		String left = d.softCommands().size() > 0 ? d.leftLabel() : null, right = d.rightLabel();
 		Font f = Font.getDefaultFont();
 		int y = sh - f.getHeight();
 		g.setColor(0xe0e0e0);

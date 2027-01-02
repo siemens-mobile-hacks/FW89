@@ -417,8 +417,8 @@ static int read_info(const char *path, const char *jad, bool check, struct jar_i
 	return err;
 }
 
-void jar_info(const char *path, const char *jad, struct jar_info *out) {
-	read_info(path, jad, false, out);
+int jar_info(const char *path, const char *jad, struct jar_info *out) {
+	return read_info(path, jad, false, out);
 }
 
 int jar_suite(const char *path, const char *jad, struct jar_info *out) {

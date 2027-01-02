@@ -41,6 +41,7 @@
  *   JAVA_EVT_STATE   struct java_status: the VM started, exited or failed
  *   JAVA_EVT_FRAME   a MIDlet put a new frame in the frame buffer (java_frame_take); at most one
  *                    waits for the UI at a time (java_frame_announce)
+ *   JAVA_EVT_LINK    the program wants something opened (java_link_take)
  *
  * Console: "fw89 java run JAR MAIN", "fw89 java stop", "fw89 java status" and "fw89 java
  * output" (drains the buffer); javad logs "javad: ..." lines.
@@ -190,9 +191,16 @@ void java_run_jar_set(const char *path);
    them with each run. */
 struct java_locale {
 	bool russian, h12;
+	bool russian_input; /* the editors' letters: the property fw89.input */
+	bool browser;       /* there is one for java_link_set() */
 };
 void java_locale_set(struct java_locale l);
 struct java_locale java_locale_get(void);
+/* What the running program asks the phone to open (MIDlet.platformRequest), in place of what nobody
+   took yet: an http(s) address, or "tel:" and a number, which becomes the characters that are dialled.
+   0, or -EINVAL for anything else. java_link_take(): false when there is none. */
+int java_link_set(const char *url);
+bool java_link_take(char *out, size_t len);
 bool java_run_jar_get(char *out, size_t len);
 /* True when output arrived since the last read; the reader clears it. */
 bool java_output_pending(void);

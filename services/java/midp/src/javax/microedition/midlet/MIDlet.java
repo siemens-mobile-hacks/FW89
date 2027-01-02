@@ -2,6 +2,7 @@
 package javax.microedition.midlet;
 
 import fw89.midp.Midp;
+import fw89.midp.Native;
 
 /*
  * FW89's MIDlet (doc/java.md): the application manager is fw89.midp.Midp, which creates the
@@ -44,14 +45,16 @@ public abstract class MIDlet {
 		return Midp.getAppProperty(key);
 	}
 
+	/* Files are the only thing of these that MIDlets may use, without a question. */
 	public final int checkPermission(String permission) {
-		return 0;
+		return "javax.microedition.io.Connector.file.read".equals(permission) ||
+		        "javax.microedition.io.Connector.file.write".equals(permission) ? 1 : 0;
 	}
 
-	/* FW89 has no browser or dialler for a MIDlet to hand a URL to. */
+	/* The phone asks the user; the MIDlet goes on meanwhile. */
 	public final boolean platformRequest(String URL) throws javax.microedition.io.ConnectionNotFoundException {
-		if (URL == null || URL.length() == 0)
-			return false;
-		throw new javax.microedition.io.ConnectionNotFoundException(URL);
+		if (URL != null && URL.length() > 0 && Native.openLink(URL) != 0)
+			throw new javax.microedition.io.ConnectionNotFoundException(URL);
+		return false;
 	}
 }

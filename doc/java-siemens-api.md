@@ -43,7 +43,7 @@ or SDK: no class, no table, no picture.
 
 | Package | Classes | Behaviour on FW89 |
 |---|---|---|
-| `com.siemens.mp` | `MIDlet`, `NotAllowedException` | statics delegate to the running MIDlet; `platformRequest` fails (`ConnectionNotFoundException`), `getCommandLine` is empty |
+| `com.siemens.mp` | `MIDlet`, `NotAllowedException` | statics delegate to the running MIDlet; `platformRequest` as MIDP's ([java.md](java.md#platformrequest)), `getCommandLine` is empty |
 | `.game` | `Light`, `Vibrator`, `Sound`, `Melody`, `MelodyComposer`, `ExtendedImage`, `GraphicObject`, `GraphicObjectManager`, `Sprite`, `TiledBackground` | the graphics are complete (1- and 2-bit images, sprites with frames and collision, the tiled background, the manager painting into an image). The offsets a `Sprite` is made with count bytes, as the other array offsets here; that is an assumption, not checked against the stock. Data or a mask that doesn't reach its end throws `IllegalArgumentException`. `Light.setLightOn` asks powerd to light the screen. `Vibrator` vibrates through [powerd](powerd.md), [in the stock's beat](hw/vibra.md#the-same-midlet-on-both); a continuous vibration lasts until stopped, replaced, or the VM exits. Tones and melodies sound ([java.md](java.md), "Sound") |
 | `.color_game` | `Layer`, `Sprite`, `TiledLayer`, `LayerManager`, `GameCanvas` | on MIDP 2.0's `javax.microedition.lcdui.game` |
 | `.ui` | `Image` | bitmaps (1-bit, transparent, 8-bit RRRGGGBB) and mirroring; no scaling (`createImageWithScaling` returns the image as it is) |

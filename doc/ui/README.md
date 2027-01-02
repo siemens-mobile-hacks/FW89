@@ -402,7 +402,7 @@ phone, also in the 3×3 menu.
   interface's language. An app taken out of the menu is there again (a toast says so), one put into
   the menu leaves it. *Enter PIN* or *Enter PUK* is above About while the SIM waits for it, and the
   SIM menu is listed when the SIM has one. An app whose package isn't installed is dimmed, as in the
-  menu. A new app of the image needs no entry of its own
+  menu; opening it says so and offers the App store. A new app of the image needs no entry of its own
   (`collect_other`, `ui/appmgr/appmgr.c`). Installed packages and Java programs that the image has
   no place for are listed in Apps, whether they are in the menu or not.
 - **Storage:** `/data/fw89var/apps/mainmenu/layout` holds only the places the user changed, the idle
@@ -1462,12 +1462,12 @@ every installed package. The walks are `test/ui/apps.walk` (host) and `test/emu/
 
 | Id | Screen | Keys |
 |---|---|---|
-| `apps` | One line each, sorted together by name (`fw89_collate`): the apps with their icon (an icon pack's where it has one), dimmed while they wait for a library or a rebuild; the Java programs of the phone and the card ([../java.md](../java.md#the-programs-on-the-phone)) with the suite's own icon, else a cup. A Java program is called by its `.jad`'s `MIDlet-Name`, else its file; two of one name are both called by their files. The first frame has all of them; only while the Java folders were never read (the first start, another card) it says "Reading…" instead. The list follows the card, installs and removals, and the focus stays on its entry and its place on the screen (`fw89_list_follow()`). While packages are installed or removed it stays as it was, or says so when it was opened only then | Centre opens it; Back from it returns here. Left softkey: `apps+sheet` |
+| `apps` | One line each, sorted together by name (`fw89_collate`): the apps with their icon (an icon pack's where it has one), dimmed while they wait for a library or a rebuild; the Java programs of the phone and the card ([../java.md](../java.md#the-programs-on-the-phone)) with the suite's own icon, else a cup. A Java program is called by its `.jad`'s `MIDlet-Name`, else its manifest's, else its file; two of one name are both called by their files. The first frame has all of them; only while the Java folders were never read (the first start, another card) it says "Reading…" instead. The list follows the card, installs and removals, and the focus stays on its entry and its place on the screen (`fw89_list_follow()`). While packages are installed or removed it stays as it was, or says so when it was opened only then | Centre opens it; Back from it returns here. Left softkey: `apps+sheet` |
 | `apps+sheet` | Options: Information; Program settings (a MIDlet); Uninstall (Remove for an app that is only in memory) | as options sheets |
 | `package` | A package's version, total size, kind, who uses it (a shared one), state, each of its parts with its size when it has several, ID, the RAM and code of all of them, and what it needs from others | Left softkey: Uninstall, all that is its own |
 | `program` | A Java program's name, vendor, version, kind with its class, size (jar and `.jad`), saved data, location and file; "–" for what neither the `.jad` nor the manifest says | Left softkey: Uninstall |
 | `midlet-options` | A MIDlet's Centre on screen (Automatic, On, Off), Scale to screen (Fit, Smooth, Whole steps only, Fill, Off), Game size (128x128 … 176x220) and Phone name (As the game asks, FW89, Siemens) | as lists |
-| `packages` | Settings → Apps: every package as [one entry](../apps-store.md#one-entry-a-package) with its version and total size, or what it waits for; then what only others need, with its size and *system* (codecs, fonts, T9, icon packs), *for Video* or *not used* | Centre: `package` |
+| `packages` | Settings → Apps, titled *Installed apps*; Apps in the menu shows `apps` also when this was left open. Every package as [one entry](../apps-store.md#one-entry-a-package) with its version and total size, or what it waits for; then what only others need, with its size and *system* (codecs, fonts, T9, icon packs), *for Video* or *not used* | Centre: `package` |
 
 **Uninstalling a Java program** asks first, in the danger tone, with its name and folder. It deletes
 the jar, its `.jad`, its record stores and options, and the folder of its own when nothing else is
@@ -1483,7 +1483,8 @@ there. The walk is `test/ui/j2me-output.walk` (host).
 
 | Id | Screen | Keys |
 |---|---|---|
-| `run` | A MIDlet's frame, full screen, or a CLDC program's output. A MIDlet that ended before it drew anything shows its output, which says why. The next run uses the same screen; another program asks *Stop the program?* first. Opened with none, or with a file that can't run, it says so | every key is the MIDlet's; END goes to the idle screen, the MIDlet still running; END held goes back (and ends it). Left softkey under output: stops the program; with no program: Apps |
+| `run` | A MIDlet's frame, full screen, or a CLDC program's output. A MIDlet that ended before it drew anything says why in one sentence. The next run uses the same screen; another program asks *Stop the program?* first. Opened with none, or with a file that can't run, it says so | every key is the MIDlet's; END goes to the idle screen, the MIDlet still running; END held goes back (and ends it). Left softkey under output: stops the program; with no program: Apps; for a MIDlet that ended before it drew: *Details*, its output, from which Back returns |
+| `run+dialog` | *Open this web page?* or *Open the dialler?*, with the address or number, when a MIDlet asks for it ([../java.md](../java.md#platformrequest)) | Left softkey: the browser, or the dialler with the number typed, not called. Cancel: back to the MIDlet |
 
 ### Settings
 

@@ -41,6 +41,26 @@ void jar_icons_dir(const char *dir) {
 	(void)dir;
 }
 
+static unsigned manifests_read;
+static char before[200]; /* the list's first title when the first manifest was read */
+
+/* A jar here is a text file: "name:" and what its manifest says. */
+int jar_info(const char *path, const char *jad, struct jar_info *out) {
+	FILE *f = fopen(path, "r");
+	CHECK(!jad);
+	memset(out, 0, sizeof(*out));
+	if (f && fscanf(f, "name:%95[^\n]", out->name) != 1)
+		out->name[0] = 0;
+	if (f)
+		fclose(f);
+	struct jars l = {0};
+	char name[FW89_JAVA_NAME_MAX + 1];
+	if (!manifests_read++ && jars_get(&l) && l.n)
+		snprintf(before, sizeof(before), "%s", jars_title(&l, 0, name));
+	jars_put(&l);
+	return f ? 0 : -ENOENT;
+}
+
 static bool ends(const char *path, const char *end) {
 	size_t n = strlen(path), k = end ? strlen(end) : 0;
 	return k && n >= k && !strcmp(path + n - k, end);
@@ -120,7 +140,7 @@ static const char *titles(void) {
 
 /* Titles after the folders were compared with the list; NULL: there is no list. */
 static const char *checked(void) {
-	jads_read = 0;
+	jads_read = manifests_read = 0;
 	jars_check();
 	CHECK(jars_wait(120000));
 	return jars_get(&list) ? titles() : NULL;
@@ -206,6 +226,28 @@ static void test_changes(void) {
 		unlink(at("data/Java/new.jad"));
 		CHECK(!strcmp(checked(), "b|Alpha"));
 	}
+}
+
+/* A name that only the manifest has comes after the list, and the jar is read for it once. */
+static void test_names(void) {
+	put("data/Games/0.jar", "name:Zero");
+	CHECK(!strcmp(checked(), "Zero|b|Alpha") && manifests_read == 1 && !strcmp(before, "0"));
+	CHECK(!strcmp(checked(), "Zero|b|Alpha") && !manifests_read);
+	start();
+	CHECK(jars_get(&list) && !strcmp(titles(), "Zero|b|Alpha"));
+	CHECK(!strcmp(checked(), "Zero|b|Alpha") && !manifests_read);
+	/* The .jad's wins, one without a name changes nothing. */
+	put("data/Games/0.jad", "MIDlet-Name: Nought\n");
+	CHECK(!strcmp(checked(), "Nought|b|Alpha") && !manifests_read);
+	put("data/Games/0.jad", "MIDlet-Version: 1.0.1\n");
+	CHECK(!strcmp(checked(), "Zero|b|Alpha") && manifests_read == 1);
+	/* Written by a clock that isn't set: its .jad is read each time, the jar is not. */
+	put_old("data/Games/0.jar", "name:Nil", (unsigned)time(NULL) - 1000);
+	CHECK(!strcmp(checked(), "Nil|b|Alpha") && manifests_read == 1);
+	CHECK(!strcmp(checked(), "Nil|b|Alpha") && !manifests_read && jads_read);
+	unlink(at("data/Games/0.jar"));
+	unlink(at("data/Games/0.jad"));
+	CHECK(!strcmp(checked(), "b|Alpha"));
 }
 
 /* While the phone was off, or by the stock firmware: the old list first, then the new one. */
@@ -343,7 +385,9 @@ static void test_many(void) {
 		put(file, "");
 	}
 	checked();
-	CHECK(list.n == JARS_MAX);
+	CHECK(list.n == JARS_MAX && manifests_read >= JARS_MAX - 2);
+	checked();
+	CHECK(!manifests_read);
 	start();
 	CHECK(jars_get(&list) && list.n == JARS_MAX);
 	for (unsigned i = 1; i < list.n; i++)
@@ -358,6 +402,7 @@ int main(int argc, char *argv[]) {
 	snprintf(root, sizeof(root), "%s", argv[1]);
 	test_kept();
 	test_changes();
+	test_names();
 	test_changed_while_off();
 	test_damaged();
 	test_card();

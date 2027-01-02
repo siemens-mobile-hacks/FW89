@@ -8,12 +8,13 @@ import fw89.midp.Native;
 
 /*
  * FW89's text box (doc/java.md): a screen with the text and a caret, edited with the phone's
- * keys as a multi-tap editor: the digit keys give their letters (pressing again changes the
- * letter), 0 a space, # deletes; * goes on from lower case to capitals and digits, which the
- * line under the text shows. The soft keys are the screen's commands, or OK and Clear when it
- * has none. Numeric constraints take the digits as they are, and * gives
- * the signs they allow. Up and down go a line up or down; text that can't be edited has no caret
- * and starts at its first line.
+ * keys like its own editor (doc/ui/README.md, "Multi-tap editor"): the digit keys give their letters
+ * (pressing again changes the letter, holding gives the digit), 1 a space, # goes on from small letters
+ * to one capital and digits, which the line under the text shows, * gives signs. The soft keys are the
+ * screen's commands, or OK when a form's field is edited, and Clear on the right while there is text
+ * before the caret. Numeric constraints take the digits as they are, and * gives the signs they allow.
+ * Up and down go a line up or down; text that can't be edited has no caret and starts at its first
+ * line.
  */
 public class TextBox extends Screen {
 	public static final int ANY = 0;
@@ -30,8 +31,13 @@ public class TextBox extends Screen {
 	public static final int INITIAL_CAPS_SENTENCE = 0x200000;
 	public static final int CONSTRAINT_MASK = 0xffff;
 
-	static final String[] LETTERS = {" 0", ".,?!'1-()/:;\"", "abc2", "def3", "ghi4", "jkl5",
-	        "mno6", "pqrs7", "tuv8", "wxyz9"};
+	/* The phone's own (ui/textinput/multitap.c). */
+	private static final String[] LATIN = {".,?!'\"0+-()@/:_", " \n1", "abc2äàæåç", "def3éè", "ghi4ì",
+	        "jkl5", "mno6öøòñ", "pqrs7ß", "tuv8üù", "wxyz9"};
+	private static final String[] RUSSIAN = {LATIN[0], LATIN[1], "абвг2abc", "деёжзє3def", "ийкл4ghiї",
+	        "мно5jkl", "прс6mno", "туфх7pqrs", "цчшщъ8tuv", "ыьэюя9wxyz"};
+	/* What key 0 doesn't have and the font does. */
+	private static final String SIGNS = "*#&%=;<>[]{}\\~^|£$¥¤§«»¿¡";
 	static final long TAP_MS = 1000;
 
 	String text;
@@ -43,7 +49,8 @@ public class TextBox extends Screen {
 	private int lines;
 	private String wrapped;
 	int pendingDigit = -1, pendingIndex;
-	int upper; /* 0: lower, 1: upper, 2: digits */
+	private static final int SMALL = 0, ONE_CAPITAL = 1, CAPITALS = 2, DIGITS = 3;
+	private int mode = SMALL;
 	long pendingSince;
 	TextField field; /* the form's field being edited, or null */
 	private Displayable back; /* the screen the editing returns to */
@@ -77,13 +84,23 @@ public class TextBox extends Screen {
 		return v;
 	}
 
+	/* Whether the right soft key deletes in a MIDlet's own box: no other key does. The command that it
+	   has without text is in the menu meanwhile. */
+	private boolean clears() {
+		return field == null && editable() && caret > 0;
+	}
+
 	/* The editor's keys do what their labels say, without a menu: keyEvent() takes them. */
 	boolean softKey(int key, int type) {
-		return field == null && super.softKey(key, type);
+		return field == null && !(key == Keys.softRight() && clears()) && super.softKey(key, type);
 	}
 
 	String leftLabel() {
 		return field == null ? super.leftLabel() : okCommand.label;
+	}
+
+	String rightLabel() {
+		return clears() ? clearCommand.label : super.rightLabel();
 	}
 
 	public String getString() {
@@ -114,9 +131,9 @@ public class TextBox extends Screen {
 		if (maxSize <= 0)
 			throw new IllegalArgumentException();
 		max = maxSize;
+		commitPending();
 		if (text.length() > max)
 			text = text.substring(0, max);
-		commitPending();
 		caret = Math.min(caret, text.length());
 		return max;
 	}
@@ -167,9 +184,45 @@ public class TextBox extends Screen {
 		return t == NUMERIC || t == PHONENUMBER || t == DECIMAL;
 	}
 
+	/* The phone's input language; an address and a password are Latin. */
+	private boolean russian() {
+		int t = constraints & CONSTRAINT_MASK;
+		return t != EMAILADDR && t != URL && (constraints & PASSWORD) == 0 &&
+		        "ru".equals(System.getProperty("fw89.input"));
+	}
+
+	/* What a digit key gives: a new line only where the text has lines. */
+	private String letters(int digit) {
+		if (digit == 1 && (field != null || (constraints & (CONSTRAINT_MASK | PASSWORD)) != ANY))
+			return " 1";
+		return (russian() ? RUSSIAN : LATIN)[digit];
+	}
+
+	/* As the phone's editor (mt_upper, mt_is_upper). */
+	private static char upper(char c) {
+		if (c >= 'a' && c <= 'z' || c >= 0xe0 && c <= 0xfe && c != 0xf7 || c >= 0x430 && c <= 0x44f)
+			return (char)(c - 32);
+		return c >= 0x450 && c <= 0x45f ? (char)(c - 80) : c;
+	}
+
+	private boolean afterCapital() {
+		char c = caret > 0 ? text.charAt(caret - 1) : ' ';
+		return c >= 'A' && c <= 'Z' || c >= 0xc0 && c <= 0xde && c != 0xd7 || c >= 0x400 && c <= 0x42f;
+	}
+
 	/* Ends the pending multi-tap letter. */
 	void commitPending() {
+		if (pendingDigit >= 0 && mode == ONE_CAPITAL && afterCapital())
+			mode = SMALL;
 		pendingDigit = -1;
+	}
+
+	private void nextMode() {
+		commitPending();
+		if (mode == SMALL)
+			mode = afterCapital() ? CAPITALS : ONE_CAPITAL;
+		else
+			mode = mode == ONE_CAPITAL ? DIGITS : SMALL;
 	}
 
 	private final Runnable commit = new Runnable() {
@@ -197,9 +250,6 @@ public class TextBox extends Screen {
 			return;
 		}
 		if (keyCode == Keys.softLeft() || keyCode == Keys.softRight()) {
-			/* The display's chrome takes these when the screen has commands. */
-			if (commands.size() > 0)
-				return;
 			if (keyCode == Keys.softLeft())
 				done();
 			else
@@ -208,34 +258,16 @@ public class TextBox extends Screen {
 			return;
 		}
 		if (keyCode == Canvas.KEY_POUND) {
-			delete();
+			if (type == 1 && !numeric())
+				nextMode();
 		} else if (keyCode == Canvas.KEY_STAR) {
-			if (numeric())
+			if (type == 1)
 				typeSign();
-			else
-				upper = (upper + 1) % 3;
 		} else if (keyCode >= Canvas.KEY_NUM0 && keyCode <= Canvas.KEY_NUM9) {
-			int digit = keyCode - 48;
-			if (numeric()) {
-				typeDigit(digit, (char)('0' + digit));
-			} else if (upper == 2) {
-				typeDigit(digit, (char)('0' + digit));
-			} else if (digit == 0) {
-				typeDigit(0, ' ');
-			} else {
-				if (digit == pendingDigit && Native.monotonicMs() - pendingSince < TAP_MS) {
-					pendingIndex = (pendingIndex + 1) % LETTERS[digit].length();
-					replacePending(LETTERS[digit].charAt(pendingIndex));
-				} else {
-					pendingIndex = 0;
-					int before = text.length();
-					typeDigit(digit, LETTERS[digit].charAt(0));
-					if (text.length() > before)
-						pendingDigit = digit;
-				}
-				pendingSince = Native.monotonicMs();
-				scheduleCommit();
-			}
+			if (type == 1)
+				typeKey(keyCode - Canvas.KEY_NUM0);
+			else
+				holdKey(keyCode - Canvas.KEY_NUM0);
 		} else if (game == Canvas.LEFT) {
 			commitPending();
 			if (caret > 0)
@@ -247,8 +279,6 @@ public class TextBox extends Screen {
 		} else if (game == Canvas.UP || game == Canvas.DOWN) {
 			commitPending();
 			moveLine(game == Canvas.UP ? -1 : 1);
-		} else if (keyCode == Canvas.KEY_POUND) {
-			delete();
 		}
 		repaintChrome();
 	}
@@ -257,49 +287,67 @@ public class TextBox extends Screen {
 
 	/* The next sign the constraint allows at the caret; pressing again changes it. */
 	private void typeSign() {
-		long now = Native.monotonicMs();
-		boolean again = pendingDigit == SIGN && now - pendingSince < TAP_MS && caret > 0;
+		if (pendingDigit != SIGN)
+			commitPending();
+		boolean again = again(SIGN);
 		int t = constraints & CONSTRAINT_MASK, at = again ? caret - 1 : caret;
-		String rest = again ? text.substring(0, at) + text.substring(caret) : text;
-		String signs = t == PHONENUMBER ? "*+#" : at == 0 && !rest.startsWith("-") ? "-" : "";
+		String rest = again ? text.substring(0, at) + text.substring(caret) : text, signs = SIGNS;
+		if (numeric())
+			signs = t == PHONENUMBER ? "*+#" : at == 0 && !rest.startsWith("-") ? "-" : "";
 		if (t == DECIMAL && rest.indexOf('.') < 0)
 			signs = "." + signs;
 		if (signs.length() == 0 || rest.length() >= max)
 			return;
-		pendingIndex = again ? (pendingIndex + 1) % signs.length() : 0;
-		text = rest.substring(0, at) + signs.charAt(pendingIndex) + rest.substring(at);
-		caret = at + 1;
-		pendingDigit = SIGN;
-		pendingSince = now;
+		choose(SIGN, signs, again);
+	}
+
+	/* Whether the key was pressed again in time to change its character. */
+	private boolean again(int key) {
+		return pendingDigit == key && Native.monotonicMs() - pendingSince < TAP_MS && caret > 0;
+	}
+
+	/* The first of a key's characters, or the next one in place of the pending one. */
+	private void choose(int key, String from, boolean again) {
+		pendingIndex = again ? (pendingIndex + 1) % from.length() : 0;
+		if (again) {
+			caret--;
+			text = text.substring(0, caret) + text.substring(caret + 1);
+		}
+		char c = from.charAt(pendingIndex);
+		insert(mode == ONE_CAPITAL || mode == CAPITALS ? upper(c) : c);
+		pendingDigit = key;
+		pendingSince = Native.monotonicMs();
 		scheduleCommit();
 	}
 
-	private void typeDigit(int digit, char c) {
-		if (pendingDigit >= 0 && pendingDigit != digit)
-			commitPending();
-		if (text.length() >= max || caret >= max)
-			return;
-		char ch = c;
-		if (upper == 1 && ch >= 'a' && ch <= 'z')
-			ch = (char)(ch - 'a' + 'A');
-		if (numeric()) {
-			int t = constraints & CONSTRAINT_MASK;
-			if (c == '.' && t != DECIMAL)
-				return;
-			if (t == NUMERIC && c == '.')
-				return;
-		}
-		text = text.substring(0, caret) + ch + text.substring(caret);
+	private void insert(char c) {
+		text = text.substring(0, caret) + c + text.substring(caret);
 		caret++;
 	}
 
-	private void replacePending(char c) {
-		if (caret == 0)
+	private void typeKey(int digit) {
+		boolean again = again(digit);
+		if (!again) {
+			commitPending();
+			if (text.length() >= max)
+				return;
+		}
+		if (numeric() || mode == DIGITS)
+			insert((char)('0' + digit));
+		else
+			choose(digit, letters(digit), again);
+	}
+
+	/* A held key: the digit itself, or the + that starts a number. */
+	private void holdKey(int digit) {
+		boolean plus = (constraints & CONSTRAINT_MASK) == PHONENUMBER && digit == 0 && caret == 1 &&
+		        text.charAt(0) == '0';
+		if (!plus && pendingDigit != digit)
 			return;
-		char ch = c;
-		if (upper == 1 && ch >= 'a' && ch <= 'z')
-			ch = (char)(ch - 'a' + 'A');
-		text = text.substring(0, caret - 1) + ch + text.substring(caret);
+		caret--;
+		text = text.substring(0, caret) + text.substring(caret + 1);
+		insert(plus ? '+' : (char)('0' + digit));
+		commitPending();
 	}
 
 	private void delete() {
@@ -400,9 +448,13 @@ public class TextBox extends Screen {
 		String text = wrapped;
 		Font f = g.getFont();
 		int w = getWidth(), n = text.length();
-		if (upper != 0) {
+		if (pendingDigit == SIGN && !numeric()) {
 			h -= f.getHeight();
-			g.drawString(upper == 1 ? "Abc" : "123", w - 2, y + h, Graphics.TOP | Graphics.RIGHT);
+			g.drawString(SIGNS.substring(pendingIndex), 2, y + h, Graphics.TOP | Graphics.LEFT);
+		} else if (mode != SMALL && !numeric()) {
+			h -= f.getHeight();
+			g.drawString(mode == DIGITS ? "123" : mode == CAPITALS ? russian() ? "АБВ" : "ABC" :
+			        russian() ? "Абв" : "Abc", w - 2, y + h, Graphics.TOP | Graphics.RIGHT);
 		}
 		int rows = rows(h);
 		/* The letter being chosen, or the one at the caret. */

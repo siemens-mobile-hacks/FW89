@@ -89,6 +89,6 @@ public abstract class GameCanvas extends Canvas {
 	/* MIDP 2.0: the off-screen buffer at (0, 0); a subclass's paint may call it. */
 	public void paint(Graphics g) {
 		if (buffer != null)
-			g.drawImage(buffer, 0, 0, Graphics.TOP | Graphics.LEFT);
+			Display.drawBuffer(g, buffer);
 	}
 }

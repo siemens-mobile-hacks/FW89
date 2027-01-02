@@ -203,7 +203,8 @@ fop *fop_start_work(struct fop_list *list, fop_work work, void (*release)(void *
 bool fop_stopped(const fop *op);
 void fop_at(fop *op, const char *item, uint32_t index, uint32_t files);
 void fop_total(fop *op, uint64_t bytes);
-/* Copies the file src to the free name dst, down to the disk; dst is gone again after an error. */
+/* Copies the file src of the entry fop_at() named to the free name dst, down to the disk; dst is gone
+   again after an error. */
 int fop_bring(fop *op, const char *src, const char *dst);
 /* Entry i of the list has ended. last: it is what stops the others, too. */
 void fop_item_done(fop *op, unsigned i, int err, bool last);

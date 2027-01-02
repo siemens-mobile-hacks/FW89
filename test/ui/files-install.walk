@@ -104,6 +104,18 @@ shot part
 key soft_right
 shot part-after
 key soft_right
+# --- Several that are all good
+ui disk jar /card/Two/one.jar One 1.0
+ui disk jar /card/Two/two.jar Two 1.0
+ui files option /card/Two/one.jar files.select_all
+key soft_left
+key center                      # Install
+until disk settled
+key center                      # Phone
+expect files/folder+dialog
+shot ask-all
+key soft_right
+key soft_right
 # --- Without a card straight to the phone; Centre runs it where it is
 ui disk jar /data/new.jar New 1.0
 status card=0

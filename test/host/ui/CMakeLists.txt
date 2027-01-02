@@ -74,7 +74,8 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_video.c" video)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_viewer.c" viewer)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_terminal.c" terminal)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_j2me.c" j2me)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_apps.c" apps j2me model)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_apps.c" apps j2me model market viewer
+	PACKAGED viewer)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_market.c" market model)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_menu.c" settings about apps contacts
 	alarm shortcuts music files j2me model)
@@ -1050,7 +1051,7 @@ foreach(board el71 s75)
 	target_include_directories(${oname} PRIVATE ${dirs} "${FW89_ROOT}/services/java/src")
 	target_compile_definitions(${oname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${oname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
-	target_link_options(${oname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=ui_core_tick,--wrap=access)
+	target_link_options(${oname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=ui_core_tick,--wrap=access,--wrap=open)
 	target_link_libraries(${oname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	add_test(NAME ui.j2me_output.${board} COMMAND ${oname}

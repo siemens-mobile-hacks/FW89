@@ -9,6 +9,8 @@
  *   run FILE    FILE is the jar that runs ("" for none)
  *   rows N      fails unless the list in front has N rows
  *   there PATH, gone PATH   fails unless PATH is there, or gone
+ *   start ID    starts an app
+ * "viewer" is a package that isn't installed, "market" a stand-in for the Store.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -243,6 +245,10 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		jars_check();
 		return bad;
 	}
+	if (!strcmp(argv[0], "start")) {
+		fw89_app_start(argv[1], NULL);
+		return 0;
+	}
 	if (!strcmp(argv[0], "rows"))
 		return ui_front()->list.count == (unsigned)atoi(argv[1]) ? 0 : -1;
 	if (!strcmp(argv[0], "remove")) {
@@ -268,6 +274,9 @@ static int create(fw89_app *app) {
 	fw89_app_set_keep_running(app, true);
 	return fw89_screen_push(app, &def, NULL) ? 0 : -ENOMEM;
 }
+
+const struct fw89_app_definition fw89_app_market = {
+        .id = "market", .name = "market.name", .create = create};
 
 const struct fw89_app_definition fw89_app_model = {
         .id = "model", .name = "apps.name", .create = create, .console_command = command};

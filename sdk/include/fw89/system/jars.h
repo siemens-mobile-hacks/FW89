@@ -22,10 +22,11 @@ enum jar_kind { JAR_MIDLET, JAR_CLDC };
 struct java_jar {
 	char path[FW89_JAVA_PATH_MAX + 1];
 	char name[FW89_JAVA_NAME_MAX + 1]; /* the file's, without ".jar": its options' and data's */
-	char title[JAR_TITLE_MAX];         /* MIDlet-Name of the .jad, or name */
+	char title[JAR_TITLE_MAX];         /* MIDlet-Name of the .jad or the manifest, or name */
 	char main[FW89_JAVA_MAIN_MAX + 1];
 	uint8_t kind;
 	bool folder; /* in a folder of its own inside one of the Java folders */
+	bool titled; /* jar_describe(): title is the .jad's */
 	bool unread; /* its .jad is there but couldn't be read */
 	uint32_t stamp; /* another one for other files at the same path */
 };
@@ -81,8 +82,8 @@ bool jar_icons_wait(unsigned ms);
 struct jar_info {
 	char name[96], vendor[96], version[24]; /* "" for none */
 };
-/* What the .jad says of a suite, else its manifest. Any thread. */
-void jar_info(const char *path, const char *jad, struct jar_info *out);
+/* What the .jad says of a suite, else its manifest. 0 or a negative errno. Any thread. */
+int jar_info(const char *path, const char *jad, struct jar_info *out);
 /* The same, and whether Java has something to run there: 0, -EBADMSG for a damaged jar, -ENOEXEC
    for one without a MIDlet or a Main-Class in its .jad, -ENOENT, -ENOMEM. jad may be NULL. */
 int jar_suite(const char *path, const char *jad, struct jar_info *out);
@@ -91,7 +92,8 @@ int jar_suite(const char *path, const char *jad, struct jar_info *out);
  * The list of them. It is in a file for the phone and one for the card (FW89_VAR_CACHE), so it is
  * complete as soon as someone asks. A thread compares it with the folders: at the start, when a
  * card comes, when files changed (<path/changed.h>, jars_changed()) and when Apps opens. It reads
- * the .jad of a new or changed jar only, and announces another list with FW89_EVENT_LAUNCHABLES.
+ * the .jad of a new or changed jar only, then the manifest of those whose .jad has no name, and
+ * announces another list with FW89_EVENT_LAUNCHABLES.
  */
 struct jars_part;
 struct jars {

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "j2me",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "title": {
     "en": "phoneME Java",
     "ru": "Java"
