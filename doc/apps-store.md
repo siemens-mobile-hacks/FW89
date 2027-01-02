@@ -415,6 +415,22 @@ for a package's files. Only the erase blocks that differ are written; the header
   package is installed again. No other module is touched: no block with another live record is erased.
 - A waiting module moves as it is, so it can't be in the way of the library it waits for.
 
+<a id="over-the-old-version"></a>
+
+### Over the old version
+
+A single package from the Store is written while it arrives (`appstore_part.over`,
+`fw89_store_install_stream()`), so there is never a second copy of it:
+
+- It goes over the installed version, whether that came from the Store or from a file, and into the free
+  space behind it if it is larger. Smaller neighbours in the same erase blocks move away first.
+- When larger neighbours share those blocks, it takes a place of its own, and the old version is retired
+  once the new one is complete. Only without room beside it does the old one go first.
+- A package that can't fit is refused before anything is written.
+- A break leaves that package uninstalled and no other module touched. What had already arrived of a
+  package with several parts goes too, except a library that other packages use. After a cut of power the
+  next start removes it: `packages.partial` in the settings folder names the package while it is written.
+
 **A damaged `.pkg89`** is refused ("the package is damaged: javavm.so"): each member's CRC-32 is summed
 while it is read or unpacked. An install to the flash checks every member before it writes anything, so
 nothing of the package is installed. A package that runs from memory is read a member at a time, for

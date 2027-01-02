@@ -227,6 +227,26 @@ int fw89_store_install_ram(fw89_screen *s, const struct fw89_download_buffer *ra
 	installs++;
 	return 0;
 }
+static unsigned streams;
+static bool broke;
+int fw89_store_install_stream(fw89_screen *s, const struct url *url, const char *sha, uint32_t size,
+        const char *title, bool upgrade, void (*done)(fw89_screen *, int, const char *)) {
+	(void)s;
+	(void)title;
+	(void)upgrade;
+	if (store_ret) {
+		int ret = store_ret;
+		store_ret = 0;
+		return ret;
+	}
+	CHECK(strstr(url->path, sha) != NULL && size == 3);
+	installed_cb = done;
+	streams++;
+	return 0;
+}
+bool fw89_store_update_broke(void) {
+	return broke;
+}
 int fw89_store_install_temporary(fw89_screen *s, const char *path, bool upgrade,
         void (*done)(fw89_screen *, int, const char *)) {
 	(void)s;
@@ -650,19 +670,60 @@ static void test_direct_firmware(void) {
 	CHECK(firmware_installs == 2 && !m->pending_install && !m->ram.data);
 	m->builds = false;
 	installs = 0;
+	m->bundle = true;
+	m->item->bundle = m->item->file;
 	store_ret = -EBUSY; /* another package is being installed */
-	choose(0);
+	transfer(m->details, INSTALL_RAM, 0);
 	ends(0, "abc");
 	CHECK(!installs && m->pending_install && !strcmp(asked_subject, "App 1.0"));
 	asked.answered(m->details, false);
 	CHECK(!m->pending_install && !m->ram.data && can_download());
+	m->bundle = false;
+	m->item->bundle = (struct catalog_file){0};
 	firmware_installs = 0;
+	close_store();
+}
+
+/* A single app is installed while it arrives, and a break may cost the old version. */
+static void test_direct_app(void) {
+	open_details();
+	streams = 0;
+	unsigned before = fetches;
+	store_ret = -EBUSY;
+	choose(0);
+	CHECK(!streams && !m->streaming && can_download());
+	store_ret = -ENOMEM;
+	choose(0);
+	CHECK(!streams && !m->streaming && !strcmp(last_error, "market.no_ram"));
+	choose(0);
+	CHECK(streams == 1 && m->streaming && fetches == before && !m->request);
+	sheet_chosen = NULL;
+	press(FW89_KEY_ROLE_CENTER);
+	press(FW89_KEY_ROLE_SOFT_LEFT);
+	CHECK(!sheet_chosen);
+	last_error[0] = 0;
+	installed_cb(m->details, -ECANCELED, "why");
+	CHECK(!m->streaming && !*last_error && can_download());
+	choose(0);
+	fault = (struct fetch_result){.err = -ETIMEDOUT};
+	installed_cb(m->details, -EIO, "why");
+	CHECK(!strcmp(last_error, "market.timeout"));
+	choose(0);
+	broke = true;
+	installed_cb(m->details, -EIO, "why");
+	CHECK(!strcmp(last_error, "market.timeout\nwhy"));
+	fault = (struct fetch_result){0};
+	choose(0);
+	installed_cb(m->details, -ECANCELED, "why");
+	CHECK(!strcmp(last_error, "why"));
+	broke = false;
 	close_store();
 }
 
 /* Keys under the progress do nothing, and a second transfer can't take the first one's place. */
 static void test_busy(void) {
 	open_details();
+	m->builds = true;
 	choose(0);
 	CHECK(progress_open && m->request && !can_download());
 	void *download = m->download;
@@ -680,10 +741,11 @@ static void test_busy(void) {
 	CHECK(!strcmp(last_error, "market.busy") && fetches == before);
 	CHECK(m->download == download && m->action == INSTALL_RAM);
 	asked.answered = NULL;
-	installs = 0;
+	firmware_installs = 0;
 	ends(0, "abc");
 	CHECK(!progress_open && !asked.answered && !m->request && !m->download);
-	CHECK(installs == 1 && can_download());
+	CHECK(firmware_installs == 1 && can_download());
+	firmware_installs = 0;
 	close_store();
 }
 
@@ -691,7 +753,7 @@ static void test_busy(void) {
  * arrives. */
 static void test_rate(void) {
 	open_details();
-	choose(0);
+	choose(1);
 	last->p = (struct fetch_progress){.state = FETCH_RECEIVING, .total = 20000};
 	for (int i = 0; i < 4; i++, uptime += 1000) {
 		last->p.bytes += 1000;
@@ -708,14 +770,14 @@ static void test_rate(void) {
 
 static void test_cancel(void) {
 	open_details();
-	for (int action = 0; action < 3; action++) {
+	for (int action = 1; action < 3; action++) {
 		choose(action);
 		CHECK(progress_open && m->request);
 		progress_open = false;
 		progress_cancelled(the_app.top);
 		CHECK(!m->request && !m->download && can_download());
 	}
-	choose(0);
+	choose(1);
 	CHECK(m->request);
 	close_store(); /* in the middle */
 	CHECK(can_download());
@@ -734,7 +796,9 @@ static void test_why(void) {
 	ends(-EIO, NULL);
 	CHECK(!strcmp(last_error, "files.err_removed"));
 	/* The file isn't on the card: the card isn't why. */
+	m->builds = true;
 	choose(0);
+	m->builds = false;
 	ends(-ECONNRESET, NULL);
 	CHECK(!strcmp(last_error, "market.lost"));
 	choose(1);
@@ -783,18 +847,16 @@ static void test_update_all(void) {
 	CHECK(m->upgrades == 2);
 	press(FW89_KEY_ROLE_SOFT_LEFT);
 	sheet_chosen(m->list, 2);
-	CHECK(m->request && !strcmp(m->item->file.name, "local0"));
-	ends(0, "abc");
+	CHECK(m->streaming && !strcmp(m->item->file.name, "local0"));
 	versions[0] = "1.0";
 	app_covered = true; /* by another app */
 	last_error[0] = 0;
 	installed_cb(m->list, 0, "ok");
-	CHECK(!*last_error && m->request && !strcmp(m->item->file.name, "local1"));
+	CHECK(!*last_error && m->streaming && !strcmp(m->item->file.name, "local1"));
 	app_covered = false;
-	ends(0, "abc");
 	versions[1] = "1.0";
 	installed_cb(m->list, 0, "ok");
-	CHECK(!m->upgrades && !m->request && the_app.top == m->list);
+	CHECK(!m->upgrades && !m->streaming && the_app.top == m->list);
 	close_store();
 	npackages = 1;
 	items[1].file.name = "remote";
@@ -1704,6 +1766,7 @@ int main(void) {
 		items[i].description = items[i].release = "";
 	test_catalog_navigation();
 	test_direct_firmware();
+	test_direct_app();
 	test_busy();
 	test_rate();
 	test_cancel();

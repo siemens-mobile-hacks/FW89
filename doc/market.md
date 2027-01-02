@@ -87,26 +87,25 @@ individual catalog downloads and manual firmware installs.
   removes it when its job finishes, even if the store closed. For a
   [firmware update](updates.md), the updater needs the file across shutdown.
   The next boot removes it when its volume mounts.
-- **Install directly** downloads an app, matching bundle or system update
-  directly into memory. After verification, installation starts automatically.
-  Cancelling releases the buffer. This option never creates a download file or
-  falls back to disk.
+- **Install directly** writes a single app to flash while it arrives, and keeps firmware or a
+  matching bundle in memory until it is complete and verified. Installation then starts by itself.
+  This option never creates a download file or falls back to disk.
 
-Before requesting the archive, the store checks both free heap and the
-largest free block and allocates the full download. It leaves 512 KiB for
-the system, TLS and UI. Firmware also reserves space next to the archive
-for the updater's request and screens, with the same [limits as ADB](updates.md#ram-uploads-over-adb).
-For packages, the store initially budgets another archive's worth of RAM.
-During a direct app download it inflates members and checks their CRCs as
-the bytes arrive. The installer reuses those results only after the whole
-archive matches its SHA-256 and the central directory agrees with the local
-entry. Entries that do not fit the cache are checked during installation.
-For a matching bundle the outer entries are packages. The installer still
-opens each inner package separately.
-Before writing flash, it checks the ZIP directory against the remaining heap
-for the expanded members and the largest estimated linked module or set
-of shared files. A bundle needs workspace for one package at a time.
-If there isn't enough RAM, close other apps or choose **Download, then install**.
+**A single app** needs neither disk space nor room for the package in memory. The Store reads the
+package's start, checks that it fits, closes what has to be closed, and writes the blocks [over the old version](apps-store.md#over-the-old-version).
+Each block is checked before it is written, and the whole package's SHA-256 before the last part of
+it is accepted. **An update that is cut off or cancelled after the writing began leaves the app
+unusable until it is installed again**; the Store then says so. The same goes for *Update all* and for
+files of the package, which are written after its code.
+
+**Firmware and a matching bundle** need memory for the whole download. Before requesting it, the store
+checks both free heap and the largest free block and allocates the full size. It leaves 512 KiB for the
+system, TLS and UI, and for firmware also space next to the archive for the updater's request and
+screens, with the same [limits as ADB](updates.md#ram-uploads-over-adb). For a bundle it budgets another
+archive's worth of RAM, and before writing flash it checks the ZIP directory against the remaining heap
+for the expanded members and the largest estimated linked module or set of shared files. A bundle needs
+workspace for one package at a time. Cancelling releases the buffer. If there isn't enough RAM, close
+other apps or choose **Download, then install**.
 
 For disk downloads the phone tries the mounted memory card first, then internal storage if
 space or access prevents starting there. When the connection breaks during a

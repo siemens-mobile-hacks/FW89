@@ -215,5 +215,13 @@ int fw89_store_install_temporary(fw89_screen *s, const char *path, bool upgrade,
 struct fw89_download_buffer;
 int fw89_store_install_ram(fw89_screen *s, const struct fw89_download_buffer *ram,
         const char *title, bool upgrade, void (*done)(fw89_screen *, int, const char *));
+/* Install the .pkg89 of SIZE bytes with digest SHA at URL while it is received. Its new version is
+ * written over the old one, which is gone if that is cut off. The dialog has Cancel, after which DONE
+ * gets -ECANCELED. fw89_release_fault() has a transfer's failure. -ENOMEM: too little memory. */
+struct url;
+int fw89_store_install_stream(fw89_screen *s, const struct url *url, const char *sha, uint32_t size,
+        const char *title, bool upgrade, void (*done)(fw89_screen *, int, const char *));
+/* The last install failed and cost the app that it was to update. */
+bool fw89_store_update_broke(void);
 /* A job of fw89_store_run() goes on. UI thread. */
 bool fw89_store_running(void);

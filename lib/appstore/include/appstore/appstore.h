@@ -438,6 +438,8 @@ bool appstore_pkg_check(const struct appstore *s, const struct appstore_pkg *p);
 typedef int appstore_read(void *ctx, void *dst, uint32_t len);
 struct appstore_part {
 	bool managed;
+	bool over; /* a single package: the new version goes over the old one unless larger neighbours
+	            * share its erase blocks. Files need no size and meta. */
 	char name[32], bundle[32], version[16];
 	uint32_t kind, size, hot, data, meta;
 	uint32_t replace_at; /* physical address chosen by release_space, zero for fresh allocation */
@@ -449,5 +451,7 @@ int appstore_stream(
 int appstore_binary(struct appstore *s, const void *bin, size_t len, const char *bundle);
 int appstore_bin_info(const void *bin, size_t len, struct appstore_part *p, const char **manifest,
         uint32_t *mlen);
+/* The same of a module of LEN bytes whose first GOT are at BIN, without its manifest. */
+int appstore_bin_head(const void *bin, size_t got, size_t len, struct appstore_part *p);
 int appstore_stream_files(struct appstore *s, const struct appstore_part *part, unsigned count,
         const char *const names[], const uint32_t lens[], appstore_read *read, void *ctx);

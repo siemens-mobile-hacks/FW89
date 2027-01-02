@@ -2256,8 +2256,9 @@ static uint32_t replacement_end(uint32_t addr, uint32_t size, uint32_t block) {
 static int prepare_replace(
         struct appstore *s, const struct appstore_part *p, int old, uint32_t limit) {
 	uint32_t addr = p->replace_at;
-	if (old < 0 || in_memory(s) || s->rec[old].addr != addr || !s->rec[old].managed ||
-	        !p->managed || strcmp(p->bundle, s->rec[old].bundle) || readonly_at(s, addr))
+	if (old < 0 || in_memory(s) || s->rec[old].addr != addr ||
+	        (!p->over && (!s->rec[old].managed || !p->managed)) ||
+	        strcmp(p->bundle, s->rec[old].bundle) || readonly_at(s, addr))
 		return -EAGAIN;
 	const struct appstore_span *span = &s->f.span[span_of(s, addr)];
 	if (addr + p->size > span->start + span->size || addr + p->size > limit)
@@ -2280,6 +2281,33 @@ static int prepare_replace(
 		return -EBUSY;
 	expect(s, (end - first) / block, p->size);
 	return 0;
+}
+
+/* Where SIZE bytes of a single package go (struct appstore_part, over), or 0: *OVER is OLD when they
+ * are written over that record, else -1. Then the old one goes first if only that makes the room,
+ * else last, as an unfinished copy beside it may be in the way of the next try. */
+static uint32_t place_over(struct appstore *s, const struct appstore_part *part, uint32_t size,
+        uint32_t end, int old, const struct build *b, int *over) {
+	*over = -1;
+	if (old >= 0 && !readonly_at(s, s->rec[old].addr)) {
+		struct appstore_part at_old = *part;
+		at_old.replace_at = s->rec[old].addr;
+		at_old.size = size;
+		uint32_t block = s->f.span[span_of(s, at_old.replace_at)].block, moves = 0;
+		uint32_t first = at_old.replace_at / block * block;
+		for (unsigned i = 0;
+		        neighbour(s, (unsigned)old, first, replacement_end(at_old.replace_at, size, block), &i);
+		        i++)
+			moves += s->rec[i].size;
+		/* Moving larger neighbours costs more than another place. */
+		if (moves < size && !prepare_replace(s, &at_old, old, end)) {
+			*over = old;
+			return at_old.replace_at;
+		}
+	}
+	if (make_way(s, size, end, b))
+		return 0;
+	return allocate(s, size, end, old);
 }
 
 static int stream_record(struct appstore *s, const struct appstore_part *part, appstore_read *read,
@@ -2399,6 +2427,7 @@ static int stream_record(struct appstore *s, const struct appstore_part *part, a
 		uint8_t *buf = NULL;
 		bool in_place = false;
 		uint32_t addr = 0;
+		int over = -1;
 		if (read == binary_read && old >= 0 && !in_memory(s) && h.size <= s->rec[old].size &&
 		        s->rec[old].addr + h.size <= end && !readonly_at(s, s->rec[old].addr)) {
 			const struct binary_input *input = ctx;
@@ -2430,6 +2459,11 @@ static int stream_record(struct appstore *s, const struct appstore_part *part, a
 		if (!ret && part->replace_at) {
 			addr = part->replace_at;
 			ret = prepare_replace(s, part, old, end);
+			over = old;
+		} else if (!ret && part->over) {
+			s->error[0] = 0;
+			if (!(addr = place_over(s, part, h.size, end, old, &b, &over)))
+				ret = -ENOSPC;
 		} else if (!ret && !in_place) {
 			if (!part->managed)
 				ret = make_way(s, h.size, end, &b);
@@ -2460,8 +2494,8 @@ static int stream_record(struct appstore *s, const struct appstore_part *part, a
 					ret = write_record(s, addr, buf, &h);
 				}
 			} else
-				ret = stream_body(s, names, &h, meta, addr, old_base, ven, symbols, read, ctx,
-				        part->replace_at ? old : -1, NULL);
+				ret = stream_body(
+				        s, names, &h, meta, addr, old_base, ven, symbols, read, ctx, over, NULL);
 			s->finish_step = false;
 			if (!ret) {
 				int fresh = add_record(s, addr);
@@ -2484,17 +2518,18 @@ int appstore_stream(
 	if (!meta)
 		return -ENOMEM;
 	int ret = stream_record(s, part, read, ctx, meta);
+	if (ret && part->over)
+		compute_states(s);
 	free(meta);
 	return finish(s, ret);
 }
 
 /* The wire record starts at the source address, followed by the stored
  * header (without the NOR control page), metadata, veneers and body. */
-int appstore_bin_info(const void *bin, size_t len, struct appstore_part *p, const char **manifest,
-        uint32_t *mlen) {
+int appstore_bin_head(const void *bin, size_t got, size_t len, struct appstore_part *p) {
 	const uint8_t *data = bin;
 	struct hdr h;
-	if (len < 4 + sizeof(h))
+	if (got < 4 + sizeof(h))
 		return -ENOEXEC;
 	memcpy(&h, data + 4, sizeof(h));
 	if (memcmp(h.magic, MAGIC, 8) || h.used > h.size || h.size > 32u * 1024 * 1024 ||
@@ -2502,6 +2537,7 @@ int appstore_bin_info(const void *bin, size_t len, struct appstore_part *p, cons
 	        h.kind >= APPSTORE_RESOURCES || !sane(&h) ||
 	        h.strings_off + h.strings_len > h.code_off ||
 	        h.manifest_off + h.manifest_len > h.code_off ||
+	        got < 4 + (size_t)(h.strings_off - HDR_OFF) + h.strings_len ||
 	        len != 4 + h.used - HDR_OFF + 8 * h.nimports ||
 	        h.header_crc != appstore_crc32(0, &h, offsetof(struct hdr, header_crc)))
 		return -ENOEXEC;
@@ -2523,6 +2559,17 @@ int appstore_bin_info(const void *bin, size_t len, struct appstore_part *p, cons
 		v = zero + 1;
 	}
 	memcpy(p->receipt, h.receipt, sizeof(p->receipt));
+	return 0;
+}
+
+int appstore_bin_info(const void *bin, size_t len, struct appstore_part *p, const char **manifest,
+        uint32_t *mlen) {
+	const uint8_t *data = bin;
+	struct hdr h;
+	int ret = appstore_bin_head(bin, len, len, p);
+	if (ret)
+		return ret;
+	memcpy(&h, data + 4, sizeof(h));
 	if (manifest && mlen) {
 		*manifest = (const char *)data + 4 + (h.manifest_off - HDR_OFF);
 		*mlen = h.manifest_len;
@@ -3043,7 +3090,7 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
 	struct layout l;
 	uint32_t old_data = !reader && old >= 0 ? hdr_of(s, &s->rec[old])->code_off : 0;
 	plan(&l, strings_len, 0, 0, 0, 0, count * (uint32_t)sizeof(struct sres), 0, 0, 0, bytes, old_data);
-	if (reader && (in_memory(s) || l.code != part_info->meta || l.size != part_info->size ||
+	if (reader && !part_info->over && (in_memory(s) || l.code != part_info->meta || l.size != part_info->size ||
 	                      (old >= 0 && part_info->managed &&
 	                              !appstore_replaceable(s, &s->rec[old], s->e.core_version))))
 		return -EPROTO;
@@ -3057,13 +3104,16 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
 		in_place = update_in_place(s, (unsigned)old, l.size, part, count + 1);
 		free(part);
 	}
-	bool replace = reader && part_info->replace_at;
-	int way = replace    ? prepare_replace(s, part_info, old, NO_END)
-	          : in_place ? 0
-	                     : make_way(s, l.size, NO_END, NULL);
+	bool replace = reader && part_info->replace_at, single = reader && part_info->over;
+	int way = replace              ? prepare_replace(s, part_info, old, NO_END)
+	          : in_place || single ? 0
+	                               : make_way(s, l.size, NO_END, NULL);
 	if (way)
 		return say(why, why_len, way, "%s", s->error);
-	uint32_t addr = in_place || replace ? s->rec[old].addr : allocate(s, l.size, NO_END, -1);
+	int over = replace ? old : -1;
+	uint32_t addr = single                ? place_over(s, part_info, l.size, NO_END, old, NULL, &over)
+	                : in_place || replace ? s->rec[old].addr
+	                                      : allocate(s, l.size, NO_END, -1);
 	if (!addr)
 		return say(why, why_len, in_memory(s) ? -ENOMEM : -ENOSPC, "%s's files don't fit: %s", bundle,
 		        s->error);
@@ -3109,7 +3159,7 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
 	h.res_off = l.res;
 	h.res_count = count;
 	int ret = reader     ? stream_body(s, bundle, &h, buf, addr, NULL, NULL, NULL, reader, ctx,
-                               replace ? old : -1, NULL)
+                               over, NULL)
 	          : in_place ? write_over(s, (unsigned)old, buf, &h)
 	                     : write_record(s, addr, buf, &h);
 	build_buffer_free(s, buf);
@@ -3138,8 +3188,10 @@ int appstore_stream_files(struct appstore *s, const struct appstore_part *part, 
 	for (unsigned i = 0; i < count; i++)
 		if (lens[i] > (8u << 20))
 			return -EFBIG;
-	return finish(s,
-	        install_resources(s, part->bundle, count, names, NULL, lens, NULL, 0, part, read, ctx));
+	int ret = install_resources(s, part->bundle, count, names, NULL, lens, NULL, 0, part, read, ctx);
+	if (ret && part->over)
+		compute_states(s);
+	return finish(s, ret);
 }
 
 /* --- Uninstall -------------------------------------------------------------------------------- */

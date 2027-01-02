@@ -2308,3 +2308,11 @@ jobs can continue in the background. This keeps existing packages compatible and
 suspending threads that may hold locks. Java suites default to running when minimized.
 The user can instead pause a suite immediately or after five seconds. The VM parks between
 time slices and wakes on return or exit.
+
+### D228. Install directly writes over the old app while it downloads
+
+A single app from the Store goes to flash block by block as it arrives, over its old version. This needs no
+memory or disk space for the package and ends with the download. The price is that a break leaves the app
+unusable until it is installed again, which the Store says. *Download, then install* keeps the old version
+until the whole package is there. Firmware can't be written while it arrives: it replaces the code that
+downloads it. See [market.md](market.md) and [apps-store.md](apps-store.md#over-the-old-version).

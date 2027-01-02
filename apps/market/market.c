@@ -111,6 +111,7 @@ struct market {
 	struct fw89_download_buffer ram;
 	enum action action;
 	bool bundle, firmware, pending_install;
+	bool streaming; /* the package is installed while it arrives, under its own progress */
 	struct { /* an update's firmware, which waits for its packages or for the answer */
 		struct fw89_download_buffer ram;
 		char path[DOWNLOAD_PATH];
@@ -590,12 +591,40 @@ static void run_installed(fw89_screen *s, bool yes) {
 		run_app(m->run, m->run_kind);
 }
 
+static const char *transfer_error(
+        int err, const struct fetch_result *res, bool upload, char text[96]);
+
+/* The old version may be gone. */
+static void not_installed(fw89_screen *s, int ret, const char *why, bool streamed) {
+	struct market *m = state(s);
+	const struct fetch_result *res = streamed ? fw89_release_fault() : NULL;
+	const bool broke = streamed && fw89_store_update_broke();
+	char text[448], reason[96];
+	if (res)
+		snprintf(text, sizeof(text), "%s%s%s",
+		        transfer_error(res->err ? res->err : ret, res, false, reason), broke ? "\n" : "",
+		        broke ? why : "");
+	if (ret != -ECANCELED || broke)
+		fw89_error_show(res ? text : why);
+	if (broke) {
+		read_rows(m);
+		m->local = NULL;
+		for (unsigned i = 0; i < m->count; i++)
+			if (m->rows[i].remote == m->item)
+				m->local = m->rows[i].local;
+		fw89_screen_rebuild(s);
+	}
+	load_shots(m);
+}
+
 static void installed(fw89_screen *s, int ret, const char *why) {
+	struct market *m = state(s);
+	const bool streamed = m->streaming;
+	m->streaming = false;
 	if (ret) {
-		fw89_error_show(why);
+		not_installed(s, ret, why, streamed);
 		return;
 	}
-	struct market *m = state(s);
 	if (s == m->list) {
 		update_next(s, m->item);
 		return;
@@ -1519,6 +1548,27 @@ static void drop_leftover(const char *name) {
 	}
 }
 
+static void stream(fw89_screen *s, const struct catalog_file *f) {
+	struct market *m = state(s);
+	struct url url;
+	char sha[65];
+	if (market_endpoint_request(&url, &m->endpoint, f->url)) {
+		fw89_error_show(fw89_tr("market.request_long"));
+		return;
+	}
+	snprintf(sha, sizeof(sha), "%.64s", f->url + 7);
+	stop_background(m);
+	m->streaming = true;
+	int ret = fw89_store_install_stream(s, &url, sha, f->size, f->title ? f->title : f->name,
+	        s == m->list || app_update(m), installed);
+	if (!ret)
+		return;
+	m->streaming = false;
+	if (ret == -ENOMEM)
+		fw89_error_show(fw89_tr("market.no_ram"));
+	load_shots(m);
+}
+
 static void transfer(fw89_screen *s, enum action action, unsigned shot) {
 	struct market *m = state(s);
 	if (busy(m))
@@ -1529,6 +1579,10 @@ static void transfer(fw89_screen *s, enum action action, unsigned shot) {
 	m->firmware = m->builds && !m->bundle;
 	if (m->firmware && m->core.held && action != SAVE) { /* one firmware at a time */
 		fw89_error_show(fw89_tr("update.busy"));
+		return;
+	}
+	if (action == INSTALL_RAM && !m->firmware && !m->bundle) {
+		stream(s, f);
 		return;
 	}
 	const char *name = m->firmware ? STORE_UPDATE : STORE_PACKAGE;
@@ -1771,7 +1825,7 @@ static bool detail_key(fw89_screen *s, const struct fw89_key *k) {
 	struct market *m = state(s);
 	if (k->type != FW89_KEY_PRESS)
 		return false;
-	if (m->owner == s) /* its progress is open: only Cancel and END */
+	if (m->owner == s || m->streaming) /* its progress is open: only Cancel and END */
 		return true;
 	unsigned n = m->gallery.count;
 	if (n && (k->role == FW89_KEY_ROLE_LEFT || k->role == FW89_KEY_ROLE_RIGHT)) {

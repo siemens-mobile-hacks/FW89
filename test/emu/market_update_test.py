@@ -2,8 +2,12 @@
 # SPDX-License-Identifier: MIT
 """Search for and update an installed Alarm from a private HTTPS fixture through the Store's own UI.
 
-EL71 and S66 update directly. S75 and SL65 download first. Screenshots and the serial
-trace stay in build/run/NAME. Use --update-goldens to accept the stable screens.
+EL71 and S66 update directly, which writes the package while it arrives. S75 and SL65 download first.
+With --broken the connection is lost for good near the end: the Store says that the app needs to be
+installed again, which then works. Alarm is the only package there, so it is written over.
+With --cut the update is cancelled while the package's files arrive, which costs the app too. In the next
+try the power goes at that point, and the next start removes what is there.
+Screenshots and the serial trace stay in build/run/NAME. Use --update-goldens to accept the stable screens.
 """
 import argparse
 import hashlib
@@ -11,6 +15,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import ssl
@@ -52,10 +57,11 @@ def alarm(work, image, version):
     return elf
 
 
-def catalog(work, image):
+def catalog(work, image, cut):
     # A compressible resource keeps the transfer small but gives flash writes time to show.
     pkg, resource = work / 'alarm.pkg89', work / 'sample'
-    resource.write_bytes(bytes(range(256)) * 512)
+    # For a cut it can't be compressed, so the files take longer to arrive than the code.
+    resource.write_bytes(random.Random(1).randbytes(128 * 1024) if cut else bytes(range(256)) * 512)
     run(*PKG, 'pkg', '--name', 'alarm', '--version', '1.1', '--title', 'Alarm',
         '--res', f'sample={resource}', '-o', pkg, alarm(work, image, '1.1'))
     manifest = json.loads((ROOT / 'apps/alarm/fw89.json').read_text())
@@ -94,7 +100,13 @@ class Fixture(http.server.BaseHTTPRequestHandler):
             if query.casefold() not in 'alarm':
                 body = b'{"schema":1,"apps":[],"total":0}'
         length = len(body)
-        if self.server.interrupt and url.path.endswith('.pkg89'):
+        if self.server.broken and url.path.endswith('.pkg89'):
+            if 'Range' in self.headers:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            body = body[:length * 97 // 100]
+        elif self.server.interrupt and url.path.endswith('.pkg89'):
             cut = length * 97 // 100
             if 'Range' not in self.headers:
                 self.send_response(200)
@@ -144,10 +156,11 @@ def store_address(work, port):
     (settings / 'app-market').write_bytes(data + struct.pack('<I', zlib.crc32(data)))
 
 
-def flash(work, image, board, base, port):
+def flash(work, image, board, base, port, alone):
     store_address(work, port)
     packages = [alarm(work, image, '1.0')]
-    for name in ('calculator', 'calendar', 'camera', 'converter', 'countdown', 'date_calc', 'notes'):
+    # Alone it has no larger neighbour to be written beside.
+    for name in () if alone else ('calculator', 'calendar', 'camera', 'converter', 'countdown', 'date_calc', 'notes'):
         packages.append(image / f'packages/{name}.elf')
     if image.name == 'sgold':
         # S66 and SL65 share layout A. Their /data is a stock FFS split over two spans.
@@ -241,9 +254,10 @@ def online(phone):
         raise RuntimeError('no mobile data connection')
 
 
-def walk(phone, update, queries):
+def walk(phone, update, server):
     name = phone.name
     out = phone.log.parent
+    queries = server.queries
 
     def command(cmd, answer):
         at = phone.size()
@@ -271,6 +285,8 @@ def walk(phone, update, queries):
         emu.phone_sleep(name, 0.5)
 
     def shot(step):
+        if server.cut or (server.broken_run and 'broken' not in step):
+            return
         result = out / f'market-{step}.png'
         error = shot_below_bar(name, result, emu_golden(phone.board, result.name), update)
         require(not error, error)
@@ -329,8 +345,8 @@ def walk(phone, update, queries):
     # No key but Cancel and END acts on the screen under a transfer.
     for button in ('center', 'soft_left', 'left'):
         key(button, '-detail+progress')
-    progress(phone, 'downloading', update)
     if staged:
+        progress(phone, 'downloading', update)
         wait('-detail+dialog', at)
         shot('confirm')
         at = key('soft_left', '-detail+progress')
@@ -338,12 +354,46 @@ def walk(phone, update, queries):
             error = phone.key('app_switcher')
             require(not error and phone.path == 'switcher', error or f'installer: {phone.path}')
             key('soft_right', '-detail+progress')
-    else:
-        done = phone.wait(re.compile(rb'fetch: timeline .*?\(err 0\)'), at, 90)
-        require(done, 'no download response')
-        wait('-detail+progress', done.end())
-    progress(phone, 'updating', update)
-    require(phone.wait(re.compile(rb'store: Alarm updated \(0\)'), at, 90), 'installer failed')
+        progress(phone, 'updating', update)
+    elif server.cut:
+        written = phone.wait(re.compile(rb'store: step write \d+ ms'), at, 90)
+        require(written, 'nothing was written')
+        emu.phone_sleep(name, 1)  # the code is there, its files not yet
+        at = key('soft_right', '-detail+error')
+        broke = re.compile(rb'store: alarm was not updated and can no longer be used.*\(-\d+\)')
+        require(phone.wait(broke, at, 30), 'Cancel did not end it')
+        key('soft_right', '-detail')
+        key('soft_left', '-detail+sheet')
+        at = key('center', '-detail+progress')
+        require(phone.wait(re.compile(rb'store: step write \d+ ms'), at, 90), 'nothing was written again')
+        emu.phone_sleep(name, 2)
+        require(not phone.wait(re.compile(rb'store: alarm'), at, 0), 'the install ended before the cut')
+        return
+    elif not server.broken:
+        progress(phone, 'streaming', update)
+    if not staged:
+        written = phone.wait(re.compile(rb'store: step check \d+ ms'), at, 90)
+        done = phone.wait(re.compile(rb'fetch: timeline '), at, 90)
+        require(written and done and written.start() < done.start(),
+                'nothing was written while the package arrived')
+    if server.broken:
+        broke = re.compile(rb'store: alarm was not updated and can no longer be used.*\(-\d+\)')
+        require(phone.wait(broke, at, 90), 'no failure')
+        wait('-detail+error', at)
+        shot('broken')
+        server.broken = False
+        key('soft_right', '-detail')
+        key('soft_left', '-detail+sheet')
+        shot('broken-options')
+        at = key('center', '-detail+progress')
+        require(phone.wait(re.compile(rb'store: alarm installed \(0\)'), at, 120), 'no second install')
+        wait('-detail+dialog', at)
+        at = phone.size()
+        error = phone.key('soft_left')  # Run it now
+        require(not error, error)
+        require(phone.wait(re.compile(rb'ui: shown alarm/alarm keys '), at), 'the app does not run')
+        return
+    require(phone.wait(re.compile(rb'store: alarm updated \(0\)'), at, 90), 'installer failed')
     wait('-list+toast', at)
     shot('updated')
     at = phone.size()
@@ -361,10 +411,30 @@ def walk(phone, update, queries):
     require(phone.wait(re.compile(rb'ui: shown alarm/alarm keys '), at), 'Run did not open Alarm')
 
 
+def after_cut(name, board, work):
+    shutil.copyfile(ROOT / 'build/run' / name / 'serial.log', ROOT / f'build/run/{name}-cut.log')
+    for n, lines in ((1, 1), (2, 0)):
+        shutil.copyfile(ROOT / 'build/run' / name / 'flash.bin', work / 'cut.bin')
+        require(emu_ok('start', name, '--device', f'siemens-{board}', '--flash', work / 'cut.bin',
+                       '--serial', '--rw', '--accessory', 'none'), 'emulator start failed')
+        try:
+            phone = Phone(name, board)
+            require(emu_ok('wait', name, '--serial', 'fw89_main: (ui 0|bus OK)', '--timeout', 120),
+                    'boot failed')
+            emu.phone_sleep(name, 3)
+            log = phone.log.read_text(errors='replace')
+            require(len(re.findall('store: alarm was installed in part: alarm uninstalled', log)) == lines,
+                    f'start {n}: a part of Alarm was ' + ('not removed' if lines else 'there again'))
+        finally:
+            emu_ok('stop', name)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--board', choices=IMAGES, required=True)
     parser.add_argument('--name')
+    parser.add_argument('--broken', action='store_true')
+    parser.add_argument('--cut', action='store_true')
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--update-goldens', action='store_true')
     a = parser.parse_args()
@@ -379,18 +449,20 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as folder, \
             http.server.ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
         work = Path(folder)
-        server.files = catalog(work, image)
-        server.interrupt = a.board == 'el71'
+        server.files = catalog(work, image, a.cut)
+        server.interrupt = a.board == 'el71' and not (a.broken or a.cut)
+        server.broken = server.broken_run = a.broken
+        server.cut = a.cut
         server.resumed = False
         server.queries = []
         server.agents = set()
-        flash(work, image, a.board, base, server.server_port)
+        flash(work, image, a.board, base, server.server_port, a.broken or a.cut)
         serve(server, work)
         try:
             require(emu_ok('start', name, '--device', f'siemens-{a.board}', '--flash', work / 'flash.bin',
-                           '--serial', '--accessory', 'none'), 'emulator start failed')
+                           '--serial', '--accessory', 'none', *(['--rw'] if a.cut else [])), 'emulator start failed')
             try:
-                walk(Phone(name, a.board), a.update_goldens, server.queries)
+                walk(Phone(name, a.board), a.update_goldens, server)
                 require(not server.interrupt or server.resumed, 'package did not resume at 97%')
                 agent, = server.agents
                 require(re.fullmatch(rf'FW89/[0-9a-f]{{7,}}\+? \({a.board.upper()}\)', agent),
@@ -398,6 +470,8 @@ def main():
                 print(f'user agent: {agent}', flush=True)
             finally:
                 emu_ok('stop', name)
+            if a.cut:
+                after_cut(name, a.board, work)
         finally:
             server.shutdown()
     print(f'PASS {a.board}: Alarm updated through the Store')

@@ -17,6 +17,21 @@ struct fw89_release {
 	int (*writing)(void);           /* NULL, or called once before the first change of the flash */
 	struct fetch_result fault;      /* the transfer that failed, without its body */
 };
+/* One package, written to the apps area while it is received. The caller holds the store from
+ * WRITING's success on. */
+struct sdk_package_stream {
+	struct url url;
+	char sha[65];
+	uint32_t bytes;
+	const atomic_bool *stop;
+	void (*received)(unsigned bytes);
+	int (*accept)(const char *manifest, uint32_t len); /* before anything else: 0, or why not */
+	int (*writing)(void);                              /* once, before the first change of the flash */
+	unsigned parts;                                    /* records it has: set before writing() */
+	struct fetch_result fault;                         /* as in struct fw89_release */
+	char last[APPSTORE_NAME_MAX + 1];                  /* the last module that is installed now */
+};
+int sdk_package_stream(struct appstore *s, struct sdk_package_stream *p);
 void sdk_clear_packages(unsigned storage);
 size_t sdk_consent_size(void);
 void sdk_clear_manifest(void);

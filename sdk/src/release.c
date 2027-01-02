@@ -329,12 +329,12 @@ static bool unwanted(const struct fw89_release *u) {
 }
 
 /* A transfer that the phone didn't end itself. */
-static bool transfer_failed(struct fw89_release *u, const struct fetch_result *res) {
+static bool transfer_failed(struct fetch_result *fault, const struct fetch_result *res) {
 	if (res->err == -ECANCELED ||
 	        (!res->err && res->status == 200 && !res->incomplete && !res->truncated))
 		return false;
-	u->fault = *res;
-	u->fault.body = NULL;
+	*fault = *res;
+	fault->body = NULL;
 	return true;
 }
 
@@ -367,7 +367,7 @@ static int stage_one(struct fw89_release *u, const struct release_item *a) {
 			}
 			ret = fetch_finish(request, &result);
 			free(result.body);
-			if (transfer_failed(u, &result))
+			if (transfer_failed(&u->fault, &result))
 				ret = ret ? ret : -EIO;
 			else if (!ret && (st.bytes != a->bytes || !matches(&st.hash, a->root)))
 				ret = -EBADMSG;
@@ -431,6 +431,7 @@ struct reader {
 	bool disk;
 	sem_t ready, consumed;
 	atomic_bool stop;
+	const atomic_bool *unwanted;
 	const char *ptr;
 	size_t available, supplied;
 	uint32_t left;
@@ -445,6 +446,8 @@ struct reader {
 	size_t next, ninput;
 	uint32_t crc;
 	bool done;
+	const char *package, *bins[32];
+	unsigned nbins;
 	const char *names[APPSTORE_PKG_FILES];
 	uint32_t lengths[APPSTORE_PKG_FILES];
 	unsigned files, file, pad;
@@ -491,6 +494,8 @@ static int raw(struct reader *in, void *dst, uint32_t n) {
 		if (!in->available) {
 			for (;;) {
 				struct timespec end;
+				if (in->unwanted && atomic_load(in->unwanted))
+					return -ECANCELED;
 				clock_gettime(CLOCK_REALTIME, &end);
 				end.tv_sec++;
 				if (!sem_timedwait(&in->ready, &end)) {
@@ -705,6 +710,37 @@ static int files(void *ctx, void *dst, uint32_t n) {
 	}
 	return 0;
 }
+/* What the manifest, which becomes strings, says is in the package. */
+static int contents(struct reader *in) {
+	unsigned lengths = 0, need = 0;
+	char *next = NULL;
+	for (char *line = strtok_r(in->manifest, "\n", &next); line;
+	        line = strtok_r(NULL, "\n", &next)) {
+		if (!strncmp(line, "name=", 5)) {
+			if (in->package)
+				return -EBADMSG;
+			in->package = line + 5;
+		} else if (!strncmp(line, "bin=", 4)) {
+			if (in->nbins >= sizeof(in->bins) / sizeof(in->bins[0]) || in->files)
+				return -EBADMSG;
+			in->bins[in->nbins++] = line + 4;
+		} else if (!strncmp(line, "res=", 4)) {
+			if (in->files >= APPSTORE_PKG_FILES || !line[4] || strchr(line + 4, '/'))
+				return -EBADMSG;
+			in->names[in->files++] = line + 4;
+		} else if (!strncmp(line, "length=", 7)) {
+			char *end;
+			unsigned long n = strtoul(line + 7, &end, 10);
+			if (*end || n > PKG_MAX || lengths >= in->nbins + in->files)
+				return -EBADMSG;
+			if (lengths >= in->nbins)
+				in->lengths[lengths - in->nbins] = (uint32_t)n;
+			need += (unsigned)((n + 32767) / 32768) * 32;
+			lengths++;
+		}
+	}
+	return in->package && lengths == in->nbins + in->files && need == in->end ? 0 : -EBADMSG;
+}
 static int index_package(struct reader *in, struct release_item *items, unsigned count) {
 	unsigned len = 0;
 	int ret = stored(in, "manifest", in->manifest, sizeof(in->manifest) - 1, &len);
@@ -726,41 +762,18 @@ static int index_package(struct reader *in, struct release_item *items, unsigned
 	if (strcmp(hex, items->index) || memchr(in->manifest, 0, len) ||
 	        strncmp(in->manifest, "fw89-package=2\n", 15))
 		return -EBADMSG;
-	unsigned bins = 0, lengths = 0, need = 0;
-	bool named = false;
-	char *next = NULL;
-	for (char *line = strtok_r(in->manifest, "\n", &next); line;
-	        line = strtok_r(NULL, "\n", &next)) {
-		if (!strncmp(line, "name=", 5)) {
-			if (named || strcmp(line + 5, items->part.bundle))
-				return -EBADMSG;
-			named = true;
-		} else if (!strncmp(line, "bin=", 4)) {
-			char name[64];
-			if (bins >= count || in->files || items[bins].part.kind == APPSTORE_RESOURCES)
-				return -EBADMSG;
-			snprintf(name, sizeof(name), "modules/%s.bin", items[bins++].part.name);
-			if (strcmp(name, line + 4))
-				return -EBADMSG;
-		} else if (!strncmp(line, "res=", 4)) {
-			if (in->files >= APPSTORE_PKG_FILES || !line[4] || strchr(line + 4, '/'))
-				return -EBADMSG;
-			in->names[in->files++] = line + 4;
-		} else if (!strncmp(line, "length=", 7)) {
-			char *end;
-			unsigned long n = strtoul(line + 7, &end, 10);
-			if (*end || n > PKG_MAX || lengths >= bins + in->files)
-				return -EBADMSG;
-			if (lengths >= bins)
-				in->lengths[lengths - bins] = (uint32_t)n;
-			need += (unsigned)((n + 32767) / 32768) * 32;
-			lengths++;
-		}
-	}
-	if (!named || lengths != bins + in->files || need != in->end ||
-	        bins + (in->files != 0) != count ||
-	        (in->files && items[bins].part.kind != APPSTORE_RESOURCES))
+	ret = contents(in);
+	if (ret)
+		return ret;
+	if (strcmp(in->package, items->part.bundle) || in->nbins + (in->files != 0) != count ||
+	        (in->files && items[in->nbins].part.kind != APPSTORE_RESOURCES))
 		return -EBADMSG;
+	for (unsigned i = 0; i < in->nbins; i++) {
+		char name[64];
+		snprintf(name, sizeof(name), "modules/%s.bin", items[i].part.name);
+		if (items[i].part.kind == APPSTORE_RESOURCES || strcmp(name, in->bins[i]))
+			return -EBADMSG;
+	}
 	return 0;
 }
 /* The flash writer asks for zero bytes immediately before committing
@@ -841,6 +854,51 @@ static int consume(struct reader *in, struct fw89_release *u, struct appstore *s
 	}
 	return ret;
 }
+/* Lets WORK take the file at URL while it arrives. */
+static int receive(struct reader *in, const struct url *url, struct fetch_result *fault,
+        int (*work)(void *), void *ctx) {
+	if (sem_init(&in->ready, 0, 0))
+		return -errno;
+	if (sem_init(&in->consumed, 0, 0)) {
+		int err = -errno;
+		sem_destroy(&in->ready);
+		return err;
+	}
+	mbedtls_sha256_init(&in->sha);
+	struct fetch_sink sink = {.write = provide, .ctx = in, .size = in->left};
+	int ret = mbedtls_sha256_starts(&in->sha, 0);
+	if (!ret)
+		in->request = fetch_stream(url, 80, &ret, &sink);
+	if (in->request) {
+		ret = work(ctx);
+		if (ret) {
+			atomic_store(&in->stop, true);
+			sem_post(&in->consumed);
+			fetch_cancel(in->request);
+		}
+		struct fetch_result result;
+		int err = fetch_finish(in->request, &result);
+		if (transfer_failed(fault, &result) && !ret)
+			ret = err ? err : -EIO;
+		free(result.body);
+	}
+	mbedtls_sha256_free(&in->sha);
+	sem_destroy(&in->ready);
+	sem_destroy(&in->consumed);
+	return ret;
+}
+struct consumed {
+	struct reader *in;
+	struct fw89_release *u;
+	struct appstore *s;
+	struct release_item *items;
+	unsigned count;
+	bool *started;
+};
+static int consume_received(void *ctx) {
+	struct consumed *c = ctx;
+	return consume(c->in, c->u, c->s, c->items, c->count, c->started);
+}
 static int package(struct fw89_release *u, struct appstore *s, struct release_item *items,
         unsigned count, bool *started) {
 	struct url url = u->endpoint;
@@ -871,38 +929,90 @@ static int package(struct fw89_release *u, struct appstore *s, struct release_it
 		return ret;
 	}
 	in->received = u->received;
-	if (sem_init(&in->ready, 0, 0)) {
-		int err = -errno;
-		free(in);
-		return err;
-	}
-	if (sem_init(&in->consumed, 0, 0)) {
-		int err = -errno;
-		sem_destroy(&in->ready);
-		free(in);
-		return err;
-	}
-	mbedtls_sha256_init(&in->sha);
-	struct fetch_sink sink = {.write = provide, .ctx = in, .size = in->left};
-	int ret = mbedtls_sha256_starts(&in->sha, 0);
+	struct consumed c = {in, u, s, items, count, started};
+	int ret = receive(in, &url, &u->fault, consume_received, &c);
+	free(in);
+	return ret;
+}
+
+struct single {
+	struct reader *in;
+	struct appstore *s;
+	struct sdk_package_stream *p;
+};
+static int begin_writing(struct sdk_package_stream *p, bool *started) {
+	int ret = *started ? 0 : p->writing();
+	*started |= !ret;
+	return ret;
+}
+static int consume_single(void *ctx) {
+	struct single *one = ctx;
+	struct reader *in = one->in;
+	struct sdk_package_stream *p = one->p;
+	unsigned len = 0;
+	int ret = stored(in, "manifest", in->manifest, sizeof(in->manifest) - 1, &len);
+	if (!ret && memchr(in->manifest, 0, len))
+		ret = -EBADMSG;
 	if (!ret)
-		in->request = fetch_stream(&url, 80, &ret, &sink);
-	if (in->request) {
-		ret = consume(in, u, s, items, count, started);
-		if (ret) {
-			atomic_store(&in->stop, true);
-			sem_post(&in->consumed);
-			fetch_cancel(in->request);
-		}
-		struct fetch_result result;
-		int err = fetch_finish(in->request, &result);
-		if (transfer_failed(u, &result) && !ret)
-			ret = err ? err : -EIO;
-		free(result.body);
+		ret = p->accept(in->manifest, len);
+	if (!ret)
+		ret = stored(in, "checksums", in->checks, sizeof(in->checks), &in->end);
+	if (!ret)
+		ret = contents(in);
+	if (!ret && !in->nbins && !in->files)
+		ret = -EBADMSG;
+	p->parts = in->nbins + (in->files != 0);
+	bool started = false;
+	for (unsigned i = 0; !ret && i < in->nbins; i++) {
+		struct appstore_part part;
+		char name[64];
+		ret = header(in, in->bins[i]);
+		uint32_t size = in->entry.usize;
+		if (!ret)
+			ret = block(in);
+		if (!ret)
+			ret = appstore_bin_head(in->block, in->filled, size, &part);
+		if (ret)
+			break;
+		snprintf(name, sizeof(name), "modules/%s.bin", part.name);
+		if (strcmp(name, in->bins[i]) || strcmp(part.bundle, in->package))
+			return -EBADMSG;
+		part.over = true;
+		in->final_digest = i + 1 == in->nbins && !in->files ? p->sha : NULL;
+		ret = begin_writing(p, &started);
+		if (!ret)
+			ret = appstore_stream(one->s, &part, read_part, in);
+		if (!ret)
+			strcpy(p->last, part.name);
 	}
-	mbedtls_sha256_free(&in->sha);
-	sem_destroy(&in->ready);
-	sem_destroy(&in->consumed);
+	if (!ret && in->files) {
+		struct appstore_part part = {.over = true, .kind = APPSTORE_RESOURCES};
+		if (strlen(in->package) >= sizeof(part.bundle))
+			return -EBADMSG;
+		strcpy(part.bundle, in->package);
+		ret = open_file(in);
+		in->resources = true;
+		in->final_digest = p->sha;
+		if (!ret)
+			ret = begin_writing(p, &started);
+		if (!ret)
+			ret = appstore_stream_files(
+			        one->s, &part, in->files, in->names, in->lengths, read_part, in);
+	} else if (!ret) { /* those of the old version */
+		ret = appstore_install_resources(one->s, in->package, 0, NULL, NULL, NULL, NULL, 0);
+	}
+	if (started)
+		appstore_relink(one->s);
+	return ret;
+}
+int sdk_package_stream(struct appstore *s, struct sdk_package_stream *p) {
+	struct reader *in = calloc(1, sizeof(*in));
+	if (!in)
+		return -ENOMEM;
+	in->left = p->bytes;
+	in->received = p->received;
+	in->unwanted = p->stop;
+	int ret = receive(in, &p->url, &p->fault, consume_single, &(struct single){in, s, p});
 	free(in);
 	return ret;
 }

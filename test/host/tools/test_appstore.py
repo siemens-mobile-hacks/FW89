@@ -1037,6 +1037,71 @@ class AppStore(unittest.TestCase):
                 self.assertEqual(p.returncode, 77, p.stdout + p.stderr)
             self.assertGreater(cut, 3)
 
+    def test_package_over_its_old_version(self):
+        """A package written while it arrives goes over its old version, which a break costs."""
+        def places(out):
+            return dict(re.findall(r'^module (\S+) .*? at ([0-9a-f]{5})', out, re.M))
+
+        files = self.tmp / 'over-files.txt'
+        files.write_text('file')  # the command has no padding
+        old, new = self.released('notes', '1.0', 80000), self.released('notes', '1.0', 70000)
+        big = self.released('notes', '1.0', 150000)
+        kw = {'host': True, 'sdk': '1.0'}
+        for area, neighbour in ((0x40000, 300), (0x40000, 60000), (0x30000, 300)):
+            img = self.image(f'over-{area}-{neighbour}')
+            out = self.ok(img, 'install', self.pad('game', '1.0', neighbour), ',', 'install', old, 'notes',
+                          ',', 'install', self.pad('other', '1.0', 300), ',', 'res', 'notes',
+                          f'file={files}', ',', 'list', area=area, **kw)
+            have = [('game', '1.0', 'ready'), ('notes', '1', 'ready'), ('notes', '1.0', 'ready'),
+                    ('other', '1.0', 'ready')]
+            self.assertEqual(modules(out), have)
+            size = new.stat().st_size
+            # The old version is lost with the first block that changes.
+            for at in (50, size // 2, size - 1):
+                copy = self.image('over-copy')
+                shutil.copy(img, copy)
+                out = self.ok(copy, 'over', f'{new}@{at}', ',', 'list', area=area, **kw)
+                self.assertNotIn('over 0', out)
+                left = [m for m in have if m[:2] != ('notes', '1.0')]
+                shared = neighbour > 50000
+                allowed = [have] if at == 50 or shared else [left] if at == size - 1 else [left, have]
+                self.assertIn(modules(out), allowed, (area, at))
+                before = modules(out)
+                out = self.ok(copy, 'over', new, ',', 'over', f'notes:{files}', ',', 'list',
+                              area=area, **kw)
+                if before == have and 'over -28' in out:  # no room beside it: it still works
+                    self.assertEqual(modules(out), have)
+                    continue
+                self.assertNotIn('over -', out)
+                self.assertEqual(modules(out[out.rindex('over 0'):]), have)
+            for cut in range(300):
+                copy = self.image('over-copy')
+                shutil.copy(img, copy)
+                p = self.store(copy, 'over', new, cut=cut, area=area, **kw)
+                out = self.ok(copy, 'list', area=area, **kw)
+                self.assertEqual([m for m in modules(out) if m[0] != 'notes'],
+                                 [m for m in have if m[0] != 'notes'], cut)
+                out = self.ok(copy, 'over', new, ',', 'list', area=area, **kw)
+                self.assertRegex(out, 'over (0|-28)' if neighbour > 50000 else 'over 0', cut)
+                self.assertEqual(modules(out), have, cut)
+                if p.returncode == 0:
+                    break
+                self.assertEqual(p.returncode, 77, p.stdout + p.stderr)
+            self.assertGreater(cut, 3)
+        # In place, and its neighbours don't stop a larger one.
+        img = self.image('over-place')
+        out = self.ok(img, 'install', old, 'notes', ',', 'list', ',', 'over', new, ',', 'list', **kw)
+        before, after = out[:out.index('over 0')], out[out.index('over 0'):]
+        self.assertTrue(places(before), out)
+        self.assertEqual(places(before)['notes'], places(after)['notes'])
+        out = self.ok(img, 'install', self.pad('other', '1.0', 300), ',', 'over', big, ',', 'list', **kw)
+        self.assertIn('over 0', out)
+        self.assertEqual(len(modules(out)), 2)
+        # Too large: the old one stays.
+        out = self.ok(img, 'over', self.released('notes', '1.0', 400000), ',', 'list', **kw)
+        self.assertIn('over -28', out)
+        self.assertEqual(len(modules(out)), 2)
+
     def test_update_and_apps_that_do_not_run(self):
         """What is unusable today doesn't stop an update, what would become so does, by name."""
         img = self.image('blocked')

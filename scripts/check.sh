@@ -1135,6 +1135,8 @@ emu_tests() {
 	# there is a connection, not before, and fetches what is missing
 	emu_test apps-after-update 'el71 s75' '^(PASS|FAIL|SKIP)' test/emu/apps_after_update_test.py --no-build
 	emu_test market-update 'el71 s75 s66 sl65' '^(PASS|FAIL|SKIP)' test/emu/market_update_test.py --no-build
+	emu_test market-broken 'el71 s66' '^(PASS|FAIL|SKIP)' test/emu/market_update_test.py --no-build --broken
+	emu_test market-cut 'el71' '^(PASS|FAIL|SKIP)' test/emu/market_update_test.py --no-build --cut
 	# The Updates screens, the channel kept and one app updated from the testing channel
 	emu_test updates 'el71 s75 s66 sl65' '^(PASS|FAIL|SKIP)' test/emu/updates_test.py --no-build
 	# The kit's one file of every default package, installed by a phone without any, telephony on, and

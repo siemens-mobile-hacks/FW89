@@ -12,11 +12,15 @@
  *     | reset NAME | held NAME | close NAME | data NAME (its variables' checksum)
  *     | scribble NAME (over them) | ram COMMAND | managed (later installs are the factory's)
  *     | bundles (remembers those there) | gone (those of them that are) | fail N
+ *     | over FILE.bin[@N] | over BUNDLE:FILE[@N]
  *     | plan SDK [-IMPORT] [FILE.bin | BUNDLE:FILE]... | apply
  *
  * "plan": a system update to firmware with SDK and without IMPORT, with these modules and packages'
  * files (of 4N bytes). With the core's own SDK the firmware stays. "apply" installs it, as
  * sdk/src/release.c does.
+ *
+ * "over": a single package's module or file while it arrives, over the old version; with @N the
+ * connection breaks after N bytes.
  *
  * "fail N": the write after N more ones does nothing and returns an error, once; --fail N from the
  * mount on.
@@ -595,6 +599,37 @@ static int input_read(void *ctx, void *dst, uint32_t len) {
 	return 0;
 }
 
+static int over(struct appstore *s, char *what) {
+	static struct input in;
+	char *cut = strchr(what, '@'), *file = strchr(what, ':');
+	if (cut)
+		*cut = 0;
+	free(in.data);
+	in.at = 0;
+	in.data = read_file(file ? file + 1 : what, &in.len);
+	if (!in.data)
+		return -EIO;
+	struct appstore_part part = {.kind = APPSTORE_RESOURCES};
+	const size_t head = in.len < 32768 ? in.len : 32768;
+	int ret = file ? 0 : appstore_bin_head(in.data, head, in.len, &part);
+	if (ret)
+		return ret;
+	const uint32_t len = (uint32_t)in.len;
+	if (cut)
+		in.len = strtoul(cut + 1, NULL, 10);
+	part.over = true;
+	if (!file)
+		ret = appstore_stream(s, &part, input_read, &in);
+	else {
+		*file = 0;
+		snprintf(part.bundle, sizeof(part.bundle), "%s", what);
+		ret = appstore_stream_files(
+		        s, &part, 1, (const char *[]){"file"}, (uint32_t[]){len}, input_read, &in);
+	}
+	appstore_relink(s);
+	return ret;
+}
+
 static int plan_update(struct appstore *s, int argc, char **argv) {
 	static const char *const names[] = {"core_add", "core_mul", "core_take_app", "core_value",
 	        "memcpy", "printf", "puts", "snprintf", "strlen", "gone_in_v2"};
@@ -758,6 +793,9 @@ static int command(struct appstore *s, int argc, char **argv) {
 				printf(" -%s%s", s->rec[i].name, s->rec[i].kind == APPSTORE_RESOURCES ? "/" : "");
 		printf("%s%s%s\n", !ret && update.reclaim ? " first" : "",
 		        *update.blocked ? " blocked by " : "", update.blocked);
+	} else if (!strcmp(cmd, "over") && argc == 2) {
+		ret = over(s, argv[1]);
+		printf("over %d: %s\n", ret, ret ? s->error : "");
 	} else if (!strcmp(cmd, "apply")) {
 		ret = apply_update(s);
 		printf("apply %d\n", ret);
