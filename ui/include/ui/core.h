@@ -122,7 +122,7 @@ void ui_icon_set(lv_obj_t *label, uint16_t icon);
    ui_icon_art_add() prepares a new icon's label, ui_icon_art_set() is false when no pack has the
    icon. */
 void ui_icon_art_add(lv_obj_t *label, enum ui_icon_size size);
-/* The pixels an icon takes: more than ui_icon_px() where the smallest drawing is larger. */
+/* The most pixels an icon takes: a pack's can be larger than the status bar's own. */
 int32_t ui_icon_art_px(enum ui_icon_size size);
 bool ui_icon_art_set(lv_obj_t *label, unsigned icon);
 /* Shows a hero-size icon that the image lacks, from the icons package. False when it isn't there or
@@ -133,8 +133,8 @@ extern char ui_icon_lost[64]; /* the last such icon that was drawn, "" for none 
 #endif
 /* Whether ui_icon() would draw a pack's picture for it. */
 bool ui_icon_in_pack(unsigned icon, enum ui_icon_size size);
-/* An app's picture from the pack, else FW89's own, up to max pixels in a box of max a side, or NULL
-   without one: the caller draws the app's icon. app is an app's or module's id, UI_ICON_MENU_OTHER, or a Java
+/* An app's picture from the pack, else FW89's own, up to max pixels in a box of max a side, or NULL without one: the
+   caller draws the app's icon. app is an app's or module's id, UI_ICON_MENU_OTHER, or a Java
    program's target id: its own icon, once it is read. A single-colour picture has the object's text
    colour. */
 #define UI_ICON_MENU_OTHER "menu.extras"

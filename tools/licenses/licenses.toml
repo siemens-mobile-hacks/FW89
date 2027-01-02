@@ -289,6 +289,13 @@ files = ["assets/fonts/OFL-NotoSans.txt", "assets/fonts/OFL-NotoSansHebrew.txt",
 when = "regular"
 
 [[component]]
+row = "Phosphor Icons 2.1.1 (`@phosphor-icons/core`)"
+name = "Phosphor Icons"
+license = "MIT"
+files = ["assets/icons/phosphor/LICENSE"]
+when = "regular"
+
+[[component]]
 row = "Tango Icon Theme 0.8.90"
 package = "icons"
 name = "Tango icons"
@@ -371,13 +378,11 @@ when = "java"
 
 [exempt]
 "third_party/phoneme" = "the phoneME submodule: its licence files are legal/license.txt and www/license_mr4.txt (the row's files)"
-"assets/icons/phosphor" = "not in an image (see excluded)"
 "third_party/hwdb" = "no licence file upstream; only the host tool boardgen reads it"
 "third_party/j2me" = "FW89's own build and port of phoneME (MIT); the licence is the phoneME row's"
 "third_party/tls" = "FW89's own build and configuration of Mbed TLS (MIT); the library's licence is the row's"
 
 [excluded]
-"Phosphor Icons 2.1.1 (`@phosphor-icons/core`)" = "names and first drafts for new icons, and the mockup page; no picture of it is in an image"
 "printf (eyalroz, the bsp's nested submodule)" = "linked only into bare-metal test programs"
 "SE89 `tools/emu.py`" = "host tool"
 "hwdb" = "hardware descriptions the host tool boardgen reads; no licence file upstream"

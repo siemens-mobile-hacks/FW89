@@ -17,7 +17,7 @@ their reference data. `test/host/ui/test_licenses.c` compares the decoded bytes.
 
 `licenses.toml` names the components: FW89 itself first, then the rows of `THIRD_PARTY.md` whose
 code or data is in the image, each with its licence files. A component can depend on the board's
-density (the regular screens' Noto fonts, the compact ones' pixel fonts), on
+density (the regular screens' Noto fonts and Phosphor icons, the compact ones' pixel fonts), on
 telephony (Osmocom, from the fetched sources), on Java or Helix being built in, or on a NuttX export
 library having members (NuttX apps). The `--packaged` list excludes the components with
 separate notices. The build checks their texts with `--package` and fails for an empty result.

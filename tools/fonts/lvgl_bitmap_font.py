@@ -69,10 +69,9 @@ def _table(kind, ctype, name, body, shared):
     return f'{declared}const {ctype} {symbol}[] = {{\n{body}\n}};', symbol, True
 
 
-def write(path, name, glyphs, line, base, fallback=None, comment='', shared=None, bpp=1,
-          same=None):
+def write(path, name, glyphs, line, base, fallback=None, comment='', shared=None, bpp=1):
     """glyphs: {codepoint: Glyph}. SHARED: one dictionary for all fonts linked together, which then
-    have equal tables once. SAME: {codepoint: the one in glyphs that it is drawn as}. Returns (glyph count, bitmap bytes, total const bytes)."""
+    have equal tables once. Returns (glyph count, bitmap bytes, total const bytes)."""
     cps = sorted(glyphs)
     bitmap, dsc, offset = [], [], 0
     for cp in cps:
@@ -92,20 +91,8 @@ def write(path, name, glyphs, line, base, fallback=None, comment='', shared=None
                 lines.append('    ' + ', '.join(f'0x{v:02x}' for v in packed[k:k + 16]) + ',')
         flat += packed
     lists, cmap_src = [], []
-    groups = [(1, cps)]
-    for cp in sorted(same or {}):
-        gid = 1 + cps.index(same[cp])
-        start, run = groups[-1]
-        if len(groups) > 1 and gid == start + len(run):
-            run.append(cp)
-        else:
-            groups.append((gid, [cp]))
-    maps = []
-    for gid, run in groups:
-        for kind, group in _cmaps(run):
-            maps.append((gid, kind, group))
-            gid += len(group)
-    for n, (gid, kind, group) in enumerate(maps):
+    gid = 1
+    for n, (kind, group) in enumerate(_cmaps(cps)):
         start = group[0]
         if kind == 'range':
             cmap_src.append(f'    {{.range_start = {start}, .range_length = {len(group)}, '
@@ -118,6 +105,7 @@ def write(path, name, glyphs, line, base, fallback=None, comment='', shared=None
                             f'{group[-1] - start + 1}, .glyph_id_start = {gid}, .unicode_list = '
                             f'unicode_list_{n}, .glyph_id_ofs_list = NULL, .list_length = '
                             f'{len(group)}, .type = LV_FONT_FMT_TXT_CMAP_SPARSE_TINY}},')
+        gid += len(group)
     dsc_src = ['    {.bitmap_index = 0, .adv_w = 0, .box_w = 0, .box_h = 0, .ofs_x = 0, .ofs_y = 0},']
     for idx, adv, w, h, x, y, cp in dsc:
         dsc_src.append(f'    {{.bitmap_index = {idx}, .adv_w = {adv}, .box_w = {w}, .box_h = {h}, '
@@ -168,6 +156,6 @@ static const lv_font_fmt_txt_dsc_t font_dsc = {{
 '''
     with open(path, 'w') as f:
         f.write(text)
-    cmap_bytes = sum(2 * len(g) for _, k, g in maps if k == 'sparse') + 16 * len(cmap_src)
+    cmap_bytes = sum(2 * len(g) for k, g in _cmaps(cps) if k == 'sparse') + 16 * len(cmap_src)
     size = len(flat) if bitmap_new else 0
     return len(cps), size, size + (8 * (len(cps) + 1) if dsc_new else 0) + cmap_bytes

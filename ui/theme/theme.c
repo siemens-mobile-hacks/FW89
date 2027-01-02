@@ -188,8 +188,7 @@ static lv_obj_t *icon_label(lv_obj_t *parent, enum ui_icon_size size, enum ui_co
 	lv_obj_set_style_text_font(l, icon_fonts[size], 0);
 	lv_obj_set_style_text_color(l, ui_color(c), 0);
 	lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-	int32_t px = ui_icon_art_px(size);
-	lv_obj_set_size(l, px, px);
+	lv_obj_set_size(l, icon_px[size], icon_px[size]);
 	lv_obj_enable_style_refresh(true);
 	return l;
 }

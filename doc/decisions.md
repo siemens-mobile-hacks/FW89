@@ -1049,16 +1049,15 @@ The phone renders service data such as playback and alarms even when their apps 
 Other apps publish text on the UI thread. Copying it into RAM keeps callbacks and pointers
 out of modules that can be unloaded, and keeps private messages out of the layout file.
 
-### D230. FW89's icons are one set for both screens, in fonts
+### D230. The apps' own pictures are Vinyl, drawn as fonts
 
-The phones look alike: every screen has Vinyl, drawn by FW89 pixel by pixel for every size. Its few levels of opacity
-look good on the small screens too, because they are drawn and not the result of scaling.
+Without an icon pack, an app shows its picture of Vinyl, drawn by FW89 pixel by pixel for every size. System and status
+bar icons stay as they are (D35).
 
-- **Fonts, not a built-in icon pack:** they follow the text colour, need no memory and are there at the first frame,
-  also while the store writes and in a RAM boot. The app pictures are one more font.
-- Phosphor's names stay, as apps are built with them, and its drawings are the drafts of new icons.
+- **Fonts, not a built-in icon pack:** the pictures follow the text colour, need no memory and are there at the first
+  frame, also while the store writes and in a RAM boot.
 
-Details: [ui/README.md](ui/README.md#icons).
+Details: [ui/README.md](ui/README.md#the-apps-pictures-vinyl).
 
 ### D20. Navigation: apps keep running, END goes to the idle screen, a switcher as XTask's
 
@@ -1109,10 +1108,11 @@ front screen exists as LVGL objects; a screen is rebuilt from its definition whe
 front, which keeps LVGL's heap small. Theme, icons, wallpaper and boot image are generated at build
 time from the tokens and their sources ([development.md](development.md#the-uis-generated-files)).
 
-### D35. Pixel fonts on the 132 × 176 screens
+### D35. Pixel fonts and pixel-art icons on the 132 × 176 screens
 
-Anti-aliased text looks bad at that size. The compact density uses bitmap fonts at their native size, 1 bit per
-pixel; the regular density keeps Noto. Softkey labels stay regular weight at 10 px so "Switch off"
+Anti-aliased text and scaled vector icons look bad at that size. The compact density uses bitmap fonts
+at their native size, 1 bit per pixel, and icons drawn pixel by pixel for each size, never scaled; the
+regular density keeps Noto and Phosphor. Softkey labels stay regular weight at 10 px so "Switch off"
 fits. Faces, rules and licences:
 [ui/README.md](ui/README.md#fonts-on-the-s75-pixel-fonts).
 

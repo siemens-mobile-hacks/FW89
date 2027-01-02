@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Converts FW89's fonts to LVGL C sources for one density (doc/ui/tokens.json).
 
-  tools/fonts/build_fonts.py --density compact|regular --out DIR [--ram-boot]
+  tools/fonts/build_fonts.py --density compact|regular --icons ICONS.ttf --large FILE \
+                                              --out DIR [--ram-boot]
 
 Writes into DIR, with lv_font_conv (tools/fonts/node_modules, MIT):
   ui_font_<style>.c   one font per type style in the tokens (caption, captionStrong, body,
@@ -11,7 +12,9 @@ Writes into DIR, with lv_font_conv (tools/fonts/node_modules, MIT):
                       (the clock) holds only clock_symbols from the condensed face
   ui_font_cjk_<n>.c   the CJK fallback at n px (cjk_bpp), one per size the cjk_styles use; the
                       style font names it as its LVGL fallback
-  ui_fonts.h          declarations, also of the icon fonts (tools/ui/gen_icons.py), and the type styles as a table
+  ui_font_icon_<n>.c  the icons (tools/ui/gen_icons.py) at each token icon size; at the hero size
+                      those of FILE (tools/ui/large_icons.py)
+  ui_fonts.h          declarations, and the type styles as a table
   fonts.txt           glyph counts and bitmap bytes per font
 --ram-boot leaves fonts.toml's flash_only ranges out (kana, kanji, Hangul): a RAM-boot payload
 holds its fonts in SDRAM. The CJK fallback fonts then hold only the arrows.
@@ -21,7 +24,7 @@ holds its fonts in SDRAM. The CJK fallback fonts then hold only the arrows.
   tools/fonts/build_fonts.py --density compact|regular --source
 
 prints where the density's fonts come from (its fontSource in doc/ui/tokens.json): "noto" (this
-tool) or "pixel" (tools/fonts/build_pixel_fonts.py, which the
+tool) or "pixel" (tools/fonts/build_pixel_fonts.py and tools/ui/gen_pixel_icons.py, which the
 build runs instead, D35).
 
 --cost prints the flash cost of each enabled range instead: the range converted alone, as the build
@@ -29,7 +32,7 @@ converts it (sizes, bpp, compression), in lv_font_conv's binary format (bitmaps,
 character map), summed over every font that holds it.
 The vertical metrics are set to the tokens: line_height is the style's line, and the baseline
 sits where a browser puts it (half the leading above the ascent), so text lines up with the
-mockups.
+mockups. Icons are as tall as their size, with the baseline at the bottom.
 """
 
 import argparse
@@ -44,6 +47,7 @@ from fontTools.ttLib import TTFont
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'ui'))
 import fontcfg  # noqa: E402
+from large_icons import codepoints  # noqa: E402
 
 LV_FONT_CONV = fontcfg.HERE / 'node_modules/.bin/lv_font_conv'
 STYLES = ['caption', 'captionStrong', 'body', 'bodyStrong', 'title', 'headline', 'display']
@@ -160,6 +164,8 @@ def main():
     p.add_argument('--density', required=True, choices=['compact', 'regular'])
     p.add_argument('--tokens', type=Path, default=fontcfg.ROOT / 'doc/ui/tokens.json')
     p.add_argument('--config', type=Path, default=fontcfg.HERE / 'fonts.toml')
+    p.add_argument('--icons', type=Path, help='icons.ttf from tools/ui/gen_icons.py')
+    p.add_argument('--large', type=Path, help='the hero icons, from tools/ui/large_icons.py')
     p.add_argument('--out', type=Path)
     p.add_argument('--list', action='store_true', help='print the C files and stop')
     p.add_argument('--cost', action='store_true', help='print the flash cost per range and stop')
@@ -174,6 +180,8 @@ def main():
     dens = tok['density'][a.density]
     cfg = fontcfg.config(a.config, a.ram_boot)
     if a.source:
+        if dens['fontSource'] == 'pixel' and dens['iconSource'] != 'pixel':
+            p.error('pixel fonts go with pixel icons (the build makes both or neither)')
         print(dens['fontSource'])
         return
     if dens['fontSource'] != 'noto':
@@ -185,6 +193,7 @@ def main():
                         for s in cfg['cjk_styles']}) if cjk else []
         names = [f'ui_font_cjk_{n}' for n in sizes] + [f'ui_font_{c_ident(s)}' for s in STYLES]
         names.append('ui_font_small')
+        names += [f'ui_font_icon_{k}' for k in ICON_SIZES]
         print(';'.join(f'{n}.c' for n in names))
         return
     if a.cost:
@@ -192,12 +201,12 @@ def main():
             p.error('--cost needs --out')
         cost(dens, cfg, a.out)
         return
-    if not a.out:
-        p.error('--out is required')
+    if not a.icons or not a.large or not a.out:
+        p.error('--icons, --large and --out are required')
     src = Sources()
     a.out.mkdir(parents=True, exist_ok=True)
     for old in a.out.glob('ui_font_*.c'):
-        if not old.name.startswith('ui_font_icon_'):
+        if not old.name.startswith('ui_font_icon_app_'):  # tools/ui/gen_app_icons.py's
             old.unlink()
 
     ref = TTFont(fontcfg.instance_files('sans-regular')[0])
@@ -255,7 +264,14 @@ def main():
     report.append(('ui_font_small', g, b))
     decls.append('ui_font_small')
 
-    decls += [f'ui_font_icon_{key}' for key in ICON_SIZES]  # tools/ui/gen_icons.py
+    for key in ICON_SIZES:
+        n = dens['icon'][key]
+        name = f'ui_font_icon_{key}'
+        want = ','.join(ranges(codepoints(a.large))) if key == 'hero' else '0xE000-0xE1FF'
+        g, b = convert(name, ['--font', str(a.icons), '-r', want, '--no-kerning'], n, cfg['bpp'],
+                       a.out, n, 0)
+        report.append((name, g, b))
+        decls.append(name)
 
     h = ['/* Generated by tools/fonts/build_fonts.py from doc/ui/tokens.json and '
          'tools/fonts/fonts.toml. */', '#pragma once', '', '#include "lvgl.h"', '']
