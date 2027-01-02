@@ -330,6 +330,9 @@ Files installs an `.elf`, `.so` or `.pkg89` on request, the terminal has `instal
 signing and no permission question: install only packages you trust. Nothing installs from the card
 by itself. Every package can be uninstalled, FW89's own included.
 
+The phone doesn't go off in the middle: *Switch off* and *Restart* say to wait, and an empty battery's
+switch-off waits for the job's end ([powerd.md](powerd.md#alerts-and-switch-off)).
+
 The UI does each write as a job (`fw89_store_job_start`), on a thread at priority 55: below the UI,
 powerd and the log writer, above the Java VM and programs. A flash program is polled and NuttX
 schedules without time slices, so at powerd's priority a long install would starve it until the

@@ -1182,8 +1182,12 @@ static int run_list(fop *op) {
 	return first;
 }
 
+bool (*fop_begin)(void);
+void (*fop_end)(void);
+
 static void *run(void *arg) {
 	fop *op = arg;
+	const bool told = op->kind != FOP_SCAN && fop_begin, go = !told || fop_begin();
 	/* An open folder keeps the card mounted: between two files a PC could take it, with half of
 	   the copy on it. */
 	DIR *hold = op->kind == FOP_WORK || (op->kind != FOP_SCAN &&
@@ -1191,7 +1195,8 @@ static void *run(void *arg) {
 	                                                    on_card(op->to)))
 	                    ? opendir(FW89_FOLDER_CARD)
 	                    : NULL;
-	int err = op->kind == FOP_SCAN   ? scan_list(op)
+	int err = !go                    ? -ECANCELED
+	          : op->kind == FOP_SCAN ? scan_list(op)
 	          : op->kind == FOP_WORK ? op->work(op, op->ctx)
 	                                 : run_list(op);
 	if (hold)
@@ -1203,6 +1208,8 @@ static void *run(void *arg) {
 	op->p.err = err;
 	pthread_mutex_unlock(&op->lock);
 	put(op);
+	if (told && go)
+		fop_end();
 	return NULL;
 }
 

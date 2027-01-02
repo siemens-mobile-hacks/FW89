@@ -286,6 +286,8 @@ static int files_create(fw89_app *app) {
 	struct fw89_status st;
 	fw89_status_get(&st);
 	f->app = app;
+	fop_begin = fw89_unfinished_begin;
+	fop_end = fw89_unfinished_end;
 	files_prefs_load(f);
 	f->card = st.card;
 	fw89_app_set_data(app, f);

@@ -80,6 +80,8 @@ static struct {
 	bool call, radio, restart;
 	enum answer answer;
 	bool recording; /* audiod waits for its file */
+	uint64_t work_ends; /* unfinished.h's, and when it had ended */
+	uint64_t worked;
 	uint64_t told, radio_off, kept, closed, synced, off;
 	uint32_t detach;
 	char reason[24];
@@ -180,7 +182,12 @@ void power_restart(void) {
 	T.restart = true;
 	end();
 }
+/* Asked as long as powerd waits: the thread that still writes ends meanwhile. */
 bool storaged_usb_finish(void) {
+	if (!T.worked && unfinished_any() && clock_us >= T.work_ends) {
+		unfinished_end();
+		T.worked = clock_us;
+	}
 	return true;
 }
 int powerd_io_flush(unsigned int timeout_ms) {
@@ -411,6 +418,39 @@ static void recording(void) {
 	powerd_shutdown("request");
 }
 
+/* A copy's clean-up or a package's installation ends before the sync, and nothing new begins. */
+static void work_end(void) {
+	said("switched off while a package is written");
+	CHECK(T.worked && T.worked >= T.work_ends && T.worked <= T.synced);
+	CHECK(!unfinished_begin());
+}
+static void work(const char *reason) {
+	phone(3900, 200, true);
+	ticks(12, 0);
+	CHECK(unfinished_begin());
+	T.work_ends = clock_us + 40000000;
+	powerd_shutdown(reason);
+}
+static void work_by_hand(void) {
+	work("request");
+}
+static void work_empty(void) {
+	work("battery-empty");
+}
+/* One that hangs holds the phone on for a limited time. */
+static void work_hangs_end(void) {
+	said("switched off while a card doesn't answer");
+	CHECK(!T.worked && T.synced);
+	CHECK(ms(T.told, T.off) <= 180000 + 2 * OFF_LIMIT_MS);
+}
+static void work_hangs(void) {
+	phone(3900, 200, true);
+	ticks(12, 0);
+	CHECK(unfinished_begin());
+	T.work_ends = UINT64_MAX;
+	powerd_shutdown("request");
+}
+
 /* The UI's countdown ends in a "request" as well: the alert tells the empty battery. */
 static void countdown_end(void) {
 	said("the UI's countdown on an empty battery");
@@ -534,6 +574,9 @@ int main(void) {
 	RUN(restarted, restart_end);
 	RUN(between, between_end);
 	RUN(recording, recording_end);
+	RUN(work_by_hand, work_end);
+	RUN(work_empty, work_end);
+	RUN(work_hangs, work_hangs_end);
 	RUN(countdown, countdown_end);
 	RUN(single_low, still_on);
 	RUN(start_low, still_on);

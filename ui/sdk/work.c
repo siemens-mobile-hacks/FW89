@@ -8,6 +8,8 @@
 #include <pthread.h>
 #include <stddef.h>
 #include <sched.h>
+#include <fw89/system/fs.h>
+#include <safefile/unfinished.h>
 #include <ui/port.h>
 
 enum {
@@ -89,6 +91,14 @@ void ui_work_cancel_app(fw89_app *app) {
 	cancel(0, app);
 }
 
+bool fw89_unfinished_begin(void) {
+	return unfinished_begin();
+}
+
+void fw89_unfinished_end(void) {
+	unfinished_end();
+}
+
 bool ui_work_pending(const fw89_app *app) {
 	/* App pointers are installed and removed only by the UI thread. */
 	for (unsigned i = 0; i < CAPACITY; i++)
@@ -99,7 +109,11 @@ bool ui_work_pending(const fw89_app *app) {
 
 static void *worker(void *arg) {
 	struct job *j = arg;
-	int status = fw89_work_is_canceled(j->id) ? -ECANCELED : j->def.run(j->id, j->context);
+	int status = -ECANCELED;
+	if (!fw89_work_is_canceled(j->id) && unfinished_begin()) {
+		status = j->def.run(j->id, j->context);
+		unfinished_end();
+	}
 	pthread_mutex_lock(&lock);
 	j->status = status;
 	j->phase = FINISHED;

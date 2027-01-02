@@ -137,5 +137,10 @@ int main(void) {
 	start(FW89_STORE_JOB_INSTALL, false, HOME);
 	run_poll(NULL);
 	assert(told == HOME && closed == 1 && !errors);
+
+	/* The phone goes off: an update stops early. */
+	atomic_store(&g_stop, false);
+	sdk_store_going_off();
+	assert(atomic_load(&g_stop));
 	return 0;
 }

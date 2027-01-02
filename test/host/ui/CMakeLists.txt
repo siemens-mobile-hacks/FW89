@@ -432,7 +432,7 @@ foreach(board el71 s75)
 	endforeach()
 	set_tests_properties(ui.files_browser.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-browser-${board}")
-	foreach(walk onto select install drives panels stack paste list)
+	foreach(walk onto select install drives panels stack paste list off)
 		add_test(NAME ui.files_${walk}.${board} COMMAND ${dname}
 			--walk "${FW89_ROOT}/test/ui/files-${walk}.walk"
 			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix files-${walk}-
@@ -730,7 +730,7 @@ foreach(board el71 s75)
 		-Wl,--wrap=sdk_store_screen_closed,--wrap=fw89_download_begin_ram
 		-Wl,--wrap=fw89_download_finish,--wrap=fw89_update_read_ram,--wrap=fw89_update_install_ram
 		-Wl,--wrap=fw89_update_ready,--wrap=fw89_release_fault,--wrap=fw89_release_offline
-		-Wl,--wrap=sdk_release_approved)
+		-Wl,--wrap=sdk_release_approved,--wrap=fw89_store_job_get)
 	target_link_libraries(${mname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	set(market_screens ${board})

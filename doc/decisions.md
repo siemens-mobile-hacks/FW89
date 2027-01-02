@@ -931,6 +931,16 @@ burst until then may be the one that the battery collapses in, before the files 
 The empty voltage follows the middle one of the last three drops in transmit bursts. The stock takes the last
 one, which lets a single wrong reading at the end of a call stay in force.
 
+### D226. The phone's own switch-off cuts no file
+
+A copy that is stopped halfway must remove its half file, and a package half written is an app lost. So
+powerd waits up to 3 minutes for both, whoever asked for the switch-off or the restart, and nothing new
+begins meanwhile. Files' work is cancelled, since the copy may take longer than the battery lasts; a change
+to the packages ends, since it is short and its cancelling is no faster; only an update's downloads stop.
+The user's own *Switch off* asks before it cancels what an app shows the progress of, and is refused while
+packages change. See
+[powerd.md](powerd.md#alerts-and-switch-off).
+
 ### D208. SGOLD2 phones end a charge with a steady current, not with pulses
 
 The stock pulses the PMIC's own current to the end. The pulses' peak

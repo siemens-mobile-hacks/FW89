@@ -45,6 +45,7 @@
 #include <platform/display.h>
 #include <platform/lagtrace.h>
 #include <powerd/powerd.h>
+#include <safefile/unfinished.h>
 
 #ifdef FW89_CJK_PACKAGE
 #include "ui/cjk_font.h"
@@ -1638,14 +1639,67 @@ static int torch_switch(void) {
 	return ret;
 }
 
+static bool at_work(const struct fw89_app *a) {
+	return a->running && unfinished_any() && (!strcmp(a->def->id, "files") || ui_work_pending(a));
+}
+
+void ui_apps_stop_work(void) {
+	bool closed = false;
+	sdk_store_going_off();
+	for (unsigned i = 0; i < napps; i++)
+		if (at_work(&apps[i])) {
+			close_app(&apps[i]);
+			closed = true;
+		}
+	if (closed)
+		show_front();
+}
+
+static void off_answered(fw89_screen *s, bool yes) {
+	(void)s;
+	if (yes)
+		ui_switch_off();
+}
+
+static void restart_answered(fw89_screen *s, bool yes) {
+	(void)s;
+	if (yes)
+		ui_restart();
+}
+
+/* The user's own switch-off: not while packages are written, and only after a question when it would
+   cancel what an app shows the progress of or asks about. */
+static void ask_off(fw89_screen *s, bool restart) {
+	char name[48];
+	unsigned pct;
+	const char *step;
+	if (fw89_store_job_get(name, sizeof(name), &pct, &step) == 1) {
+		ui_notice_show(ui_tr("ui.off_store_title"), ui_tr("ui.off_store"));
+		return;
+	}
+	for (unsigned i = 0; i < napps; i++) {
+		const fw89_screen *t = apps[i].top;
+		if (!at_work(&apps[i]) || !t || t->ov == UI_OV_NONE)
+			continue;
+		fw89_dialog_show(s, &(struct fw89_dialog){.icon = FW89_ICON_POWER,
+		        .title = ui_tr(restart ? "ui.restart_ask" : "ui.switch_off_ask"),
+		        .subject = ui_tr(apps[i].def->name),
+		        .subject_info = t->ov == UI_OV_PROGRESS ? t->progress.title : NULL,
+		        .text = ui_tr("ui.off_cancels"),
+		        .accept_label = ui_tr(restart ? "ui.restart" : "ui.switch_off"),
+		        .dismiss_label = ui_tr("ui.cancel"),
+		        .answered = restart ? restart_answered : off_answered});
+		return;
+	}
+	restart ? ui_restart() : ui_switch_off();
+}
+
 static void power_chosen(fw89_screen *s, int index) {
 	for (int row = 0; index >= 0 && row < POWER_ROWS; row++) {
 		if (!power_has(row) || index--)
 			continue;
-		if (row == POWER_OFF)
-			ui_switch_off();
-		else if (row == POWER_RESTART)
-			ui_restart();
+		if (row == POWER_OFF || row == POWER_RESTART)
+			ask_off(s, row == POWER_RESTART);
 		else if (row == POWER_GSM)
 			gsm_switch();
 		else if (row == POWER_TORCH)
@@ -2958,7 +3012,7 @@ static void end_held(const struct fw89_key *k) {
 		sw_close();
 		show_front();
 	} else if (idle_bare()) {
-		ui_switch_off();
+		ask_off(ui_front(), false);
 	} else {
 		run_action(ui_keys_act(FW89_KEY_ROLE_END, true, &t), &t);
 	}

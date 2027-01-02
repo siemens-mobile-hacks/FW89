@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <pthread.h>
+#include <safefile/unfinished.h>
 #include <stdatomic.h>
 #include <time.h>
 
@@ -95,12 +96,14 @@ int main(void) {
 	for (int n = 0; n < 5000 && !live.ran; n++)
 		nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
 	assert(live.ran == 1);
+	assert(unfinished_any()); /* a switch-off waits for it */
 	app.closed = true;
 	ui_work_cancel_app(&app);
 	assert(fw89_work_start(&app, &def, &live) < 0);
 	assert(fw89_work_is_canceled(id));
 	drain();
 	assert(!live.done && live.released == 1);
+	assert(!unfinished_any());
 	app.closed = false;
 	struct state followup = {0}, chained = {.next = &followup};
 	def.done = chain;
@@ -117,4 +120,11 @@ int main(void) {
 	ui_work_cancel_app(&app);
 	drain();
 	assert(!queued.ran && !queued.done && queued.released == count);
+	/* Once the phone goes off nothing begins. */
+	assert(unfinished_finish());
+	struct state gone = {0};
+	def.done = NULL;
+	assert(fw89_work_start(&app, &def, &gone) > 0);
+	drain();
+	assert(!gone.ran && gone.released == 1);
 }

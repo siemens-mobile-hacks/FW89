@@ -1490,6 +1490,7 @@ void ui_shutdown_show(bool restart, int step) {
 	fw89_app *recorder = ui_app_running("screenrec");
 	if (recorder)
 		fw89_app_close(recorder);
+	ui_apps_stop_work();
 	if (L.modal != UI_SYS_SHUTDOWN) {
 		ui_app_pause_front();
 		ui_editor_keep_words(ui_front());
