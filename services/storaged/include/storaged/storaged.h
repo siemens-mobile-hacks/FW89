@@ -105,6 +105,11 @@ struct storaged_usb_status {
 
 static_assert(sizeof(struct storaged_usb_status) <= BUS_PAYLOAD_MAX, "storaged USB payload");
 
+/* STORAGED_REQ_USB_UNSAVED answers with the names of the files that the last save with a failure
+ * left out, a line feed before each, "…" at the end if there are more. Empty when it lost something
+ * else. */
+#define STORAGED_USB_NAMES BUS_PAYLOAD_MAX
+
 enum storaged_usb_action {
 	STORAGED_USB_DISCONNECT = 1, /* also stops the listing */
 	STORAGED_USB_ADB_ON, STORAGED_USB_ADB_OFF, STORAGED_USB_DISKS_ON,
@@ -141,6 +146,7 @@ void storaged_usb(bool attached);
 void storaged_usb_start(void);
 
 void storaged_usb_get(struct storaged_usb_status *status);
+void storaged_usb_unsaved(char names[STORAGED_USB_NAMES]);
 /* 0, or -EAGAIN when there is nothing to disconnect. */
 int storaged_usb_action(enum storaged_usb_action action);
 

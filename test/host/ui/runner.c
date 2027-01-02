@@ -366,6 +366,7 @@ static struct bus *tel_bus, *powerd_bus, *storaged_bus, *audiod_bus;
 static bool headset_in;
 static bool sounds; /* "svc sound": what rings is told to "saw" too */
 static struct storaged_usb_status usb;
+static char usb_unsaved[STORAGED_USB_NAMES];
 static struct storaged_format card_format;
 static int card_format_refused;
 static char tel_ops[32][48];
@@ -575,6 +576,8 @@ static void storaged_serve(void) {
 		pthread_mutex_lock(&tel_lock);
 		if (m.h.type == STORAGED_REQ_USB) {
 			bus_reply(storaged_bus, &m, 0, &usb, sizeof(usb));
+		} else if (m.h.type == STORAGED_REQ_USB_UNSAVED) {
+			bus_reply(storaged_bus, &m, 0, usb_unsaved, sizeof(usb_unsaved));
 		} else if (m.h.type == STORAGED_REQ_USB_ACTION) {
 			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "usb %s",
@@ -630,6 +633,9 @@ static bool usb_event(int ac, char *av[]) {
 			usb.writes = n;
 		else if (!strncmp(av[i], "failures=", 9))
 			usb.failures = (uint16_t)n;
+		else if (!strncmp(av[i], "left=", 5)) /* names, a comma before each */
+			for (char *c = usb_unsaved; (*c = av[i][5 + c - usb_unsaved]); c++)
+				*c = *c == ',' ? '\n' : *c;
 		else if (!strncmp(av[i], "twice=", 6))
 			usb.twice = (uint16_t)n;
 		else if (!strncmp(av[i], "files=", 6))

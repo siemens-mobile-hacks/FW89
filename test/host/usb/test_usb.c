@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -567,7 +568,7 @@ static void large_files(void) {
 	assert(f_write(&f, "small", 5, &n) == FR_OK && f_close(&f) == FR_OK);
 	assert(f_unlink("one.bin") == FR_OK);
 	fill("one.bin", 3, 8 * MB, false);
-	assert(!save(&disk));
+	assert(!save(&disk) && !strcmp(usb_work.left_out, "\none.bin"));
 	check("data/small.txt", "small");
 	check("data/kept.txt", "kept");
 	filled("data/one.bin", 1, 10 * MB);
@@ -586,6 +587,62 @@ static void large_files(void) {
 }
 
 #include "random.h"
+#define FULL_ROOT "data"
+#include "full.h"
+
+static void full_volume(void) {
+	FATFS host;
+	blocks = 27 * 1024;
+	assert(!mkdir("data", 0700));
+	put("data/old.txt", "old");
+	for (unsigned kib = 150; kib < 9000; kib += kib < 450 ? 50 : 2500) {
+		for (unsigned files = 1; files <= 16; files *= 4) {
+			for (unsigned together = 0; together <= (kib <= 450); together++) {
+				quota = used("data") + kib * 1024;
+				struct usb_disk disk = {.label = "data"};
+				usb_files_open(&disk, "data", poll, &disk);
+				assert(f_mount(&host, "", 1) == FR_OK);
+				assert(full_write(files, together) + 130 * 1024 > kib * 1024);
+				assert(save(&disk));
+				disk.release(disk.ctx);
+				full_check(files);
+				assert(used("data") == 3);
+			}
+		}
+	}
+	quota = 0;
+	assert(!unlink("data/old.txt") && !rmdir("data"));
+}
+
+/* The phone filled the volume meanwhile. Its user reads which files are missing, as far as the names fit. */
+static __attribute__((unused)) void names_left_out(void) {
+	static const char *const names[] = {"Отчёт за ноябрь.txt", "b.txt", "c.txt", "a longer name.txt", "d.txt"};
+	blocks = 27 * 1024;
+	for (unsigned files = 1; files <= 5; files += 2) {
+		assert(!mkdir("data", 0700));
+		put("data/old.txt", "old");
+		quota = 1024 * 1024;
+		struct usb_disk disk = {.label = "data"};
+		usb_files_open(&disk, "data", poll, &disk);
+		FATFS host;
+		assert(f_mount(&host, "", 1) == FR_OK);
+		for (unsigned i = 0; i < files; i++)
+			fill(names[i], i, 100, true);
+		quota = used("data");
+		assert(!save(&disk));
+		assert(!strcmp(usb_work.left_out, files == 1 ? "\nОтчёт за ноябрь.txt" :
+		        files == 3 ? "\nc.txt\nb.txt\nОтчёт за ноябрь.txt" : "\nd.txt\na longer name.txt\nc.txt\nb.txt\n…"));
+		quota = 0;
+		assert(save(&disk) && !usb_work.left_out[0]);
+		disk.release(disk.ctx);
+		for (unsigned i = 0; i < files; i++) {
+			char name[80];
+			snprintf(name, sizeof(name), "data/%s", names[i]);
+			assert(!unlink(name));
+		}
+		assert(!unlink("data/old.txt") && !rmdir("data"));
+	}
+}
 
 int main(void) {
 	char dir[] = "usb-XXXXXX";
@@ -694,7 +751,10 @@ int main(void) {
 	busy = false;
 	many_files();
 	large_files();
-	quota = 0;
+	full_volume();
+#ifndef RAM_SECTORS /* or the data is on the volume before */
+	names_left_out();
+#endif
 	background_save();
 	retry_deletions();
 	unread_folder(false);

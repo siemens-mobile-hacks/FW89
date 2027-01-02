@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: MIT
+# Names of devices too long for their place, and the phone's own.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
+status batt=76 card=1 play=none charging=0 locked=0
+cfg noanim=0
+key center
+key hash
+key center
+expect settings/bluetooth
+key up                       # the last saved device
+label Ноутбук waits
+wait 3000
+label Ноутбук moves
+key center
+key center                   # Connect
+expect settings/bluetooth
+wait 3000                    # the time goes on counting, and the name goes on scrolling
+label Ноутбук moves
+cfg noanim=1
+shot waiting
+text Waiting 4:56|Waiting 4:57
+wait 18000
+expect settings/bluetooth+dialog   # the network's place is taken
+shot usb-internet
+cfg lang=ru
+key soft_left                # Try again
+wait 21000
+expect settings/bluetooth+dialog
+shot usb-internet-ru
+key soft_right
+expect settings/bluetooth
+# My device: why it doesn't take a name.
+key down
+key center
+expect settings/bt-device
+key center
+key center                   # no name
+text @settings.bt_no_name
+shot no-name-ru
+key center
+type 23232323232323232323232323232323
+key center                   # 32 letters of two bytes each
+text @settings.bt_long_name
+shot long-name-ru

@@ -1463,6 +1463,7 @@ static void send_ended(fw89_screen *s, int result) {
 	const char *why = result == -ENOTSUP ? "files.no_push"
 	                  : result == -EPERM ? "files.declined"
 	                                     : "files.send_failed";
+	const char *hint = result == -ETIMEDOUT ? fw89_tr("settings.bt_check_range") : "";
 	f->id = 0;
 	if (sent < n)
 		snprintf(name, sizeof(name), "%s", fop_list_name(f->list, sent));
@@ -1473,11 +1474,12 @@ static void send_ended(fw89_screen *s, int result) {
 		                 : fw89_tr("files.sent"),
 		        FW89_ICON_CHECK);
 	} else if (!sent) {
-		fw89_error_show(fw89_tr(why));
+		snprintf(text, sizeof(text), "%s%s%s", fw89_tr(why), *hint ? "\n" : "", hint);
+		fw89_error_show(text);
 	} else {
 		of_n(text, sizeof(text), "files.part_sent", sent, n);
-		snprintf(text + strlen(text), sizeof(text) - strlen(text), " %s\n%s",
-		        fw89_tr("files.still_marked"), name);
+		snprintf(text + strlen(text), sizeof(text) - strlen(text), " %s\n%s%s%s",
+		        fw89_tr("files.still_marked"), name, *hint ? "\n" : "", hint);
 		result_dialog(&o, fw89_tr(why), text);
 	}
 }

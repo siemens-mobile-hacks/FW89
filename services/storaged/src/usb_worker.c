@@ -45,6 +45,8 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static bool running, present, started;
 static unsigned generation;
 static struct storaged_usb_status status = {.disks = true};
+static char unsaved[STORAGED_USB_NAMES];
+static_assert(sizeof(unsaved) == sizeof(usb_work.left_out), "the same names");
 static enum storaged_usb_action wanted; /* 0 for none */
 static uint32_t reported;
 static bool (*debug_usb)(bool active);
@@ -165,10 +167,15 @@ static void save(struct usb_disk *d) {
 	usb_work.step = save_step;
 	bool ok = d->sync(d->ctx);
 	usb_work.step = NULL;
+	reported = now_ms() - REPORT_MS;
+	report(); /* whether it wrote anything, even if it was short */
 	d->opening = false;
 	printf("usb: %s %s in %lu ms\n", d->label, ok ? "saved" : "sync failed", (unsigned long)(now_ms() - start));
 	pthread_mutex_lock(&lock);
-	status.failures += !ok;
+	if (!ok) {
+		status.failures++;
+		memcpy(unsaved, usb_work.left_out, sizeof(unsaved));
+	}
 	/* Without the cable nothing else follows, the next disk's save is shown as the same one. */
 	if (host.attached)
 		set_phase(before);
@@ -568,6 +575,12 @@ void storaged_usb_start(void) {
 void storaged_usb_get(struct storaged_usb_status *out) {
 	pthread_mutex_lock(&lock);
 	*out = status;
+	pthread_mutex_unlock(&lock);
+}
+
+void storaged_usb_unsaved(char names[STORAGED_USB_NAMES]) {
+	pthread_mutex_lock(&lock);
+	memcpy(names, unsaved, sizeof(unsaved));
 	pthread_mutex_unlock(&lock);
 }
 

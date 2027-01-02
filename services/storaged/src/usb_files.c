@@ -35,7 +35,8 @@
 #define MAX_RUNS    64
 #define CUT_SECTORS 128
 #define LONG_RUN    256
-#define RESERVE     (128 * 1024) /* of the volume's free space, for names and moves */
+#define RESERVE     (128 * 1024) /* of the volume's free space, which the PC isn't told about */
+#define SPARE       (48 * 1024)  /* of that, what stays for names while files are moved */
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 #define TREE_BYTES  (2 * 1024 * 1024)
 #define FILE_WORK   4 /* creating, renaming or deleting a file takes about as long as these sectors */
@@ -55,6 +56,7 @@ struct block {
 	struct segment *segment; /* &lost: a write to the sector failed */
 	uint32_t slot;
 	bool original; /* a copy of what the volume's file holds */
+	bool waits;    /* in RAM and for the volume, as the tables are not */
 };
 
 struct extent {
@@ -98,6 +100,7 @@ struct volume {
 	struct block **pages;
 	uint32_t sectors, first_data;
 	uint32_t unsaved; /* data sectors since the last save */
+	uint32_t waiting; /* data sectors in RAM */
 	size_t tree_left;
 	struct segment *segments, *mixed, *writing;
 	struct segment *draining; /* takes over a run that is in RAM */
@@ -272,6 +275,7 @@ static void drop(struct block *b) {
 	if (b->bytes) {
 		free(b->bytes);
 		resident--;
+		active->waiting -= b->waits;
 	}
 	*b = (struct block){0};
 	if (s && s != &lost && !--s->live)
@@ -303,11 +307,11 @@ static struct segment *new_segment(uint32_t first, bool mixed) {
 	return s;
 }
 
-/* What is in RAM needs room on the volume too, in the end. */
+/* For SECTORS besides the files' data in RAM, which needs room on the volume too, in the end. */
 static bool room(uint32_t sectors) {
 	struct statfs st;
 	return statfs(active->root, &st) == 0 &&
-	       (uint64_t)st.f_bfree * st.f_bsize >= (uint64_t)(resident + sectors) * SECTOR + RESERVE;
+	       (uint64_t)st.f_bfree * st.f_bsize >= (uint64_t)(active->waiting + sectors) * SECTOR + SPARE;
 }
 
 static bool put(struct segment *s, uint32_t slot, const uint8_t *src) {
@@ -324,7 +328,7 @@ static bool put(struct segment *s, uint32_t slot, const uint8_t *src) {
 
 /* SRC can be the block's own bytes. */
 static bool append_sector(struct segment *s, struct block *b, const uint8_t *src, bool original) {
-	if ((s->count % 64 == 0 && !room(64)) || !put(s, s->count, src))
+	if ((s->count % 64 == 0 && !room(0)) || !put(s, s->count, src))
 		return false;
 	s->padded = !memcmp(src + SECTOR - 4, "\0\0\0\0", 4);
 	drop(b);
@@ -432,6 +436,8 @@ static bool store(struct block *b, const uint8_t *src, uint32_t sector) {
 			return false;
 		}
 		resident++;
+		b->waits = data;
+		active->waiting += data;
 	}
 	memcpy(b->bytes, src, SECTOR);
 	return true;
@@ -651,6 +657,22 @@ static bool extent(struct entry *e, uint32_t cluster, uint32_t count, uint32_t o
 	*r = (struct extent){e->runs, first, count, offset};
 	e->runs = r;
 	return true;
+}
+
+/* Names the file to the phone's user, if there is room for it. */
+static void left_out(const char *name) {
+	static const char more[] = "…";
+	char *out = usb_work.left_out;
+	const char *slash = strrchr(name, '/');
+	name = slash ? slash + 1 : name;
+	int at = strlen(out), n = strlen(name), room = (int)(sizeof(usb_work.left_out) - sizeof("\n\n…")) - at;
+	if (at && !strcmp(out + at - strlen(more), more))
+		return;
+	bool cut = n > room;
+	if (cut)
+		for (n = at ? 0 : room; (name[n] & 0xc0) == 0x80; n--)
+			;
+	sprintf(out + at, "\n%.*s%s", n, name, cut ? more : "");
 }
 
 static const char *relative(const char *p) {
@@ -1052,6 +1074,7 @@ static bool scan(struct tree *tree, uint8_t *used, unsigned depth, bool *whole, 
 		        (isdir && depth == MAX_DEPTH)) {
 			path[end] = 0;
 			printf("usb: cannot save %s/%s\n", path, info.fname);
+			left_out(info.fname);
 			*whole = false;
 			ok = leave_out(cluster, isdir, used);
 			continue;
@@ -1350,6 +1373,7 @@ static bool prepare(struct tree *tree, const struct location *locations, unsigne
 			continue;
 		struct entry *old = previous(e);
 		printf("usb: cannot save %s\n", e->path);
+		left_out(e->path);
 		*whole = false;
 		if (active->failed || !keep(e, old))
 			return false;
@@ -1393,6 +1417,7 @@ static bool phones_own(const char *name) {
 static bool refused(struct entry *e, int error, bool *whole) {
 	struct entry *old = previous(e);
 	printf("usb: cannot save %s: %d\n", e->path, -error);
+	left_out(e->path);
 	*whole = false;
 	return keep(e, old);
 }
@@ -1558,6 +1583,7 @@ static void retain_deletions(struct tree *old, struct tree *tree) {
 
 static bool import(void) {
 	uint8_t *boot = cached(0)->bytes;
+	usb_work.left_out[0] = 0;
 	if (active->failed || memcmp(boot, active->boot, 36) || boot[510] != 0x55 || boot[511] != 0xaa)
 		return false;
 	strcpy(path, active->root);
@@ -1588,6 +1614,7 @@ static bool import(void) {
 		e->kept = false;
 	}
 	if (!ok) {
+		usb_work.left_out[0] = 0; /* nothing was saved */
 		free(locations);
 		free_entries(&incoming);
 		return false;

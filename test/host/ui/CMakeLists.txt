@@ -237,6 +237,11 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix paired-)
 	set_tests_properties(ui.paired.${board} PROPERTIES ENVIRONMENT
 		"FW89_TEST_BT=1;FW89_TEST_PAIRED=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	add_test(NAME ui.bluetooth_names.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/bluetooth-names.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix bluetooth-names-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.bluetooth_names.${board} PROPERTIES ENVIRONMENT
+		"FW89_TEST_BT=1;FW89_TEST_PAIRED=names;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.phone.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/phone.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix phone-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -1054,9 +1059,9 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The interface's own texts fit on the screen in every language (runner.c, --texts).
 	foreach(lang en ru)
-		foreach(walk settings bluetooth sound headset_volume live-rows alarm alarm_states errors shell idle bt-receive themes icons developer call-list contacts messages phone)
+		foreach(walk settings bluetooth bluetooth-names usb sound headset_volume live-rows alarm alarm_states errors shell idle bt-receive themes icons developer call-list contacts messages phone)
 			set(texts ui_settings_${board})
-			if(walk MATCHES "^(errors|shell|idle|developer|bt-receive)$")
+			if(walk MATCHES "^(errors|shell|idle|developer|bt-receive|usb)$")
 				set(texts ui_host_${board})
 			elseif(walk MATCHES "^alarm")
 				set(texts ui_pictures_${board})
@@ -1067,7 +1072,8 @@ foreach(board el71 s75)
 				--walk "${FW89_ROOT}/test/ui/${walk}.walk" --root "${FW89_ROOT}" --data
 				--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-${walk}-${board}")
 			set_tests_properties(ui.texts_${lang}_${walk}.${board} PROPERTIES
-				ENVIRONMENT "FW89_TEST_BT=1;ASAN_OPTIONS=detect_leaks=0" RESOURCE_LOCK schemes_${board}
+				ENVIRONMENT "FW89_TEST_BT=1;$<$<STREQUAL:${walk},bluetooth-names>:FW89_TEST_PAIRED=names>;ASAN_OPTIONS=detect_leaks=0"
+				RESOURCE_LOCK schemes_${board}
 				DEPENDS "ui.settings.${board};ui.themes.${board};ui.icons.${board}")
 		endforeach()
 	endforeach()

@@ -153,7 +153,20 @@
      {
        struct sockaddr_storage remoteaddr;
        socklen_t remoteaddrlen = sizeof(remoteaddr);
-@@ -325,5 +356,6 @@
+@@ -322,8 +353,19 @@
+ 
+       seedrandom();
+       dropbear_run_session(childsock);
++
++      /* Keep the port free for the next start, which TIME_WAIT would block. */
++
++      if (g_stopping)
++        {
++          struct linger reset = {1, 0};
++          setsockopt(childsock, SOL_SOCKET, SO_LINGER, &reset,
++                     sizeof(reset));
++        }
++
        close(childsock);
      }
  

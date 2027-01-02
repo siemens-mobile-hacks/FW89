@@ -139,6 +139,7 @@
 	X(STORAGED_REQ_FORMAT,     0x0604) /* a new file system for the card; reply status 0 (begun) or -errno */ \
 	X(STORAGED_REQ_FORMAT_AT,  0x0605) /* reply: struct storaged_format */ \
 	X(STORAGED_REQ_SPACE,      0x0606) /* reply: struct storaged_space */ \
+	X(STORAGED_REQ_USB_UNSAVED, 0x0607) /* reply: char[STORAGED_USB_NAMES] */ \
 	X(STORAGED_EVT_INSERTED,   0x0640) /* a usable card answered */ \
 	X(STORAGED_EVT_MOUNTED,    0x0641) \
 	X(STORAGED_EVT_REMOVED,    0x0642) /* /card is gone */ \
