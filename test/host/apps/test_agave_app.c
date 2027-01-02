@@ -10,10 +10,11 @@
 
 static char picked[URL_MAX + 1];
 static struct page *page;
+static bool no_memory;
 
 int worker_start(struct page *p) {
 	page = p;
-	return 0;
+	return no_memory ? -1 : 0;
 }
 void worker_close(struct page *p) {
 	free(p->back);
@@ -225,6 +226,17 @@ static bool page_in_front(const char *address) {
 }
 
 int main(void) {
+	/* The app manager tells the user of -ENOMEM only. */
+	no_memory = true;
+	CHECK(agave_app.create(&the_app) == -ENOMEM);
+	no_memory = false;
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
+	for (unsigned i = 0; i < sizeof(timers) / sizeof(timers[0]); i++) {
+		free(timers[i]);
+		timers[i] = NULL;
+	}
+
 	CHECK(agave_app.create(&the_app) == 0);
 	struct ui *u = fw89_app_data(&the_app);
 	finish(false);
