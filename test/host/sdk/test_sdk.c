@@ -669,8 +669,8 @@ static void test_audio(void) {
 	CHECK_INT(pb.volume, 4);
 	CHECK_INT(fw89_audio_play_file("/card/a.mp3", 0), -ENOSYS);
 	CHECK_INT(fw89_audio_set_equalizer(FW89_EQUALIZER_COUNT), -ERANGE);
-	CHECK_INT(fw89_sdk_version(), 0x10002);
-	CHECK_INT(FW89_SDK_VERSION, (1u << 16) + 2);
+	CHECK_INT(fw89_sdk_version(), 0x10003);
+	CHECK_INT(FW89_SDK_VERSION, (1u << 16) + 3);
 	fw89_microphone *cap = NULL;
 	CHECK_INT(fw89_microphone_start(FW89_MICROPHONE_RATE_8K, 1000, &cap), -ENOSYS);
 	CHECK_INT(fw89_microphone_start(FW89_MICROPHONE_RATE_16K, 1000, &cap), -ENOSYS);
