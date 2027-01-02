@@ -163,28 +163,28 @@ def main():
                 play('nothing.mp4', -2, 0, 'closed')
                 check(term('uninstall ffmpeg', 'These use it and will be uninstalled too: Video, Extra video codecs.'),
                       'asked: names both packages that go with FFmpeg')
-                check(term('uninstall ffmpeg-extra', 'ffmpeg-extra uninstalled'), 'uninstalled')
+                check(term('uninstall ffmpeg-extra', 'Extra video codecs uninstalled'), 'uninstalled')
             play('h264.mp4', 0, 1, 'missing')
             play('ac3.mkv', 0, 0, 'missing', 'no-sound')
             play('hevc.mp4', MISSING, 0, 'missing', 'missing')
 
-            check(term('install /data/pkg/old.pkg89', 'was made for another version of'),
+            check(term('install /data/pkg/old.pkg89', 'Extra video codecs was made for another version of'),
                   'old: refused')
             play('hevc.mp4', MISSING, 0, 'old')
 
-            check(term('install /data/pkg/extra.pkg89', 'ffmpeg-extra installed'), 'there: installed')
+            check(term('install /data/pkg/extra.pkg89', 'Extra video codecs installed'), 'there: installed')
             play('ac3.mkv', 0, 1, 'there')
             play('hevc.mp4', 0, 1, 'there', 'playing')
-            check(term('uninstall ffmpeg-extra', 'ffmpeg-extra uninstalled'), 'removed: while its video plays')
+            check(term('uninstall ffmpeg-extra', 'Extra video codecs uninstalled'), 'removed: while its video plays')
             play('hevc.mp4', MISSING, 0, 'removed')
             play('h264.mp4', 0, 1, 'removed')
             if not sgold:
-                check(term('install /data/pkg/extra.pkg89', 'ffmpeg-extra installed'), 'other: installed')
-                check(term('install /data/pkg/other.pkg89', 'ffmpeg installed'), 'other: ffmpeg alone')
+                check(term('install /data/pkg/extra.pkg89', 'Extra video codecs installed'), 'other: installed')
+                check(term('install /data/pkg/other.pkg89', 'FFmpeg video decoders installed'), 'other: ffmpeg alone')
                 play('h264.mp4', 0, 1, 'other')
                 play('ac3.mkv', 0, 0, 'other')
                 play('hevc.mp4', OLD, 0, 'other', 'other')
-                check(term('install /data/pkg/old.pkg89', 'ffmpeg-extra installed'), 'other: its ffmpeg-extra')
+                check(term('install /data/pkg/old.pkg89', 'Extra video codecs installed'), 'other: its ffmpeg-extra')
                 play('hevc.mp4', 0, 1, 'other')
                 play('h264.mp4', 0, 1, 'other')
             bad = [line for line in text().splitlines() if BAD.search(line)]
