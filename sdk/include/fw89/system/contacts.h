@@ -27,6 +27,9 @@ int fw89_contact_set_aside_damaged_file(char *path, size_t len);
 
 int fw89_contact_birthday(uint32_t id, struct fw89_birthday *out);
 
+/* The list of fw89_contact_picker_push() stands on this contact when it shows again, if it has it. */
+void fw89_contact_picker_focus(fw89_screen *s, uint32_t id);
+
 /* fw89_contact_save() with the birthday; -EINVAL too when it is no date. */
 int fw89_contact_save_birthday(struct fw89_contact *c, const struct fw89_birthday *b);
 

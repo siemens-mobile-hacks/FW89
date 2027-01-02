@@ -2,7 +2,8 @@
 /*
  * Notes (apps/notes/notes.c) with more than one editor open: Calculator sends notes while another
  * is edited, and each is saved in its own file. Saves cut by a power loss. Notes that SDK 1.1 kept on
- * the memory card come to the phone, also after a cut in between.
+ * the memory card come to the phone, also after a cut in between. The pinned note, the way out of a
+ * search, and a full phone.
  *
  *   test_notes WORKDIR
  */
@@ -27,10 +28,16 @@ static int remove_file(const char *path) {
 	step();
 	return unlink(path);
 }
+#include <fw89/system/idle.h>
 #define fw89_file_replace replace
 #define unlink            remove_file
 #include "notes.c"
 #undef unlink
+
+static enum fw89_idle_widget widget;
+enum fw89_idle_widget fw89_idle_get(bool top) {
+	return top ? FW89_IDLE_NONE : widget;
+}
 
 static bool is(unsigned id, const char *want) {
 	char file[128], got[NOTE_BYTES + 1] = "";
@@ -221,6 +228,71 @@ static void test_take_over_cut(void) {
 	}
 }
 
+static uint16_t icon_of(fw89_screen *list, const char *title) {
+	for (unsigned i = 0; i < count; i++)
+		if (!strcmp(notes[i].title, title)) {
+			struct fw89_row r = {0};
+			row(list, i, &r);
+			return r.icon;
+		}
+	return FW89_ICON_NONE;
+}
+static void test_pin(void) {
+	fresh();
+	fw89_screen *list = open_notes();
+	write_note("zero");
+	write_note("one");
+	uint16_t plain = icon_of(list, "one");
+	/* No idle widget shows it: the user is told where to choose it. */
+	dialog_title = NULL;
+	choose_note(list, "one", 2);
+	CHECK(strstr(sheet_items, "extras.pin|") && phone_pin() == 1);
+	CHECK(dialog_title && !strcmp(dialog_last.text, "extras.pin_hint"));
+	CHECK(icon_of(list, "one") != plain && icon_of(list, "zero") == plain);
+	/* One does: only the toast. */
+	widget = FW89_IDLE_PINNED;
+	dialog_title = NULL;
+	choose_note(list, "zero", 2);
+	CHECK(phone_pin() == 0 && !dialog_title && icon_of(list, "one") == plain);
+	choose_note(list, "zero", 2);
+	CHECK(strstr(sheet_items, "extras.unpin|") && phone_pin() == -1);
+	CHECK(icon_of(list, "zero") == plain && count == 2);
+	fw89_screen_pop(list);
+}
+/* The right softkey ends the search first, then it leaves. */
+static void test_search_back(void) {
+	const struct fw89_key back = {.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_SOFT_RIGHT};
+	fw89_screen *list = open_notes();
+	strcpy(query, "zer");
+	fw89_screen_rebuild(list);
+	CHECK(count == 1 && key(list, &back) && !*query && count == 2);
+	CHECK(!key(list, &back));
+	fw89_screen_pop(list);
+}
+/* With every number taken New says so, also while a search shows a part. */
+static void test_full(void) {
+	const struct fw89_key centre = {.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_CENTER};
+	fresh();
+	char file[128];
+	for (unsigned id = 0; id < MAX_NOTES; id++) {
+		CHECK(path(file, id) == 0);
+		write_all(file, id ? "p" : "zero", id ? 1 : 4);
+	}
+	fw89_screen *list = open_notes();
+	last_error[0] = 0;
+	options(list, 0);
+	CHECK(the_app.top == list && !strcmp(last_error, "tools.notes_full"));
+	strcpy(query, "nothing");
+	fw89_screen_rebuild(list);
+	last_error[0] = 0;
+	CHECK(!count && key(list, &centre) && the_app.top == list);
+	CHECK(!strcmp(last_error, "tools.notes_full"));
+	last_error[0] = 0;
+	fw89_app_notes.open(&the_app, "sent");
+	CHECK(the_app.top == list && !strcmp(last_error, "tools.notes_full"));
+	fw89_screen_pop(list);
+}
+
 int main(int argc, char **argv) {
 	if (argc < 2)
 		return 2;
@@ -310,6 +382,9 @@ int main(int argc, char **argv) {
 	test_cut();
 	test_take_over();
 	test_take_over_cut();
+	test_pin();
+	test_search_back();
+	test_full();
 
 	printf("test_notes: %s\n", failures ? "FAIL" : "OK");
 	return failures ? 1 : 0;

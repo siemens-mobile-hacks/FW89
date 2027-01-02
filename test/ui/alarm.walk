@@ -201,3 +201,33 @@ saw ring off resume
 expect alarm/alarm+error
 key soft_right
 expect alarm/alarm
+# One of a day of the week, snoozed: Centre ends the snooze, and the alarm stays on.
+key soft_left
+key center
+key down
+key center
+expect alarm/repeat
+key down
+key down
+key down
+key down
+key center
+key soft_right
+key soft_left
+expect alarm/alarm+toast
+cfg date=2026-12-11
+cfg clock=06:59
+cfg clock=07:00
+expect alarm/alarm+alarm+toast
+key soft_left
+wait 100
+text Again at 07:08
+key center
+text Friday|Fri
+cfg hold=0
+wait 3000
+cfg hold=1
+shot snooze-ended
+elapse 601000
+wait 100
+expect alarm/alarm

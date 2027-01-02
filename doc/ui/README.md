@@ -583,7 +583,7 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
 
 | Id | Screen | Keys |
 |---|---|---|
-| `contacts` | The names, sorted as the library sorts. A pill shows the digits searched for, and only the last ones when they would push out the title | 0–9 search: a digit stands for the Latin and Russian letters of its key at the start of any word of the name; three digits or more are found in the numbers too. Right softkey *Clear* takes a digit back, then *Back*. Centre opens the contact, Send calls its first number. *Options*: New contact, Import .vcf, Export to the card |
+| `contacts` | The names, sorted as the library sorts. A pill shows the digits searched for, and only the last ones when they would push out the title | 0–9 search: a digit stands for the Latin and Russian letters of its key at the start of any word of the name; three digits or more are found in the numbers too. Right softkey *Clear* takes a digit back, then *Back*. Centre opens the contact, Send calls its first number. *Options*: New contact (with 1000 it says at once that the list is full), Import .vcf, Export to the card. After a contact is saved the list stands on it |
 | `contact` | Its numbers with their type, e-mail, birthday with its reminder, and note | Centre on a number: *Call*, *Send message*; on the e-mail or note: the whole text; on the birthday: the editor. Send calls the focused number. *Options*: Edit, Delete (asked first) |
 | `contact-edit` | Name, up to three numbers, e-mail, birthday and its reminder, note | Centre edits a field; on a number: Edit, Type (Mobile, Home, Work, Other), Remove. *Save*; *Back* asks before it drops changes. A contact needs a name |
 | `contact-add` | A number from the dialler or a message: *New contact* or *Add to a contact* | |
@@ -619,8 +619,8 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
 - Without Messages in the image (the SGOLD RAM image) there is no *Call* and no *Send message*.
 - Contacts on the SIM card are not read.
 
-In contact details **Options → Choose photo** decodes a picture in the background and
-stores a small RGB565 thumbnail in phone memory. The first detail row and the call screen
+In contact details **Options → Choose photo** lists folders and pictures, decodes the one chosen in the
+background and stores a small RGB565 thumbnail in phone memory. The first detail row and the call screen
 use the thumbnail. Remove photo deletes it. The association uses the name and first number.
 The thumbnail stays local and is not part of a vCard export.
 
@@ -825,12 +825,12 @@ packages. The SIM menu stays separate.
 
 | Package | Controls |
 |---|---|
-| Calculator (`calculator`) | Enter numbers with the keypad, `*` for decimal and `#` for sign. Select an operation with the arrows and Centre. Options switches to the extended keypad, manages memory, copies the current value or opens it in Notes. |
-| Calendar (`calendar`) | Left/Right moves a day, Up/Down a week and `*`/`#` a month. Centre lists the selected day's events. Options opens a week, jumps to a date or adds an event. The number below the grid counts events on the selected date. |
-| Notes (`notes`) | New, or Centre on the empty list, opens a multiline note. Centre on an existing note offers Edit and Delete. The first line supplies its list title. Options searches titles and bodies or sorts by title or newest first. Centre also offers Pin note to choose the first line for the idle widget. |
+| Calculator (`calculator`) | Enter numbers with the keypad, `*` for decimal and `#` for sign. Select an operation with the arrows and Centre. Options switches to the extended keypad, manages memory, copies the current value or opens it in Notes; *Edit result* puts the number typed there back into the calculation. The right softkey deletes, and goes back once nothing is left to delete. |
+| Calendar (`calendar`) | Left/Right moves a day, Up/Down a week and `*`/`#` a month. Centre lists the selected day's events. Options opens a week, jumps to a date or adds an event. The number below the grid counts events on the selected date. Today is green, with a dot when it has any, and *Today* stands below the grid while it is selected. The list says of a repeating event how often it comes. |
+| Notes (`notes`) | New, or Centre on the empty list, opens a multiline note. Centre on an existing note offers Edit and Delete. The first line supplies its list title. Options searches titles and bodies or sorts by title or newest first. Centre also offers Pin note to choose the first line for the idle widget, and says where to choose that widget if it isn't on the idle screen; the pinned note has a star and *Unpin note*. After a search *Clear* shows all notes again. |
 | Converter (`converter`) | Choose a category, source, target and amount. Swap reverses the conversion. Centre on the result copies the number. |
 | Date calc (`date_calc`) | Choose the difference between two dates or a date plus a signed day offset. Centre on the result copies it. |
-| Stopwatch (`stopwatch`) | Centre starts or pauses. Options records a lap, lists up to 40 laps or resets. |
+| Stopwatch (`stopwatch`) | Centre starts or pauses. Options records a lap while it runs, lists up to 40 laps or resets. Until the reset *Back* leaves it running, or paused with its time and laps. |
 | Countdown (`countdown`) | Set HHMMSS in Options, then Centre starts or pauses. Its end rings as an alarm does, with the alarm's tone, level and vibration whatever the profile, until *Stop* or *Snooze*; unanswered for a minute it is told as a missed alarm. The timer keeps running when the app closes. Restarting the phone clears it. |
 | Alarm (`alarm`) | Centre switches an alarm on or off, Options changes or deletes it. [Alarm](#alarm) |
 | World time (`world_time`) | Cities selects the displayed clocks. Keep at least one. The package includes time zone transitions for 22 cities from 1970 through 2100. |
@@ -839,7 +839,7 @@ Notes holds 128 UTF-8 files of up to 1023 bytes each, in the phone's memory with
 in its folder on the card, where SDK 1.1 kept them, come to the phone when it opens: under their own
 number or the next free one, and the pin with its note. Those without room stay on the card. Calendar
 holds 64 events with titles up to 96 UTF-8 bytes, which the title's editor counts. Type dates as DDMMYYYY
-or YYYYMMDD and times as HHMM. Events may be all-day, timed or recurring. Editing or deleting a repeating
+or YYYYMMDD and times as HHMM or HMM (930 is 09:30). Events may be all-day, timed or recurring. Editing or deleting a repeating
 event changes the whole series. *Back* asks before it drops changes to an event. Each event has a
 reminder ([Reminders](#reminders)); a new one's comes 15 minutes before it. A day also shows the
 birthdays of Contacts, first; Centre opens the contact.
@@ -1302,7 +1302,7 @@ as sources.
 
 `fw89_file_pick` is the same screen for choosing a file: the files come after the
 folders, with the icon of their kind, and Centre or Right on one chooses it. There is no *Select*,
-*New folder* or reset row.
+*New folder* or reset row. `fw89_picture_pick` leaves out the files that aren't pictures.
 
 `fw89_folder_display` gives a path as the picker shows it (*Phone/A*, *Memory card/DCIM*).
 Goldens `folder-pick-*` (`test/ui/folder-pick.walk`, host and emulator; in the emulator it makes
@@ -1621,6 +1621,9 @@ and icons always take priority.
 - **Automatic time** (on by default) takes the time and the zone that the mobile network sends when
   the phone registers. Not every network sends them. The clock moves only when it is off by two
   seconds or more. A time before FW89's build date is refused, and its zone with it.
+- A date or time typed by hand must be whole and exist: 31.02, a month 13 or a year of three digits is
+  refused with an error, and neither the clock nor Automatic time changes. Two digits of a year are
+  20xx.
 - A time set by hand starts at its full minute; with the hour and the minute unchanged, setting the
   date leaves the seconds running.
 - Setting the date, the time or the UTC offset by hand turns Automatic time off. So does a region that
@@ -1908,7 +1911,9 @@ Two screens, both system screens without a header, so the number gets the whole 
 ### Alarm
 
 The Alarm app (`apps/alarm`) edits up to ten alarms: a time, the weekdays (none: it rings once and is
-off then) and a label. Left/Right on the time moves it by a minute; Centre types it. *Alarm settings*
+off then) and a label. Left/Right on the time moves it by a minute; Centre types it. *Back* asks before it
+drops a change, and deleting an alarm asks too. The list is sorted by time. A snoozed alarm is shown on,
+with the time it rings again; Centre ends its snooze first and leaves the alarm as it is. *Alarm settings*
 has the volume, the snooze time (9 minutes at first), *Repeat unanswered* (off at first), the tone,
 vibration, its pattern and *Start quietly*, for all alarms.
 

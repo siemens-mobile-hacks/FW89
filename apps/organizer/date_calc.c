@@ -91,9 +91,11 @@ static void activate(fw89_screen *s, unsigned i) {
 		const char *choices[] = {fw89_tr("utility.date_difference"), fw89_tr("utility.date_shift")};
 		fw89_sheet(s, fw89_tr("utility.mode"), choices, 2, c->shift, mode);
 	} else if (i < 3) {
-		bool offset = i == 2 && c->shift;
+		bool offset = i == 2 && c->shift, narrow = fw89_theme_size(FW89_SIZE_SCREEN_W) < 200;
 		struct fw89_editor_definition ed = {
-		        .title = fw89_tr(offset ? "utility.days_offset" : "utility.date_format"),
+		        .title = fw89_tr(offset   ? "utility.days_offset"
+		                         : narrow ? "cal.date"
+		                                  : "tools.date_format"),
 		        .text = i == 1   ? c->from
 		                : offset ? c->offset
 		                         : c->to,

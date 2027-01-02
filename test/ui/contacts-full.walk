@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: MIT
+#
+# A full contact list says so as soon as a new contact is asked for; the file is contacts_file.py's.
+# Host only (ctest ui.contacts_full.<board>).
+svc contacts
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+ui contacts open {root}/contacts.vcf
+wait 100
+key soft_left
+wait 3000
+shot imported
+key soft_right
+ui app-open contacts
+expect contacts/contacts
+key soft_left
+key center
+expect contacts/contacts+error
+text @contacts.full
+key soft_right
+expect contacts/contacts
+# A number from the dialler, too.
+key end
+type 5550177
+key down
+expect contacts/contact-add
+key center
+expect contacts/contact-add+error

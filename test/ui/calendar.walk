@@ -22,3 +22,32 @@ key soft_left
 expect calendar/event
 shot room
 key soft_right
+# Today is told from the other days whether it is selected or not, and has a dot with its entries.
+expect calendar/calendar
+shot today
+key right
+shot tomorrow
+key left
+# A repeating event says so in its day, and its delete question that all of it goes.
+key center
+expect calendar/agenda
+key center
+expect calendar/event
+key down
+key down
+key down
+key down
+key center
+expect calendar/event+sheet
+key down
+key down
+key center
+key soft_left
+expect calendar/agenda
+text All day · Weekly
+shot repeats
+key center
+key up
+key center
+expect calendar/event+dialog
+text @cal.delete_all

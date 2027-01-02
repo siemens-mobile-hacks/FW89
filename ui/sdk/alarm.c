@@ -469,6 +469,29 @@ int fw89_alarm_set_options(const struct fw89_alarm_options *options) {
 	return err;
 }
 
+static struct pending *snoozed(uint32_t id) {
+	load();
+	for (unsigned i = 0; i < pending_n; i++)
+		if (pending[i].id == id && pending[i].of.minute != ALARM_DAY && !pending[i].ringing)
+			return &pending[i];
+	return NULL;
+}
+
+uint32_t fw89_alarm_snoozed_until(uint32_t id) {
+	const struct pending *p = snoozed(id);
+	return p && p->utc > utc_now() ? (uint32_t)p->utc : 0;
+}
+
+int fw89_alarm_end_snooze(uint32_t id) {
+	const struct pending *p = snoozed(id);
+	if (!p)
+		return -ENOENT;
+	forget((unsigned)(p - pending));
+	save_pending(false);
+	ui_status_changed();
+	return 0;
+}
+
 bool ui_alarm_set(void) {
 	load();
 	for (unsigned i = 0; i < f.count; i++)
@@ -648,6 +671,7 @@ static void snooze(void) {
 }
 
 static void stop(void) {
+	ui_sdk_notify(FW89_EVENT_SCHEDULE);
 	int64_t now = minute_now();
 	bool again = reduced(); /* it would ring after a restart */
 	for (unsigned i = pending_n; i--;)

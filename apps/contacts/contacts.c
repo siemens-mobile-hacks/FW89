@@ -281,7 +281,7 @@ static bool remind_done(fw89_screen *s, const char *text, const char **why, void
 	(void)context;
 	struct state *st = fw89_screen_data(s);
 	int t = atoi(text);
-	if (strlen(text) != 4 || t >= 2400 || t % 100 >= 60) {
+	if ((strlen(text) != 3 && strlen(text) != 4) || t >= 2400 || t % 100 >= 60) {
 		*why = fw89_tr("alarm.time_invalid");
 		return false;
 	}
@@ -312,7 +312,9 @@ static void edit_birthday(struct state *st) {
 	char text[16] = "";
 	if (b->month)
 		snprintf(text, sizeof(text), b->year ? "%02u%02u%04u" : "%02u%02u", b->day, b->month, b->year);
-	struct fw89_editor_definition e = {.title = fw89_tr("contacts.birthday_format"),
+	bool narrow = fw89_theme_size(FW89_SIZE_SCREEN_W) < 200;
+	struct fw89_editor_definition e = {
+	        .title = fw89_tr(narrow ? "contacts.birthday" : "contacts.birthday_format"),
 	        .text = text,
 	        .max_characters = 8,
 	        .start_with_digits = true,
@@ -431,6 +433,7 @@ static void save(fw89_screen *s) {
 	}
 	st->shown = st->edited;
 	st->shown_birthday = st->birthday;
+	fw89_contact_picker_focus(st->list, st->edited.id);
 	fw89_toast_show(fw89_tr("contacts.saved"), FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
 	fw89_screen_pop(s);
 	if (st->add)
@@ -488,6 +491,10 @@ static const struct fw89_screen_definition editor = {.id = "contact-edit",
 
 /* c may be NULL for a new contact; a number not kept yet goes into the first free place. */
 static void edit(struct state *st, const struct fw89_contact *c, const char *number) {
+	if (!c && fw89_contact_count() >= FW89_CONTACT_MAX_COUNT) {
+		failed(-E2BIG);
+		return;
+	}
 	memset(&st->edited, 0, sizeof(st->edited));
 	st->birthday = (struct fw89_birthday){.remind_at_minute = -1};
 	if (c) {
@@ -616,7 +623,9 @@ static void finish_photo(int err, void *ctx) {
 	if (!err)
 		err = fw89_file_replace(j->dest, &j->image, sizeof(j->image));
 	st->photo_job = NULL;
-	if (err)
+	if (j->error && j->error != -ENOMEM)
+		fw89_error_show(fw89_tr("contacts.photo_failed"));
+	else if (err)
 		failed(err);
 	else
 		fw89_toast_show(fw89_tr("contacts.saved"), FW89_ICON_CHECK);
@@ -656,7 +665,7 @@ static void show_option(fw89_screen *s, int i) {
 	}
 	if (i == 2) {
 		struct fw89_folder_picker pick = {.title = fw89_tr("extras.photo"), .chosen = photo_chosen};
-		fw89_file_pick(st->app, &pick, st);
+		fw89_picture_pick(st->app, &pick, st);
 	} else if (i == 3) {
 		char path[128];
 		if (photo_path(&st->shown, path) || unlink(path))

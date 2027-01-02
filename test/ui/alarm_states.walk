@@ -11,17 +11,11 @@ key center
 key star
 key center
 expect alarm/alarm
-# 7:00, 7:05 and 9:00, once each: the toast is about the one just saved.
+# 7:00, 9:00 and 7:05, once each: the toast is about the one just saved, and the list goes by time
+# and stands on that alarm.
 key center
 key soft_left
 text Rings in 0:10
-key down
-key center
-key center
-type 0705
-key center
-key soft_left
-text Rings in 0:15
 key down
 key center
 key center
@@ -29,6 +23,13 @@ type 0900
 key center
 key soft_left
 text Rings in 2:10
+key down
+key center
+key center
+type 0705
+key center
+key soft_left
+text Rings in 0:15
 key end
 wait 3000
 # An ended call is still on the screen: the alarm rings over it, and its keys are the alarm's.
@@ -71,9 +72,20 @@ key star
 key center
 wait 3000
 expect alarm/alarm
+key down
 key soft_left
 key down
 key center
+expect alarm/alarm+dialog
+text 09:00
+shot delete
+key soft_right
+expect alarm/alarm
+text 09:00
+key soft_left
+key down
+key center
+key soft_left
 expect alarm/alarm
 elapse 601000
 wait 100
@@ -92,12 +104,18 @@ key soft_left
 key center
 expect alarm/edit
 key right
+# Back asks before it drops the change.
+key soft_right
+expect alarm/edit+dialog
+text @contacts.discard
+key soft_right
+expect alarm/edit
 key soft_left
 expect alarm/alarm+toast
 elapse 601000
 wait 100
 expect alarm/alarm
-# Snoozed, then switched on and off, and it is over too.
+# Snoozed, it is shown on, and Centre ends the snooze: off, as it was for once.
 cfg date=2026-12-09
 cfg clock=06:00
 cfg clock=07:00
@@ -109,9 +127,10 @@ key soft_left
 saw vibrate 0 0
 saw ring off resume
 wait 3000
+text Again at 07:10
 shot rang-in-list
 key center
-key center
+text @alarm.once
 elapse 601000
 wait 100
 expect alarm/alarm

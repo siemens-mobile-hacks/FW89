@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The folder picker's New folder (ui/sdk/folder_pick.c): a name that is too long is refused, not
- * cut.
+ * The folder picker (ui/sdk/folder_pick.c): New folder refuses a name that is too long instead of
+ * cutting it, and the picture picker shows folders and pictures only.
  *
  *   test_folder_name WORKDIR
  */
@@ -12,8 +12,7 @@
 #include "../../../ui/sdk/folder_pick.c"
 
 enum fw89_file_kind fw89_file_get_kind(const char *name) {
-	(void)name;
-	return FW89_FILE_OTHER;
+	return strstr(name, ".jpg") ? FW89_FILE_PICTURE : FW89_FILE_OTHER;
 }
 
 void fw89_status_get(struct fw89_status *out) {
@@ -111,5 +110,24 @@ int main(int argc, char **argv) {
 	CHECK(editor_done(the_app.top, "   Photos   ", &why, NULL));
 	snprintf(cmd, sizeof(cmd), "test -d '%s/Photos'", work);
 	CHECK(system(cmd) == 0);
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
+
+	snprintf(cmd, sizeof(cmd), "cd '%s' && touch a.jpg b.txt c.mp3", work);
+	CHECK(system(cmd) == 0);
+	const struct fw89_folder_picker def = {.title = "", .chosen = done};
+	static const struct {
+		fw89_screen *(*push)(fw89_app *app, const struct fw89_folder_picker *def, void *ctx);
+		unsigned items;
+	} kinds[] = {{fw89_folder_picker_push, 1}, {fw89_file_pick, 4}, {fw89_picture_pick, 2}};
+	for (size_t i = 0; i < sizeof(kinds) / sizeof(*kinds); i++) {
+		s = kinds[i].push(&the_app, &def, NULL);
+		p = pick_of(s);
+		snprintf(p->at, sizeof(p->at), "%s", work);
+		load_items(p);
+		CHECK(p->nitems == kinds[i].items && !strcmp(p->items[0].name, "Photos"));
+		CHECK(!i || !strcmp(p->items[1].name, "a.jpg"));
+		fw89_screen_pop(s);
+	}
 	return failures != 0;
 }

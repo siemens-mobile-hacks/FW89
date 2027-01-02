@@ -56,6 +56,11 @@ static void resume_refresh(fw89_app *app) {
 		watch.refresh = fw89_timer_start_repeating(app, 100, update, NULL);
 }
 
+/* Back leaves it running, or paused with what it measured, until Reset. */
+static bool in_use(void) {
+	return watch.running || watch.saved || watch.count;
+}
+
 static void build(fw89_screen *s) {
 	char time[24], laps[48];
 	format(elapsed(), time, sizeof(time));
@@ -65,14 +70,16 @@ static void build(fw89_screen *s) {
 	watch.clock = fw89_panel_add_text(s, card, FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_HEADLINE, FW89_COLOR_ACCENT, time);
 	fw89_trn("utility.laps", watch.count, laps, sizeof(laps));
 	fw89_panel_add_text(s, card, FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY, laps);
-	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), watch.running ? FW89_ICON_PAUSE : FW89_ICON_PLAY,
-	        fw89_tr("ui.back"));
+	fw89_screen_set_softkeys(s, in_use() ? fw89_tr("ui.options") : NULL,
+	        watch.running ? FW89_ICON_PAUSE : FW89_ICON_PLAY, fw89_tr("ui.back"));
 }
 
 static void lap_row(fw89_screen *s, unsigned index, struct fw89_row *r) {
 	(void)s;
-	static char split[24], total[24];
+	static char number[12], split[24], total[24];
 	unsigned i = watch.count - index - 1;
+	snprintf(number, sizeof(number), "%u", i + 1);
+	r->number = number;
 	format(watch.laps[i] - (i ? watch.laps[i - 1] : 0), split, sizeof(split));
 	format(watch.laps[i], total, sizeof(total));
 	r->label = split;
@@ -88,16 +95,25 @@ static void lap_build(fw89_screen *s) {
 
 static const struct fw89_screen_definition laps = {.id = "laps", .build = lap_build};
 
+enum choice {
+	LAP,
+	LAP_TIMES,
+	RESET
+};
+static uint8_t offered[3]; /* enum choice */
+
 static void option(fw89_screen *s, int index) {
-	if (index == 0) {
-		if (watch.running && watch.count < LAP_LIMIT)
+	if (index < 0)
+		return;
+	if (offered[index] == LAP) {
+		if (watch.count < LAP_LIMIT)
 			watch.laps[watch.count++] = elapsed();
-		else if (watch.running)
+		else
 			fw89_toast_show(fw89_tr("utility.lap_limit"), FW89_ICON_INFO);
 		fw89_screen_rebuild(s);
-	} else if (index == 1 && watch.count)
+	} else if (offered[index] == LAP_TIMES) {
 		fw89_screen_push(fw89_screen_app(s), &laps, NULL);
-	else if (index == 2) {
+	} else {
 		watch.saved = watch.count = 0;
 		watch.running = false;
 		pause_refresh(fw89_screen_app(s));
@@ -115,7 +131,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 		else
 			watch.started = now();
 		watch.running = !watch.running;
-		fw89_app_set_keep_running(fw89_screen_app(s), watch.running);
+		fw89_app_set_keep_running(fw89_screen_app(s), in_use());
 		if (watch.running)
 			resume_refresh(fw89_screen_app(s));
 		else
@@ -124,9 +140,21 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 		return true;
 	}
 	if (k->role == FW89_KEY_ROLE_SOFT_LEFT) {
-		const char *choices[] = {
-		        fw89_tr("utility.lap"), fw89_tr("utility.lap_times"), fw89_tr("utility.reset")};
-		fw89_sheet(s, fw89_tr("ui.options"), choices, 3, watch.running ? 0 : 1, option);
+		const char *choices[3];
+		unsigned n = 0;
+		if (watch.running) {
+			offered[n] = LAP;
+			choices[n++] = fw89_tr("utility.lap");
+		}
+		if (watch.count) {
+			offered[n] = LAP_TIMES;
+			choices[n++] = fw89_tr("utility.lap_times");
+		}
+		if (in_use()) {
+			offered[n] = RESET;
+			choices[n++] = fw89_tr("utility.reset");
+			fw89_sheet(s, fw89_tr("ui.options"), choices, n, 0, option);
+		}
 		return true;
 	}
 	return false;

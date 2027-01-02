@@ -706,7 +706,8 @@ static int standin_start(void) {
 static void data_start(const char *dir) {
 	static const char *const files[] = {"alarm/list", "app-camera", "app-market", "app-sounds",
 	        "calculator/prefs", "calendar/events-v2", "calendar/reminded", "calendar/reminders",
-	        "contacts/vcf", "keys/layout", "messages/draft", "missed/unseen", "shell/home"};
+	        "contacts/vcf", "keys/layout", "messages/draft", "missed/unseen", "notes/0.txt",
+	        "notes/pin", "shell/home"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
 		char path[512];
 		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);

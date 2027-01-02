@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <fw89/fw89.h>
@@ -77,12 +78,18 @@ static bool save(void) {
 	return false;
 }
 
+/* Then the right softkey goes back. */
+static bool nothing_to_delete(void) {
+	return !c.error && !strcmp(c.input, "0");
+}
+
 static void build(fw89_screen *s) {
 	static const char *const errors[] = {
 	        NULL, "tools.calc_zero", "tools.calc_domain", "tools.calc_range"};
 	fw89_screen_set_title(s, fw89_tr("calculator.name"));
 	fw89_screen_set_title_badge(s, c.memory_valid ? "M" : NULL);
-	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("tools.calc_delete"));
+	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK,
+	        fw89_tr(nothing_to_delete() ? "ui.back" : "tools.calc_delete"));
 	bool square = fw89_display_is_square();
 	if (square)
 		fw89_screen_set_layout(s, FW89_SCREEN_LAYOUT_NO_PADDING);
@@ -167,11 +174,13 @@ static void copy(const char *text) {
 static bool editor_done(fw89_screen *s, const char *value, const char **why, void *context) {
 	(void)context;
 	(void)s;
-	if (fw89_clipboard_set_text(value)) {
-		*why = fw89_tr("tools.failed");
+	char *end;
+	double number = strtod(value, &end);
+	if (end == value || *end || value[strspn(value, "0123456789.-+e")] || !isfinite(number)) {
+		*why = fw89_tr("utility.invalid_number");
 		return false;
 	}
-	fw89_toast_show(fw89_tr("tools.calc_copied"), FW89_ICON_CHECK);
+	calc_enter(&c, number);
 	return true;
 }
 
@@ -217,7 +226,8 @@ static void options(fw89_screen *s, int choice) {
 			} else {
 				struct fw89_editor_definition ed = {.title = fw89_tr("tools.calc_edit"),
 				        .text = value,
-				        .max_characters = 250,
+				        .start_with_digits = true,
+				        .max_characters = CALC_NUMBER - 1,
 				        .done = editor_done};
 				fw89_editor_push(fw89_screen_app(s), &ed, NULL);
 			}
@@ -239,6 +249,8 @@ static void show_options(
 }
 
 static bool key(fw89_screen *s, const struct fw89_key *k) {
+	if (k->role == FW89_KEY_ROLE_SOFT_RIGHT && nothing_to_delete())
+		return false;
 	if (k->role == FW89_KEY_ROLE_SOFT_RIGHT && k->type == FW89_KEY_LONG_PRESS) {
 		execute(&c, CALC_CLEAR, 0);
 		fw89_screen_rebuild(s);

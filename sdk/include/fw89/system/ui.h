@@ -23,6 +23,8 @@ void fw89_volume_overlay_show(unsigned level, unsigned max);
 /* The same screen to choose a file: files come after the folders, Centre or Right on one chooses
    it, and done gets its path. select, reset and new_folder aren't used. (SDK 0.68) */
 fw89_screen *fw89_file_pick(fw89_app *app, const struct fw89_folder_picker *def, void *ctx);
+/* The same with only the pictures among the files. */
+fw89_screen *fw89_picture_pick(fw89_app *app, const struct fw89_folder_picker *def, void *ctx);
 
 /* "Memory card/Pictures" for "/card/Pictures": a path as the picker and Files show it. */
 void fw89_folder_display(char *buf, size_t len, const char *path);

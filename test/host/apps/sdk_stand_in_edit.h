@@ -30,6 +30,7 @@ static int (*editor_count)(const char *text, unsigned *used, unsigned *limit, vo
 static char editor_text[2048];
 static void (*dialog_done)(fw89_screen *s, bool left);
 static const char *dialog_title;
+static __attribute__((unused)) struct fw89_dialog dialog_last;
 
 static void nothing(fw89_screen *s) {
 	(void)s;
@@ -51,6 +52,7 @@ fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_definition 
 void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
 	(void)s;
 	dialog_title = d->title;
+	dialog_last = *d;
 	dialog_done = d->answered;
 }
 

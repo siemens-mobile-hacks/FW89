@@ -204,7 +204,10 @@ fw89_attributes
 fw89_attributes_change
 
 # System services imported by bundled UI modules.
+fw89_alarm_end_snooze
+fw89_alarm_snoozed_until
 fw89_countdown
+fw89_idle_get
 fw89_java_background_set
 fw89_java_get_options
 fw89_java_get_status
