@@ -17,7 +17,8 @@
  *                     writes with "no room"; 0: none
  *   has PATH TEXT     the file holds TEXT; none PATH: nothing is there (_ is a space in all)
  *   bt on|off         a radio with one paired phone that takes files; bt hold N: its Nth transfer
- *                     stays at 0 % (0: goes on); bt decline N: is refused
+ *                     stays at 0 % (0: goes on); bt decline N: is refused;
+ *                     bt away N: nobody answers
  *   jar PATH NAME VERSION  a MIDlet of that name in a jar of 2 KiB; run PATH: it runs, until Files
  *                     closes it
  *   sent N            for "until": N files went over
@@ -237,7 +238,7 @@ bool __wrap_fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uin
 
 static struct {
 	bool on, asked;
-	int hold, decline, started, sent, busy;
+	int hold, decline, away, started, sent, busy;
 } bt;
 
 bool __wrap_fw89_bluetooth_is_supported(void) {
@@ -285,6 +286,8 @@ int __wrap_fw89_bluetooth_transfer(unsigned id, bool cancel) {
 		return -ECANCELED;
 	if (bt.decline == (int)id)
 		return -EPERM;
+	if (bt.away == (int)id)
+		return -ETIMEDOUT;
 	if (bt.hold == (int)id)
 		return 0;
 	if (!bt.asked) {
@@ -496,7 +499,7 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		}
 		memset(&bt, 0, sizeof(bt));
 		bt.on = strcmp(argv[1], "off");
-		bt.decline = n;
+		*(strcmp(argv[1], "away") ? &bt.decline : &bt.away) = n;
 		return 0;
 	}
 	if (argc == 4 && !strcmp(argv[0], "jar"))

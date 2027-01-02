@@ -36,7 +36,8 @@ int fw89_bluetooth_disconnect(void);
 
 enum fw89_ssh_action {
 	FW89_SSH_STOP, FW89_SSH_START, FW89_SSH_SHOW, FW89_SSH_GENERATE,
-	FW89_SSH_TOGGLE_PASSWORD, FW89_SSH_KEYS_ONLY
+	FW89_SSH_TOGGLE_PASSWORD, FW89_SSH_KEYS_ONLY,
+	FW89_SSH_FAILED /* 1 if it ended by itself since its start */
 };
 int fw89_bluetooth_send_gamepad_state(int x, int y, unsigned buttons);
 

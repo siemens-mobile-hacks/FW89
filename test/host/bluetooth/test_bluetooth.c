@@ -2596,6 +2596,11 @@ int main(void) {
 	ssh_busy = false;
 	assert(!fw89_bluetooth_ssh_control(FW89_SSH_STOP, NULL));
 	assert(!wait_link(FW89_BT_CONNECTED).ssh);
+	assert(!fw89_bluetooth_ssh_control(FW89_SSH_FAILED, NULL));
+	assert(!fw89_bluetooth_ssh_control(FW89_SSH_START, NULL));
+	assert(!fw89_bluetooth_ssh_control(FW89_SSH_FAILED, NULL));
+	ssh = false;
+	assert(fw89_bluetooth_ssh_control(FW89_SSH_FAILED, NULL) == 1);
 	assert(!fw89_bluetooth_ssh_control(FW89_SSH_START, NULL));
 	bluetooth_shutdown();
 	assert(!ssh);

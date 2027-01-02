@@ -47,12 +47,13 @@ struct bond {
 static struct bond saved;
 static bool restore;
 static char password[20];
-static bool keys_only, ssh_stopping;
+static bool keys_only, ssh_wanted, ssh_stopping;
 
 /* Called with lock held. The SSH task must leave select before its stack can
  * be freed. Keep status available while waiting, serializing all SSH calls.
  * It may still run afterwards, while a shell's command does. */
 static void stop_ssh(void) {
+	ssh_wanted = false;
 	if (ssh_stopping)
 		return;
 	ssh_stopping = true;
@@ -2306,6 +2307,8 @@ int bluetooth_ssh_control(unsigned action, char out[20]) {
 		rc = -ENOTCONN;
 	} else if (action == BT_SSH_KEYS_ONLY) {
 		rc = keys_only;
+	} else if (action == BT_SSH_FAILED) {
+		rc = ssh_wanted && !platform_ssh_running();
 	} else if (action == BT_SSH_SHOW) {
 		if (!out || keys_only || !password[0])
 			rc = -ENOENT;
@@ -2332,6 +2335,7 @@ int bluetooth_ssh_control(unsigned action, char out[20]) {
 			rc = generate_password();
 		if (!rc)
 			rc = platform_ssh_start(snapshot.ip, keys_only ? NULL : password);
+		ssh_wanted = !rc;
 	} else {
 		rc = -EINVAL;
 	}

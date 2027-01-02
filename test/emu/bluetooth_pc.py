@@ -138,8 +138,9 @@ def relay(pc, stream, client, port, stop, refused=False, line=b'pwd'):
                 raise RuntimeError('SSH peer disconnected')
             if closing and tcp[13] & 1:
                 ack = (remote + len(data) + 1) & 0xffffffff
-                # The test client closes abortively after the server ends its shell.
-                send(0x14)
+                # As a PC's TCP does: without the phone's reset its port now waits two minutes.
+                send(0x11)
+                closed(pc, port)
                 return
             if tcp[13] & 2:
                 ack = (remote + 1) & 0xffffffff
@@ -149,6 +150,14 @@ def relay(pc, stream, client, port, stop, refused=False, line=b'pwd'):
                     stream.sendall(data)
                     ack = (ack + len(data)) & 0xffffffff
                 send(0x10)
+
+
+def closed(pc, port):
+    """Takes what the phone still sends of the connection, for a second."""
+    while select.select([pc.sock], [], [], 1)[0]:
+        ip = receive(pc)
+        if len(ip) >= 40 and ip[9] == 6 and ip[20:24] == struct.pack('!HH', 2222, port) and ip[33] & 4:
+            return
 
 
 def adb_key(identity, folder):
@@ -250,7 +259,7 @@ def exercise_network(phone, pc, keys, mode, identity):
     assert phone.path == 'settings/bt-ssh'
     from bluetooth_test import check_ssh_stopped
     keys('down', 'center', 'up')
-    # Stop with a live shell, complete TCP close and reuse the listener.
+    # Stop with a live shell, and start again right after it: the port is free at once.
     for port in ([40001, 40002] if mode == 'local' else [40001]):
         start = phone.size()
         keys('center')

@@ -108,13 +108,17 @@ def check_ssh(phone, start):
 
 
 def check_ssh_stopped(phone):
-    start = phone.size()
-    if not emu_ok('serial', phone.name, '--send', r'nsh ps\rfw89 net status\r',
-                  '--expect', 'net: OK', '--timeout', 15):
-        raise RuntimeError('task list failed')
-    lines = phone.log.read_bytes()[start:]
-    if b'PID' not in lines or b'dropbear' in lines:
-        raise RuntimeError('expected SSH server to stop')
+    """Settings stops it in the background, for 2 s at most."""
+    for _ in range(3):
+        start = phone.size()
+        if not emu_ok('serial', phone.name, '--send', r'nsh ps\rfw89 net status\r',
+                      '--expect', 'net: OK', '--timeout', 15):
+            raise RuntimeError('task list failed')
+        lines = phone.log.read_bytes()[start:]
+        if b'PID' in lines and b'dropbear' not in lines:
+            return
+        emu_ok('wait', phone.name, '--seconds', 1)
+    raise RuntimeError('expected SSH server to stop')
 
 
 def browse(phone):

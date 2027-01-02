@@ -12,7 +12,7 @@
 #include <bluetooth/service.h>
 
 _Static_assert((int)FW89_BT_SPEAKER == (int)BT_SPEAKER, "Bluetooth profiles");
-_Static_assert((int)FW89_SSH_KEYS_ONLY == (int)BT_SSH_KEYS_ONLY, "SSH actions");
+_Static_assert((int)FW89_SSH_FAILED == (int)BT_SSH_FAILED, "SSH actions");
 #endif
 
 bool fw89_bluetooth_is_supported(void) {

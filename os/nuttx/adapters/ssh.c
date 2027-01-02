@@ -28,7 +28,7 @@ FW89_EXPORT(platform_ssh_running);
 
 extern int dropbear_main(int argc, char **argv);
 
-/* The UI thread waits in platform_ssh_stop, as does Bluetooth's. */
+/* A worker of Settings waits in platform_ssh_stop, as does Bluetooth's thread. */
 #define STOP_MS 2000
 
 /* Serialized by the Bluetooth service. Only the controller worker or Settings

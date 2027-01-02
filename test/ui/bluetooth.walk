@@ -102,15 +102,37 @@ key up
 key up
 key center
 shot ssh-on
-key center
+key center                   # takes a while, and the phone goes on
+key center                   # no second time
+shot ssh-stopping
+wait 600
+wait 600
+wait 600
 shot ssh-off
 key center
 key center
+wait 600
+wait 600
+wait 600
 expect settings/bt-ssh+error # it stops once its running command has ended
 key center
+expect settings/bt-ssh
 wait 1500
 key center                   # and then starts again
+expect settings/bt-ssh
 key center
+wait 600
+wait 600
+wait 600
+key center                   # the server ends at once
+wait 1500
+expect settings/bt-ssh+error
+shot ssh-failed
+key center
+expect settings/bt-ssh
+key center                   # the store ends it, for its package: no error
+wait 3150
+expect settings/bt-ssh
 key soft_right
 expect settings/bluetooth
 key up

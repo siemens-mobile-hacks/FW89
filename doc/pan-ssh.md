@@ -55,9 +55,14 @@ full NSH access. Check the host key, and stop the server when finished.
 
 A stop, by the switch, with PAN or by the store, ends the connections at once, and a shell ends at its prompt.
 A command that doesn't look at the terminal goes on: a long `cp` finishes its copy. It is never cut off, as it
-may hold the lock of the drive it writes to. `platform_ssh_stop()` waits 2 s at most; after that the screen says
+may hold the lock of the drive it writes to. `platform_ssh_stop()` waits 2 s at most, with *Stopping…* in the
+switch's row; after that the screen says
 *SSH stops when its running command ends*, and until then the server can't be switched on again. A command that
 never ends runs until the phone is restarted.
+
+The server resets the connection it ends (`SO_LINGER` of 0 s), so its port is free at once and it can be switched on
+again. If it ends by itself, the screen says *Couldn't start SSH*. So it does for up to two minutes after the server
+closed a connection for another reason, such as a login that took too long.
 
 The phone's host key is `/data/fw89var/settings/ssh.host`, and the Bluetooth link keys are in
 `/data/fw89var/settings/pan.keys`. Treat both as private.

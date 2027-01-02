@@ -34,7 +34,8 @@
 #
 # NET_ROUTE: the default route the TUN port adds when the PDP context is up; /proc/net/route/ipv4
 # shows it (fw89 net status). NET_SOCKOPTS: SO_RCVTIMEO and friends for the app store's and the
-# test server's threads.
+# test server's threads. NET_SOLINGER: the SSH server resets its session when it stops, so that it
+# can listen on its port again at once.
 #
 # The DNS client's nameserver: the default of the choice in netdb/Kconfig (10.0.0.1), which
 # telephony.defconfig moves to the emulator's resolver; the servers a network names in the PDP
@@ -58,6 +59,7 @@ CONFIG_NET_LOOPBACK=y
 CONFIG_NETDEV_LATEINIT=y
 CONFIG_NET_ROUTE=y
 CONFIG_NET_SOCKOPTS=y
+CONFIG_NET_SOLINGER=y
 CONFIG_NET_SEND_BUFSIZE=4096
 CONFIG_NET_ALLOC_DEVIF_CALLBACKS=1
 CONFIG_NET_TCP=y

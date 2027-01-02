@@ -10,6 +10,7 @@
 
 #include <fw89/bluetooth.h>
 #include <fw89/system/store.h>
+#include <fw89/work.h>
 
 #include "settings.h"
 
@@ -33,6 +34,10 @@ struct bt_screen {
 	char secret[20];
 	unsigned mode, held;
 	fw89_screen *child;
+	int ssh_stop; /* the worker that waits for the server's end */
+	bool ssh_stopping;
+	bool ssh_started; /* and it hasn't been seen to end */
+	fw89_element waiting; /* the time on the waiting page, 0 on the others */
 	fw89_screen *screen;
 	char peer[18];
 	char pairing_peer[18]; /* peer is the open page's, "" on My device */
@@ -271,6 +276,7 @@ static void speed_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static void local_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct bt_screen *bt = fw89_screen_data(s);
 	r->label = fw89_tr(local_labels[i]);
+	r->second_line_scrolls = true;
 	if (i == 0) {
 		r->second_line = bt->local;
 		r->tail = FW89_ROW_TAIL_ARROW;
@@ -288,11 +294,10 @@ static void local_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static bool rename_done(fw89_screen *s, const char *text, const char **why, void *context) {
 	(void)context;
 	(void)s;
-	if (!*text || fw89_bluetooth_local(NULL, text, -1) < 0) {
-		*why = fw89_tr("settings.bt_bad_name");
-		return false;
-	}
-	return true;
+	*why = !text[strspn(text, " ")] ? fw89_tr("settings.bt_no_name") :
+	       strlen(text) > 63 ? fw89_tr("settings.bt_long_name") :
+	       fw89_bluetooth_local(NULL, text, -1) < 0 ? fw89_tr("settings.bt_save_error") : NULL;
+	return !*why;
 }
 
 static void device_build(fw89_screen *s) {
@@ -378,6 +383,15 @@ static const char *failure(int rc) {
 	default: key = "settings.bt_link_failed"; break;
 	}
 	return fw89_tr(key);
+}
+
+/* Of a link that ended by itself: busy is then the phone's one way to the Internet. */
+static const char *link_title(int error) {
+	return error == -EBUSY ? fw89_tr("settings.bt_link_failed") : failure(error);
+}
+
+static const char *link_why(int error) {
+	return error == -EBUSY ? fw89_tr("settings.bt_usb_internet") : failure(error);
 }
 
 static void change_service(fw89_screen *s, bool accept) {
@@ -631,7 +645,7 @@ static void ssh_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 		r->label = fw89_tr("settings.ssh");
 		r->tail = FW89_ROW_TAIL_TOGGLE;
 		r->on = bt->status.ssh;
-		r->second_line = fw89_tr(bt->status.ssh ? "settings.ssh_running" : "settings.ssh_info");
+		r->second_line = fw89_tr(!bt->status.ssh ? "settings.ssh_info" : bt->ssh_stopping ? "settings.ssh_stopping" : "settings.ssh_running");
 	} else if (row == 1) {
 		r->label = fw89_tr("settings.ssh_password");
 		r->on = !bt->keys_only;
@@ -653,19 +667,48 @@ static void ssh_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 static void ssh_build(fw89_screen *s) {
 	struct bt_screen *bt = fw89_screen_data(s);
 	fw89_bluetooth_get_radio_status(&bt->status);
-	bt->keys_only = fw89_bluetooth_ssh_control(FW89_SSH_KEYS_ONLY, NULL) == 1;
+	bt->ssh_stopping &= bt->status.ssh;
+	int only = fw89_bluetooth_ssh_control(FW89_SSH_KEYS_ONLY, NULL);
+	if (only >= 0) /* or it is being stopped */
+		bt->keys_only = only;
 	fw89_screen_set_title(s, fw89_tr("settings.ssh"));
 	fw89_screen_set_list(s, bt->keys_only ? 2 : 4, FW89_ROW_DOUBLE, ssh_row, 0);
 	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
+static int ssh_stop_run(int id, void *context) {
+	(void)id;
+	(void)context;
+	return fw89_bluetooth_ssh_control(FW89_SSH_STOP, NULL);
+}
+
+static void ssh_stop_done(int rc, void *context) {
+	struct bt_screen *bt = context;
+	bt->ssh_stop = 0;
+	if (rc < 0)
+		fw89_error_show(fw89_tr("settings.ssh_busy"));
+	if (bt->child)
+		fw89_screen_rebuild(bt->child);
+}
+
 static void ssh_activate(fw89_screen *s, unsigned row) {
 	struct bt_screen *bt = fw89_screen_data(s);
+	if (bt->ssh_stop)
+		return;
 	bool visible = bt->secret[0];
 	hide_password(bt);
 	int rc = 0;
-	if (row == 0) {
-		rc = fw89_bluetooth_ssh_control(bt->status.ssh ? FW89_SSH_STOP : FW89_SSH_START, NULL);
+	if (row == 0 && bt->status.ssh) {
+		const struct fw89_work_definition stop = {.run = ssh_stop_run, .done = ssh_stop_done};
+		int id = fw89_work_start(fw89_screen_app(s), &stop, bt);
+		if (id > 0)
+			bt->ssh_stop = id;
+		else
+			rc = id;
+		bt->ssh_stopping = id > 0;
+	} else if (row == 0) {
+		rc = fw89_bluetooth_ssh_control(FW89_SSH_START, NULL);
+		bt->ssh_started = rc >= 0;
 	} else if (row == 2) {
 		if (!visible)
 			rc = fw89_bluetooth_ssh_control(FW89_SSH_SHOW, bt->secret);
@@ -681,7 +724,6 @@ static void ssh_activate(fw89_screen *s, unsigned row) {
 	if (rc < 0) {
 		const char *msg = rc == -ENOPKG ? "settings.ssh_get" :
 		                  rc == -ENOENT && row == 2 ? "settings.ssh_empty" :
-		                  !row && bt->status.ssh ? "settings.ssh_busy" :
 		                  bt->keys_only ? "settings.ssh_no_keys" : "settings.bt_ssh_error";
 		fw89_error_show(fw89_tr(msg));
 	}
@@ -717,7 +759,7 @@ static const char *link_text(const struct fw89_bluetooth_radio_status *st) {
 		case FW89_BT_DISCONNECTING:
 			return fw89_tr("settings.bt_disconnecting");
 		default:
-			return failure(st->link_error);
+			return link_title(st->link_error);
 	}
 }
 
@@ -809,7 +851,6 @@ static void bt_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->label = fw89_tr(i == 3 ? "settings.bt_ip" : router ? "settings.bt_gateway" : "settings.bt_peer_ip");
 		r->second_line = i == 3 ? st->ip : router ? bt->details.gateway :
 		         bt->details.peer_ip[0] ? bt->details.peer_ip : fw89_tr("settings.bt_unknown_ip");
-		r->second_line_scrolls = true;
 	} else if (active(st)) {
 		r->label = fw89_tr("settings.bt_active");
 		r->second_line = profile(bt->mode);
@@ -819,6 +860,8 @@ static void bt_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void saved_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->kind = FW89_ROW_DOUBLE;
+	r->label_scrolls = true;
+	r->second_line_scrolls = true;
 	struct bt_screen *bt = fw89_screen_data(s);
 	if (i < bt->local_row) {
 		if (i == 1 && !active(&bt->status)) {
@@ -894,6 +937,7 @@ static void nearby_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	int type = fw89_bluetooth_options(d->address, -1) >> 4;
 	r->icon = device_icon(type);
 	r->label = d->name[0] ? d->name : d->address;
+	r->label_scrolls = true;
 	r->second_line = type == 4 ? profile(FW89_BT_HEADPHONES) : type == 1 ? fw89_tr("settings.bt_computer") :
 	         type == 2 ? fw89_tr("settings.bt_mobile") : d->name[0] ? d->address : NULL;
 	r->tail = FW89_ROW_TAIL_ARROW;
@@ -918,8 +962,14 @@ static bool nearby_changed(struct bt_screen *bt) {
 	return true;
 }
 
+static const char *waiting_text(const struct bt_screen *bt, char out[48]) {
+	snprintf(out, 48, "%s %u:%02u", fw89_tr("settings.bt_waiting"), bt->details.seconds / 60, bt->details.seconds % 60);
+	return out;
+}
+
 static void bt_build(fw89_screen *s) {
 	struct bt_screen *bt = fw89_screen_data(s);
+	bt->waiting = 0;
 	fw89_bluetooth_get_radio_status(&bt->status);
 	if (!bt->adding)
 		bt->count = fw89_bluetooth_devices(bt->devices, FW89_BT_DEVICES);
@@ -972,10 +1022,8 @@ static void bt_build(fw89_screen *s) {
 		fw89_panel_add_text(s, root, FW89_ELEMENT_WRAP, FW89_TEXT_CAPTION, FW89_COLOR_TEXT, fw89_tr(hint));
 		fw89_bluetooth_local(bt->local, NULL, -1);
 		fw89_panel_add_text(s, root, FW89_ELEMENT_SCROLLS, FW89_TEXT_BODY_STRONG, FW89_COLOR_ACCENT, bt->local);
-		char timer[48];
-		snprintf(timer, sizeof(timer), "%s %u:%02u", fw89_tr("settings.bt_waiting"),
-		         bt->details.seconds / 60, bt->details.seconds % 60);
-		fw89_panel_add_text(s, root, 0, FW89_TEXT_CAPTION, FW89_COLOR_ACCENT, timer);
+		char text[48];
+		bt->waiting = fw89_panel_add_text(s, root, 0, FW89_TEXT_CAPTION, FW89_COLOR_ACCENT, waiting_text(bt, text));
 		fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.cancel"));
 		return;
 	}
@@ -1007,14 +1055,18 @@ static void retry_link(fw89_screen *s, bool yes) {
 static void link_failure(fw89_screen *s, int error, unsigned mode) {
 	struct bt_screen *bt = fw89_screen_data(s);
 	bt->retry = mode;
+	preferences(bt, -1);
+	const char *peer = bt->name[0] ? bt->name : bt->peer;
 	const char *hint = error == -ETIMEDOUT ? "settings.bt_check_range" :
 	                   error == -EACCES ? "settings.bt_check_key" :
+	                   error == -EBUSY ? "settings.bt_usb_internet" :
 	                   error == -ECONNREFUSED || error == -ENOTSUP ? "settings.bt_check_mode" : NULL;
 	struct fw89_dialog d = {
 		.icon = FW89_ICON_WARNING,
 		.title = mode == FW89_BT_PAIR_ONLY && error == -ETIMEDOUT ?
-		         fw89_tr("settings.bt_pair_timeout") : failure(error),
-		.text = hint ? fw89_tr(hint) : bt->peer,
+		         fw89_tr("settings.bt_pair_timeout") : link_title(error),
+		.subject = error == -EBUSY ? peer : NULL,
+		.text = hint ? fw89_tr(hint) : peer,
 		.accept_label = fw89_tr("settings.bt_retry"), .dismiss_label = fw89_tr("settings.bt_close"),
 		.answered = retry_link};
 	fw89_dialog_show(s, &d);
@@ -1049,7 +1101,7 @@ static void bt_poll(void *ctx) {
 			fw89_screen_pop(bt->detail);
 		if (bt->detail) { /* an editor is open on it */
 			if (next.link == FW89_BT_LINK_ERROR)
-				fw89_error_show(failure(next.link_error));
+				fw89_error_show(link_why(next.link_error));
 			else if (fw89_bluetooth_bond(bt->pairing_peer, false) == 1)
 				fw89_toast_show(fw89_tr("settings.bt_paired_now"), FW89_ICON_CHECK);
 			return;
@@ -1077,10 +1129,24 @@ static void bt_poll(void *ctx) {
 		fw89_timer_stop(bt->poll);
 		bt->poll = 0;
 	}
+	if (bt->ssh_started && !next.ssh) {
+		bt->ssh_started = false;
+		if (fw89_bluetooth_ssh_control(FW89_SSH_FAILED, NULL) == 1)
+			fw89_error_show(fw89_tr("settings.bt_ssh_error"));
+	}
 	if (next.link != FW89_BT_CONNECTED && bt->child)
 		fw89_screen_pop(bt->child);
 	else if (bt->child && next.ssh != bt->status.ssh) /* its last command has ended */
 		fw89_screen_rebuild(bt->child);
+	struct fw89_bluetooth_details before = bt->details;
+	before.seconds = details.seconds;
+	if (bt->waiting && !bt->detail && !memcmp(&bt->status, &next, sizeof(next)) &&
+	    !memcmp(&before, &details, sizeof(details))) {
+		char text[48];
+		bt->details = details;
+		fw89_element_set_text(s, bt->waiting, waiting_text(bt, text));
+		return;
+	}
 	if (bt->querying && !active(&next)) {
 		bt->querying = false;
 		if (next.link == FW89_BT_LINK_ERROR)
@@ -1096,7 +1162,7 @@ static void bt_poll(void *ctx) {
 				memcpy(bt->peer, next.peer, sizeof(bt->peer));
 				link_failure(s, next.link_error, details.mode);
 			} else
-				fw89_error_show(failure(next.link_error));
+				fw89_error_show(link_why(next.link_error));
 		}
 	}
 }
@@ -1176,6 +1242,7 @@ static void bt_destroy(fw89_screen *s) {
 	if (bt->adding)
 		fw89_bluetooth_stop_search();
 	fw89_timer_stop(bt->poll);
+	fw89_work_cancel(bt->ssh_stop);
 	fw89_app_set_data(fw89_screen_app(s), NULL);
 	free(bt);
 }

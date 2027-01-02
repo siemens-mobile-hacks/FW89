@@ -2,8 +2,10 @@
 /* Settings walkthroughs. Requests complete on the UI test clock. */
 #include <fw89/system/bluetooth.h>
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <fw89/bluetooth.h>
 #include <fw89/timer.h>
@@ -19,6 +21,16 @@ static unsigned requested;
 static unsigned offer = 1;
 static const char peer[] = "02:00:00:00:00:02";
 static bool automatic = true;
+
+/* bluetooth-names.walk: a paired device with a long name, which the phone waits for. */
+static bool long_names(void) {
+	const char *paired = getenv("FW89_TEST_PAIRED");
+	return paired && !strcmp(paired, "names");
+}
+
+static const char *paired_name(void) {
+	return long_names() ? "Ноутбук Александры в гостиной" : "FW89-peer";
+}
 
 bool bluetooth_paired_event(char address[18]) {
 	(void)address;
@@ -55,8 +67,10 @@ void __wrap_fw89_bluetooth_details(struct fw89_bluetooth_details *out) {
 		return;
 	out->session = attempts;
 	if (getenv("FW89_TEST_PAIRED")) {
-		strcpy(out->name, "FW89-peer");
+		strcpy(out->name, paired_name());
 		out->mode = FW89_BT_HEADPHONES;
+		if (radio.link == FW89_BT_LISTENING)
+			out->seconds = 300 - (fw89_uptime_ms() - started) / 1000;
 		if (radio.link == FW89_BT_CONNECTED) {
 			out->rate = 44100;
 			out->kbps = 295;
@@ -104,7 +118,7 @@ bool __wrap_fw89_bluetooth_is_supported(void) {
 	return getenv("FW89_TEST_BT") != NULL;
 }
 
-static unsigned ssh_stops;
+static unsigned ssh_starts, ssh_stops;
 static uint32_t ssh_stopped;
 
 void __wrap_fw89_bluetooth_get_radio_status(struct fw89_bluetooth_radio_status *out) {
@@ -115,6 +129,10 @@ void __wrap_fw89_bluetooth_get_radio_status(struct fw89_bluetooth_radio_status *
 		ssh_stopped = 0;
 	}
 	uint32_t elapsed = fw89_uptime_ms() - started;
+	if (radio.link == FW89_BT_LISTENING && elapsed >= 20000) {
+		radio.link = FW89_BT_LINK_ERROR;
+		radio.link_error = -EBUSY;
+	}
 	if (radio.link == FW89_BT_CONNECTING && elapsed >= 1000) {
 		radio.link = FW89_BT_PAIRING;
 		pin_pending = !getenv("FW89_TEST_PAIRED");
@@ -225,14 +243,15 @@ int __wrap_fw89_bluetooth_mode(const char *address, int mode) {
 int __wrap_fw89_bluetooth_start(const char *address, unsigned mode, const char *path, unsigned session) {
 	bool paired = getenv("FW89_TEST_PAIRED") != NULL;
 	if (radio.state != FW89_BT_READY || strcmp(address, peer) || session || path ||
-	    (paired ? mode != FW89_BT_HEADPHONES || automatic || codec_choice != 3 :
-	               mode != (bonded ? FW89_BT_JOIN : FW89_BT_PAIR_ONLY)))
+	    (long_names() ? false :
+	     paired ? mode != FW89_BT_HEADPHONES || automatic || codec_choice != 3 :
+	              mode != (bonded ? FW89_BT_JOIN : FW89_BT_PAIR_ONLY)))
 		abort();
 	requested = mode;
 	attempts++;
 	strcpy(radio.peer, address);
 	radio.link_error = 0;
-	radio.link = bonded ? FW89_BT_CONFIGURING : FW89_BT_CONNECTING;
+	radio.link = long_names() ? FW89_BT_LISTENING : bonded ? FW89_BT_CONFIGURING : FW89_BT_CONNECTING;
 	started = fw89_uptime_ms();
 	return 0;
 }
@@ -247,6 +266,8 @@ int __wrap_fw89_bluetooth_disconnect(void) {
 
 int __wrap_fw89_bluetooth_ssh_control(unsigned action, char out[20]) {
 	static bool keys_only;
+	if (action == FW89_SSH_FAILED && radio.link != FW89_BT_CONNECTED)
+		return -ENOTCONN;
 	if (radio.link != FW89_BT_CONNECTED)
 		abort();
 	switch (action) {
@@ -254,10 +275,15 @@ int __wrap_fw89_bluetooth_ssh_control(unsigned action, char out[20]) {
 		if (radio.ssh)
 			abort();
 		radio.ssh = true;
+		if (++ssh_starts >= 4) /* its port is taken, and then the store ends it */
+			ssh_stopped = fw89_uptime_ms();
 		break;
-	case FW89_SSH_STOP: /* the second time it waits for a shell's command */
+	case FW89_SSH_STOP: /* on a worker. The second time it waits for a shell's command */
 		if (!radio.ssh)
 			abort();
+		for (uint32_t from = fw89_uptime_ms(), tries = 0; fw89_uptime_ms() - from < 500; usleep(1000))
+			if (++tries > 10000) /* the UI waits for it */
+				abort();
 		if (++ssh_stops == 2) {
 			ssh_stopped = fw89_uptime_ms();
 			return -EBUSY;
@@ -267,6 +293,7 @@ int __wrap_fw89_bluetooth_ssh_control(unsigned action, char out[20]) {
 	case FW89_SSH_SHOW: strcpy(out, "Fw!7ABCDEFGH2345678"); break;
 	case FW89_SSH_TOGGLE_PASSWORD: keys_only = !keys_only; break;
 	case FW89_SSH_KEYS_ONLY: return keys_only;
+	case FW89_SSH_FAILED: return ssh_starts == 4;
 	}
 	return 0;
 }
@@ -296,7 +323,7 @@ int __wrap_fw89_bluetooth_preferences(const char *address, int change, unsigned 
 		*used = 1;
 	if (reported)
 		*reported = 1u << FW89_BT_HEADPHONES;
-	if (name && size >= sizeof("FW89-peer"))
-		strcpy(name, "FW89-peer");
+	if (name)
+		snprintf(name, size, "%s", paired_name());
 	return automatic;
 }
