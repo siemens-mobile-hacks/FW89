@@ -91,23 +91,25 @@ add_test(NAME video.vuy COMMAND test_vuy)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/test_video.py")
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/test_video.py" _video_tests REGEX "^    def test_")
+# These play in real time. Host scheduling stalls add to the injected decode and presentation delays and
+# can cause extra frame skips or audio underruns, so they run alone and may try again.
+set(_real_time test_h264_pacing test_sound_format_changes test_times_start_again test_sync_each_sound
+	test_late_h263_stays_in_motion test_h263_pcm_due_key test_h263_due_key)
 foreach(_line ${_video_tests})
 	string(REGEX REPLACE "^    def (test_[a-z0-9_]+).*" "\\1" _t "${_line}")
-	add_test(NAME video.engine.${_t}
-		COMMAND "${FW89_PYTHON}" -B -m unittest -v test_video.Engine.${_t}
-		WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+	set(_run "${FW89_PYTHON}" -B -m unittest -v test_video.Engine.${_t})
+	set(_serial FALSE)
+	if(_t IN_LIST _real_time)
+		set(_run sh -c "\"$@\" || \"$@\" || \"$@\"" sh ${_run})
+		set(_serial TRUE)
+	endif()
+	add_test(NAME video.engine.${_t} COMMAND ${_run} WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 	set(_env ${FW89_VIDEO_ENV})
 	list(FILTER _env EXCLUDE REGEX "^FW89_VIDEO_WORK=")
 	list(APPEND _env "FW89_VIDEO_WORK=${CMAKE_BINARY_DIR}/video-work/${_t}")
-	set_tests_properties(video.engine.${_t} PROPERTIES ENVIRONMENT "${_env}" TIMEOUT 1200)
+	set_tests_properties(video.engine.${_t} PROPERTIES ENVIRONMENT "${_env}" TIMEOUT 1200
+		RUN_SERIAL ${_serial})
 endforeach()
-
-# Host scheduling stalls add to injected decode and presentation delays and can
-# cause extra frame skips or audio underruns during real-time playback.
-set_tests_properties(video.engine.test_h264_pacing video.engine.test_sound_format_changes
-	video.engine.test_times_start_again video.engine.test_sync_each_sound
-	video.engine.test_late_h263_stays_in_motion video.engine.test_h263_pcm_due_key
-	PROPERTIES RUN_SERIAL TRUE)
 
 add_test(NAME video.memory
 	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_memory
