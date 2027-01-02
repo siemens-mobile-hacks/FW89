@@ -1494,10 +1494,10 @@
 .rodata libfw89_javavm.a midp.c.obj .rodata.path_normal.str1 0x28e7c 8
 .rodata libfw89_javavm.a midp.c.obj .rodata.path_reserved.str1 0x28eb8 20
 .rodata libfw89_javavm.a midp.c.obj .rodata.startup_report.str1 0x28e84 52
-.rodata libfw89_javavm.a midp.c.obj .rodata.str1 0x28fb4 1504
+.rodata libfw89_javavm.a midp.c.obj .rodata.str1 0x3c5f8 1572
 .rodata libfw89_javavm.a midp.c.obj .rodata.table 0x29594 384
 .rodata libfw89_javavm.a vm.c.obj .rodata.JVMSPI_CheckEvents.str1 0x285c4 40
-.rodata libfw89_javavm.a vm.c.obj .rodata.JVMSPI_GetSystemProperty.str1 0x28508 188
+.rodata libfw89_javavm.a vm.c.obj .rodata.JVMSPI_GetSystemProperty.str1 0x3c530 200
 .rodata libfw89_javavm.a vm.c.obj .rodata.JVMSPI_HandleOutOfMemory.str1 0x2868c 60
 .rodata libfw89_javavm.a vm.c.obj .rodata.java_imei.str1 0x283ec 20
 .rodata libfw89_javavm.a vm.c.obj .rodata.java_properties 0x28d60 108

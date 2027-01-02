@@ -1493,7 +1493,7 @@
 .rodata libfw89_javavm.a midp.c.obj .rodata.param_file.str1 0x28dec 8
 .rodata libfw89_javavm.a midp.c.obj .rodata.path_reserved.str1 0x28d44 20
 .rodata libfw89_javavm.a midp.c.obj .rodata.startup_report.part.str1 0x28d7c 52
-.rodata libfw89_javavm.a midp.c.obj .rodata.str1 0x28e68 1440
+.rodata libfw89_javavm.a midp.c.obj .rodata.str1 0x3c208 1508
 .rodata libfw89_javavm.a midp.c.obj .rodata.table 0x29408 384
 .rodata libfw89_javavm.a vm.c.obj .rodata.JVMSPI_CheckEvents.str1 0x28520 40
 .rodata libfw89_javavm.a vm.c.obj .rodata.JVMSPI_DisplayUsage.str1 0x283f0 8

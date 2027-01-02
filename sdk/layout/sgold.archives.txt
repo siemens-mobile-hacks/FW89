@@ -19,7 +19,7 @@
 .data libfw89_readers.a randtable.c.obj .data.BZ2_rNums 0x42c 2136
 .rodata - obj/archives/archivejob.o .rodata 0xf668 20
 .rodata - obj/archives/archivejob.o .rodata.archive_run.str1 0x4ac 24
-.rodata - obj/archives/archivejob.o .rodata.archive_wrote.str1 0x4a4 8
+.rodata - obj/archives/archivejob.o .rodata.archive_step.str1 0xf888 8
 .rodata - obj/archives/archivejob.o .rodata.pack.str1 0xf658 16
 .rodata - obj/archives/archives.o .rodata.archive_command.str1 0xf7c8 124
 .rodata - obj/archives/archives.o .rodata.build.str1 0x104 224
@@ -310,9 +310,8 @@
 .text - obj/archives/archivejob.o .text.archive_put 0x275c 72
 .text - obj/archives/archivejob.o .text.archive_run 0x27a4 336
 .text - obj/archives/archivejob.o .text.archive_selected 0x1178 52
+.text - obj/archives/archivejob.o .text.archive_step 0x1e8c 364
 .text - obj/archives/archivejob.o .text.archive_visit 0x232c 192
-.text - obj/archives/archivejob.o .text.archive_wanted 0x1e4 80
-.text - obj/archives/archivejob.o .text.archive_wrote 0x2654 208
 .text - obj/archives/archivejob.o .text.job_finished 0x1114 48
 .text - obj/archives/archivejob.o .text.job_release 0x3cd68 8
 .text - obj/archives/archivejob.o .text.pack 0x3c530 496
@@ -353,13 +352,13 @@
 .text - obj/archives/archives.o .text.tree 0xc30 756
 .text - obj/archives/archives.o .text.tree_focus 0xf24 72
 .text - obj/archives/archives.o .text.tree_order 0xb34 76
-.text end 0x3d540 0
+.text end 0x3ddc0 0
 .text libfw89_archive.a reader.c.obj .text.archive_process 0x38b0 132
 .text libfw89_archive.a reader.c.obj .text.extract 0x3cd70 984
 .text libfw89_archive.a reader.c.obj .text.input_read 0x2fd8 160
 .text libfw89_archive.a reader.c.obj .text.input_seek 0x2aa8 88
 .text libfw89_archive.a reader.c.obj .text.input_skip 0x2a20 136
-.text libfw89_archive.a reader.c.obj .text.read_archive 0x3078 2104
+.text libfw89_archive.a reader.c.obj .text.read_archive 0x3d4b4 2284
 .text libfw89_archive.a reader.c.obj .text.remove_tree 0x2eb8 288
 .text libfw89_archive.a reader.c.obj .text.verify 0x21ac 88
 .text libfw89_archive.a writer.c.obj .text.archive_pack 0x3c40 1140
@@ -1050,8 +1049,8 @@
 .text libfw89_readers.a zutil.c.obj .text.zcalloc 0x3c068 12
 .text libfw89_readers.a zutil.c.obj .text.zcfree 0x3c074 12
 .text libfw89_sdk_archive.a archive.c.obj .text.fw89_archive_create_zip 0x3c8dc 356
-.text libfw89_sdk_archive.a archive.c.obj .text.fw89_archive_extract 0x3c824 184
 .text libfw89_sdk_archive.a archive.c.obj .text.fw89_archive_list 0x2458 96
+.text libfw89_sdk_archive.a archive.c.obj .text.fw89_archive_read 0x1e4 8
 .text libfw89_sdk_archive.a archive.c.obj .text.request_canceled 0x3c720 32
 .text libfw89_sdk_archive.a archive.c.obj .text.request_item 0x3c740 228
 .text libfw89_utf8_package.a utf8.c.obj .text.tx_decode 0x1ef6c 340

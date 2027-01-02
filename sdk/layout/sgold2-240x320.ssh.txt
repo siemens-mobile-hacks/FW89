@@ -689,7 +689,7 @@
 .text libapps.a dbutil.c.apps.netutils.dropbear.o .text.m_str_to_uint 0x2628 132
 .text libapps.a dbutil.c.apps.netutils.dropbear.o .text.monotonic_now 0x2804 28
 .text libapps.a dbutil.c.apps.netutils.dropbear.o .text.setnonblocking 0x2598 88
-.text libapps.a dropbear_main.c.apps.netutils.dropbear.o .text.dropbear_main 0x758 1040
+.text libapps.a dropbear_main.c.apps.netutils.dropbear.o .text.dropbear_main 0x1fae4 1088
 .text libapps.a dropbear_main.c.apps.netutils.dropbear.o .text.dropbear_run_session 0x52c 160
 .text libapps.a dropbear_main.c.apps.netutils.dropbear.o .text.dropbear_session_exit 0x5cc 396
 .text libapps.a dropbear_main.c.apps.netutils.dropbear.o .text.dropbear_stop 0x508 36
