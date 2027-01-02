@@ -158,6 +158,7 @@ void midp_event_post(const struct midp_event *ev) {
 }
 
 void midp_exit_post(void) {
+	sem_post(&stop);
 }
 
 bool midp_exit_requested(void) {

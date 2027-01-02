@@ -127,7 +127,6 @@ status card=0
 wait 1000
 wait 100
 expect home+error
-text links
 shot card-out
 key soft_right
 # Open: the number is typed in the dialler, and not called.
