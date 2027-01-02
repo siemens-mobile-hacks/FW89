@@ -192,7 +192,7 @@ def main():
             http.server.ThreadingHTTPServer(('127.0.0.1', 0), Store) as server:
         work = Path(folder)
         server.files = store(work, image, a.board)
-        server.interrupt = False
+        server.interrupt = server.broken = False
         server.queries, server.agents, server.fetched = [], set(), []
         flash(work, image, a.board, base, server.server_port)
         serve(server, work)

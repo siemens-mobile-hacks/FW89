@@ -107,7 +107,7 @@ def main():
             http.server.ThreadingHTTPServer(('127.0.0.1', 0), Store) as server:
         work = Path(folder)
         digest, server.files = inventory(work, image)
-        server.interrupt = False
+        server.interrupt = server.broken = False
         server.queries, server.agents, server.fetched = [], set(), []
         approve(work, digest)
         store_address(work, server.server_port)
