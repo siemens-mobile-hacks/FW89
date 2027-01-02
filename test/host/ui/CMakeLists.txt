@@ -216,7 +216,8 @@ foreach(board el71 s75)
 		-Wl,--wrap=phone_network_automatic,--wrap=phone_network_cancel,--wrap=phone_networks,--wrap=phone_network_get)
 	target_link_libraries(${sname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
-	target_sources(${sname} PRIVATE ${ui_bluetooth_srcs} ssh_package.c)
+	target_sources(${sname} PRIVATE ${ui_bluetooth_srcs} ssh_package.c widgets.c)
+	target_link_options(${sname} PRIVATE -Wl,--wrap=fw89_store_widgets,--wrap=fw89_store_revision)
 	target_include_directories(${sname} PRIVATE "${FW89_ROOT}/services/bluetooth/include")
 	target_compile_definitions(${sname} PRIVATE FW89_UI_BLUETOOTH)
 	target_link_options(${sname} PRIVATE
@@ -248,6 +249,14 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.network_end.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/network-end.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix network-end-)
+	add_test(NAME ui.widgets.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/widgets.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/widgets-${board}" --data)
+	if(board STREQUAL "s75")
+		add_test(NAME ui.square_widgets.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/square-widgets.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/square-widgets-${board}" --data)
+		set_tests_properties(ui.square_widgets.${board} PROPERTIES ENVIRONMENT
+			"FW89_TEST_SQUARE=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	endif()
 	add_test(NAME ui.missed_widget.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/missed-widget.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/missed-widget-${board}" --data --prefix missed-widget-)
 	add_test(NAME ui.pinned_widget.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/pinned-widget.walk"
@@ -255,7 +264,7 @@ foreach(board el71 s75)
 	add_test(NAME ui.auto_answer.${board} COMMAND ${sname}
 		--walk "${FW89_ROOT}/test/ui/auto-answer.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix answer-)
-	set_tests_properties(ui.phone.${board} ui.network_end.${board} ui.missed_widget.${board} ui.pinned_widget.${board} ui.auto_answer.${board} PROPERTIES ENVIRONMENT
+	set_tests_properties(ui.phone.${board} ui.network_end.${board} ui.widgets.${board} ui.missed_widget.${board} ui.pinned_widget.${board} ui.auto_answer.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.history.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/history.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix history-

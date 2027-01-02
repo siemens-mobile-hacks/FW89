@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* The alarm clock (doc/ui/README.md, "Alarm"): the alarms and how they ring. The UI rings them. */
+#include <fw89/system/idle.h>
 #include <fw89/system/alarm.h>
 #include <fw89/system/app.h>
 #include <fw89/system/ui.h>
@@ -528,3 +529,5 @@ const struct fw89_app_definition fw89_app_alarm = {.id = "alarm",
         .icon = FW89_ICON_ALARM,
         .create = create,
         .resume = resume};
+
+FW89_IMAGE_WIDGET(alarm, "alarm", "both", "extras.alarm");

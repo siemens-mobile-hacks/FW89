@@ -88,6 +88,12 @@ static struct {
 	bool given_up; /* one whose app was closed */
 	bool streamed; /* an install that can be cancelled */
 } g_run;
+static atomic_uint revision;
+
+unsigned fw89_store_revision(void) {
+	return atomic_load(&revision);
+}
+
 static atomic_bool g_stop; /* for the job of one given up or cancelled */
 
 static bool ends_with(const char *name, const char *ext) {
@@ -1708,6 +1714,26 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 		        .flasher_only = store_of(m) == &g_s && flasher_only(m->addr)};
 	unlock();
 	return m ? 0 : -ENOENT;
+}
+
+bool fw89_store_widgets(fw89_widget_visitor visit) {
+	if (!enter())
+		return false;
+	if (any() && g_ok) {
+		for (unsigned i = 0; i < appstore_count(&g_s); i++) {
+			const struct appstore_module *m = appstore_at(&g_s, i);
+			if (m->kind != FW89_MODULE_UI || m->state != APPSTORE_READY)
+				continue;
+			for (unsigned j = 0; j < 8; j++) {
+				const char *r = appstore_manifest(m, "widget", j);
+				if (!r)
+					break;
+				visit(m->name, r, module_icon(m));
+			}
+		}
+	}
+	unlock();
+	return true;
 }
 
 bool fw89_store_handler(const char *ext, char *name, size_t len) {
@@ -3809,6 +3835,9 @@ int fw89_store_job_end(int *ret, char *why, size_t len) {
 		return -EBUSY;
 	pthread_join(g_job.thread, NULL);
 	g_job.started = false;
+	/* Even a failed batch may have added or removed some modules. */
+	if (g_job.kind != FW89_STORE_JOB_RUN)
+		atomic_fetch_add(&revision, 1);
 	*ret = g_job.ret;
 	snprintf(why, len, "%s", g_job.why);
 	return 0;
@@ -4049,6 +4078,11 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 	(void)index;
 	(void)out;
 	return -ENOENT;
+}
+
+bool fw89_store_widgets(fw89_widget_visitor visit) {
+	(void)visit;
+	return true;
 }
 
 bool fw89_store_handler(const char *ext, char *name, size_t len) {

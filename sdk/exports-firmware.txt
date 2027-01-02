@@ -211,6 +211,7 @@ fw89_card_missing
 fw89_card_missing_show
 fw89_countdown
 fw89_editor_go_to_start
+fw89_idle_contains
 fw89_idle_get
 fw89_java_background_set
 fw89_java_get_options

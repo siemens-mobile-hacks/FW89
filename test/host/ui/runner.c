@@ -134,9 +134,19 @@ void lodepng_free(void *ptr);
 #include <telephony/ussd.h>
 #include <fw89/ui.h>
 #include <fw89/system/idle.h>
+
 #include <fw89/system/speed.h>
 #include "ui/port.h"
 #include "ui_assert.h"
+
+/* Stand-ins for installed apps that some runners don't link. */
+#define HOST_WIDGET(owner, id, title) \
+	__attribute__((weak)) FW89_IMAGE_WIDGET(owner, id, "both", title)
+HOST_WIDGET(music, "player", "extras.player");
+HOST_WIDGET(alarm, "alarm", "extras.alarm");
+HOST_WIDGET(notes, "note", "extras.pinned");
+HOST_WIDGET(calendar, "reminder", "extras.upcoming");
+#undef HOST_WIDGET
 
 enum rtc_state rtc_state(void) {
 	return RTC_STATE_OK;
@@ -383,6 +393,7 @@ void runner_note(const char *text);
 __attribute__((weak)) bool phone_command(int argc, char *argv[]);
 __attribute__((weak)) void phone_code_answer(unsigned op, bool ok);
 __attribute__((weak)) bool inbox_command(int argc, char *argv[]); /* inbox.c */
+__attribute__((weak)) bool widget_command(const char *action);    /* widgets.c */
 __attribute__((weak)) bool song_command(const char *out, const char *title); /* song.c */
 __attribute__((weak)) bool update_page_command(const char *state); /* update_page.c */
 
@@ -720,8 +731,8 @@ static int standin_start(void) {
 static void data_start(const char *dir) {
 	static const char *const files[] = {"alarm/list", "app-camera", "app-market", "app-sounds",
 	        "calculator/prefs", "calendar/events-v2", "calendar/reminded", "calendar/reminders",
-	        "contacts/vcf", "keys/layout", "messages/draft", "missed/unseen", "notes/0.txt",
-	        "notes/pin", "shell/home"};
+	        "contacts/vcf", "keys/layout", "messages/draft", "mainmenu/widget", "missed/unseen",
+	        "notes/0.txt", "notes/pin", "shell/home"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
 		char path[512];
 		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
@@ -1351,6 +1362,11 @@ int main(int argc, char *argv[]) {
 				snprintf(title + strlen(title), sizeof(title) - strlen(title), "%s%s", i > 1 ? " " : "", av[i]);
 			if (!song_command || !song_command(out, title))
 				fail(walk, lineno, "the song can't be announced");
+			continue;
+		}
+		if (!strcmp(av[0], "svc") && ac == 3 && !strcmp(av[1], "provider")) {
+			if (!widget_command || !widget_command(av[2]))
+				fail(walk, lineno, "widget provider state");
 			continue;
 		}
 		if (!strcmp(av[0], "svc") && ac == 3 && !strcmp(av[1], "widget")) {

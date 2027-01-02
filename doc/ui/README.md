@@ -357,14 +357,24 @@ screen adds to the conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
-| `idle` | Status bar with the time and network name, the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), top widget (by default the clock and date), card status line, bottom widget (by default the player with cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys with the names of what they open (Music and Files by default, Music and Phone on the E71 and the SK65) and the menu icon between them | Centre: main menu. The softkeys: their targets, set in [Settings → Keyboard](#idle-screen-and-main-menu-keys), an app resumed where you left it (Music: Now playing when it starts, Library when nothing is queued); one without a target has no name and does nothing. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the Phone menu (`power-menu`). Hold END: the phone switches off. Send: the [dialled calls](#call-lists) |
+| `idle` | Status bar with the time and network name, the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), the chosen widgets (by default Clock, Free space on tall phones with a card slot, and Player), softkeys with the names of what they open (Music and Files by default, Music and Phone on the E71 and the SK65) and the menu icon between them | Centre: main menu. The softkeys: their targets, set in [Settings → Keyboard](#idle-screen-and-main-menu-keys), an app resumed where you left it (Music: Now playing when it starts, Library when nothing is queued); one without a target has no name and does nothing. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the Phone menu (`power-menu`). Hold END: the phone switches off. Send: the [dialled calls](#call-lists) |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card", "Can't read the card", or "Shared with PC" while a PC has the slot | as idle |
 
-**Settings → Appearance → Idle widgets** sets the top and bottom widgets. Choose Clock
-(time and date), Player, Next alarm, Next reminder, Pinned note, Missed events or None.
-Choosing the other slot's widget swaps them. Both slots can be empty. The status bar
-always shows the time, even when Clock is selected. A locked keypad hides a pinned note.
+**Settings → Appearance → Idle widgets** has six rows, or four on 130×130 phones.
+A small widget uses one row and a large widget uses two. The badge counts occupied rows.
+Centre adds, changes or removes a widget. The picker lists the available sizes and dims
+choices that need more free rows. Enlarging a widget takes the nearest empty row.
+Press Move, use Up or Down, then press Centre or Place. Cancel restores the old order.
+You can move an empty row to leave space for the wallpaper.
+
+Clock is large. Date, Network, Free space, Sound profile and Bluetooth (where supported)
+are small. Network shows signal bars with the network name, Network Search or GSM off.
+Free space shows the card status or, on a phone without a slot, the phone's free space.
+Player, Next alarm, Next reminder, Pinned note and Missed events come in both sizes.
+The keypad lock hides pinned notes and text published by [apps](../../sdk/guide.md#idle-widgets).
+Removing an app leaves its rows empty. Reinstalling restores the widgets if the layout
+hasn't since been edited. The old top and bottom choices keep their positions.
 Missed events counts calls and organizer alerts waiting for acknowledgement. Next alarm and Next
 reminder count a snoozed one from when it comes back.
 

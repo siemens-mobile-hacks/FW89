@@ -35,8 +35,8 @@ static int remove_file(const char *path) {
 #undef unlink
 
 static enum fw89_idle_widget widget;
-enum fw89_idle_widget fw89_idle_get(bool top) {
-	return top ? FW89_IDLE_NONE : widget;
+bool fw89_idle_contains(enum fw89_idle_widget kind) {
+	return kind == widget;
 }
 
 static bool is(unsigned id, const char *want) {
