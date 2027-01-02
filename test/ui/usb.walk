@@ -72,17 +72,48 @@ usb connected adb=0
 shot disks
 usb off
 expect home
-# The cable pulled with the app hidden: only a save with something to write shows it.
+# The cable pulled with the app hidden: only a save with something to write shows it, once it took a second.
 usb connected
 shot icon
 usb saving
+wait 1500
 expect home
 usb saving writes=1 percent=5
+wait 500
+expect home
+wait 700
 expect usb/usb
 usb off
 expect home+toast
 key end
 expect home+sheet
+key end
+expect home
+# A short save leaves what is in front alone; after a long one it comes back. Then the menu.
+key music
+usb listing files=0
+expect usb/usb
+key soft_right
+expect music/probe
+usb connected
+usb saving writes=1 percent=5
+wait 300
+usb connected
+expect music/probe+toast
+wait 1200
+usb saving writes=1 percent=5
+wait 1200
+expect usb/usb+toast
+usb off
+expect music/probe+toast
+key end
+expect home
+key center
+expect menu
+usb listing files=0
+expect usb/usb
+usb off
+expect menu
 key end
 expect home
 # A save that lost something says so, over everything, after the app is gone.
@@ -91,6 +122,13 @@ usb saving writes=1
 usb off failures=1
 expect home+error
 shot failed
+key center
+expect home
+usb connected
+usb saving writes=1
+usb off failures=2 left=,Track.mp3,Отчёт.txt
+expect home+error
+shot failed-names
 key center
 expect home
 # A file changed on both sides.
@@ -113,6 +151,7 @@ usb listing files=522
 usb connected
 shot connected-ru
 usb saving writes=1 percent=37
+wait 1200
 shot saving-ru
 usb disconnected
 shot disconnected-ru

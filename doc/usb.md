@@ -132,7 +132,7 @@ end ([logs.md](logs.md)).
 - **Sync now** detaches, saves and attaches again: a FAT host has no other way to learn of changes.
 - Mode changes and Sync now first wait until the PC has not written for 1.5 s. The phone can't know what
   the PC still holds in its own cache: eject there first.
-- What a save lost is an error dialog on the phone.
+- What a save lost is an error dialog on the phone, with the names of the files.
 - A switch-off or restart ends the connection and waits up to three minutes for the save.
 
 ## The FAT16 view of a sieffs volume
@@ -144,7 +144,8 @@ sparse FAT16 image:
   phone's files when the PC asks.
 - The view is larger than the volume (1.25 times, at least 128,000 sectors), because clusters round
   up thousands of small files. The surplus clusters are marked bad, so the PC sees the volume's own
-  free space, less 128 KiB. The figure is approximate.
+  free space, less 128 KiB for the folders, names and moves of a save. What the PC is told fits is saved,
+  with the exceptions [below](#the-phone-writes-too).
 - Every file has a long name and a counted short name (`~000001A`). Entries FAT can't represent and
   dangling ones are skipped, logged, and stay on the phone.
 - The folders are written directly, not through FatFs, which searches a folder again for every new
@@ -226,7 +227,13 @@ without a word:
 Once a disk is back, `STORAGED_EVT_FILES` has mediad look for music again.
 
 The phone's writes and the PC's share the free space, which the PC was told at the start. A save that
-finds no room leaves out what doesn't fit and says so.
+finds no room leaves out what doesn't fit, and the phone names the files as far as 56 bytes go
+(`STORAGED_REQ_USB_UNSAVED`). Besides what the phone wrote meanwhile, a nearly full volume has no room for:
+
+- several files of over 2 MiB in all that the PC writes at the same time, and a large file it changes
+  in place: both need a second copy during the save;
+- more than about 1,500 new files of a few hundred bytes that fill the volume completely: sieffs needs more
+  for each than the clusters the PC counts.
 
 ## Speed
 

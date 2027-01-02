@@ -2,6 +2,7 @@
 /* The USB drive's state from storaged (fw89/system/usb.h). The app about it runs while there is
  * something to show, and can't be closed until then. */
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <fw89/fw89.h>
@@ -15,14 +16,16 @@
 #define APP       "usb"
 #define ASK_MS    2000  /* without an event: one can get lost */
 #define ASK_MS_LONG 10000
+#define SHORT_SAVE_MS 1000 /* only a toast */
 
 static_assert((int)FW89_USB_LISTING == STORAGED_USB_LISTING &&
               (int)FW89_USB_SAVING == STORAGED_USB_SAVING &&
               (int)FW89_USB_DISCONNECTED == STORAGED_USB_DISCONNECTED, "the same phases");
 
 static struct storaged_usb_status usb;
-static uint32_t heard_ms;
+static uint32_t heard_ms, save_ms;
 static bool show; /* the app has to come to the front */
+static bool saving; /* it has to if the save since save_ms goes on */
 
 static bool working(uint8_t phase) {
 	return phase != STORAGED_USB_OFF && phase != STORAGED_USB_DISCONNECTED;
@@ -35,12 +38,20 @@ static bool store_busy(void) {
 	return fw89_store_job_get(name, sizeof(name), &percent, &step) == 1;
 }
 
+static void failed(void) {
+	struct bus_msg names;
+	char text[320];
+	int n = bus_call(sdk_port_bus(), BUS_EP_STORAGED, STORAGED_REQ_USB_UNSAVED, NULL, 0, &names, 200);
+	snprintf(text, sizeof(text), "%s%s", ui_tr("usb.failed"), n > 0 && !names.h.status ? (char *)names.data : "");
+	fw89_error_show(text);
+}
+
 static void take(const struct bus_msg *m) {
 	struct storaged_usb_status old = usb;
 	memcpy(&usb, m->data, sizeof(usb));
 	heard_ms = ui_ms();
 	if (usb.failures != old.failures)
-		fw89_error_show(ui_tr("usb.failed"));
+		failed();
 	else if (usb.twice != old.twice)
 		ui_notice_show(ui_tr("usb.twice_title"), ui_tr("usb.twice"));
 	if (usb.busy != old.busy)
@@ -50,19 +61,21 @@ static void take(const struct bus_msg *m) {
 	                (usb.phase == STORAGED_USB_ADB || usb.phase == STORAGED_USB_DISCONNECTED));
 	/* A save of nothing but the PC's own bookkeeping is over at once. */
 	bool saves = usb.phase == STORAGED_USB_SAVING && usb.writes && !(old.phase == usb.phase && old.writes);
-	show = (show || began || saves) && usb.phase != STORAGED_USB_OFF;
+	if (saves)
+		save_ms = heard_ms;
+	saving = (saving || saves) && usb.phase == STORAGED_USB_SAVING;
+	show = (show || began) && usb.phase != STORAGED_USB_OFF;
 	if (usb.phase == old.phase)
 		return;
 	ui_status.usb = working(usb.phase);
 	fw89_app *app = ui_app_running(APP);
 	if (app)
 		ui_app_pin(app, usb.phase != STORAGED_USB_OFF);
-	if (usb.phase == STORAGED_USB_OFF) {
-		if (app)
-			ui_app_end(app);
-		if (old.phase == STORAGED_USB_SAVING && old.writes && usb.failures == old.failures && !ui_error_shown())
-			ui_toast_show(ui_tr("usb.saved"), FW89_ICON_CHECK_CIRCLE);
-	}
+	if (usb.phase == STORAGED_USB_OFF && app)
+		ui_app_end(app);
+	if (old.phase == STORAGED_USB_SAVING && old.writes && usb.failures == old.failures && !ui_error_shown() &&
+	        (usb.phase == STORAGED_USB_OFF || !app || ui_front()->app != app))
+		ui_toast_show(ui_tr("usb.saved"), FW89_ICON_CHECK_CIRCLE);
 	ui_status_changed();
 }
 
@@ -74,10 +87,14 @@ void ui_usb_in(const struct bus_msg *m) {
 uint32_t ui_usb_tick(void) {
 	if (UI_SHELL_ONLY)
 		return UI_TICK_NONE;
+	if (saving && ui_ms() - save_ms >= SHORT_SAVE_MS) {
+		saving = false;
+		show = true;
+	}
 	/* The progress of a change to the apps stays in front. */
 	if (show && !store_busy()) {
 		show = false;
-		if (fw89_app_start(APP, NULL) == 0)
+		if (ui_app_launch(APP, NULL, false) == 0)
 			ui_app_pin(ui_app_running(APP), usb.phase != STORAGED_USB_OFF);
 	}
 	if (usb.phase == STORAGED_USB_OFF || !sdk_port_bus())
@@ -90,7 +107,8 @@ uint32_t ui_usb_tick(void) {
 		                (int)sizeof(usb) && reply.h.status == 0)
 			take(&reply);
 	}
-	return ui_tick_min(wait - (ui_ms() - heard_ms), show ? 1000u : UI_TICK_NONE);
+	uint32_t next = show ? 1000u : saving ? SHORT_SAVE_MS - (ui_ms() - save_ms) : UI_TICK_NONE;
+	return ui_tick_min(wait - (ui_ms() - heard_ms), next);
 }
 
 void fw89_usb_get(struct fw89_usb *out) {

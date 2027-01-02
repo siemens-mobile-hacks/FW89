@@ -504,6 +504,10 @@ static void *request_thread(void *arg) {
 			struct storaged_usb_status usb;
 			storaged_usb_get(&usb);
 			bus_reply(g_bus, &msg, 0, &usb, sizeof(usb));
+		} else if (msg.h.type == STORAGED_REQ_USB_UNSAVED) {
+			char names[STORAGED_USB_NAMES];
+			storaged_usb_unsaved(names);
+			bus_reply(g_bus, &msg, 0, names, sizeof(names));
 		} else if (msg.h.type == STORAGED_REQ_USB_ACTION) {
 			bus_reply(g_bus, &msg, storaged_usb_action(msg.data[0]), NULL, 0);
 #endif

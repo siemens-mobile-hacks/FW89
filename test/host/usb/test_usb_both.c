@@ -549,6 +549,7 @@ static void left_out(void) {
 	write_pc(deep, "deep");
 	write_pc("last.txt", "last");
 	save_part();
+	assert(!strncmp(usb_work.left_out + 1, name + 1, 50) && !strcmp(usb_work.left_out + 51, "…"));
 	is("/data/first.txt", "first");
 	is("/data/a.txt", "new a");
 	is("/data/last.txt", "last");
@@ -895,6 +896,39 @@ static void old_backups(void) {
 	is("/data/a.txt", "new a");
 }
 
+#define FULL_ROOT "/data"
+#include "full.h"
+
+static unsigned free_kib(void) {
+	struct statfs st;
+	assert(!statfs("/data", &st));
+	return st.f_bfree * (st.f_bsize / 1024);
+}
+
+static void full_volume(void) {
+	static uint8_t bytes[10 * 1024];
+	volume_mount(true);
+	for (unsigned want = 3000; want > 150; want -= want > 450 ? 2550 : 50) {
+		phone = true;
+		int fd = open("/data/fill.bin", O_WRONLY | O_CREAT | O_APPEND, 0666);
+		assert(fd >= 0);
+		while (free_kib() > want)
+			assert(write(fd, bytes, sizeof(bytes)) == sizeof(bytes));
+		assert(!close(fd));
+		phone = false;
+		unsigned kib = free_kib();
+		for (unsigned files = 1; files <= 16; files *= 4) {
+			open_disk();
+			unsigned told = full_write(files, false);
+			assert(told <= (kib - 128) * 1024 && told + 2048 > (kib - 128) * 1024);
+			do_save();
+			disconnect();
+			full_check(files);
+			volume_mount(false);
+		}
+	}
+}
+
 int main(int argc, char *argv[]) {
 	unsigned sessions = argc > 1 ? (unsigned)atoi(argv[1]) : 100;
 	if (argc > 2)
@@ -906,6 +940,7 @@ int main(int argc, char *argv[]) {
 	cuts();
 	protected_files();
 	old_backups();
+	full_volume();
 	volume_mount(true);
 	fuzz = true;
 	for (unsigned s = 0; s < sessions; s++) {

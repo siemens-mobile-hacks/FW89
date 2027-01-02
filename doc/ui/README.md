@@ -635,8 +635,10 @@ does. On hold the tones wait; when the call ends the rest is dropped.
 ### USB drive
 
 `apps/usb` comes to the front by itself when a PC starts using the phone as a drive, and again when
-there are files to save. *Hide* (or END) leaves it, the switcher has it with its state under the
-name, and `#` there doesn't close it while it works. Goldens `usb-*` (`test/ui/usb.walk`).
+a save of files takes longer than 1 s; a shorter one is only the toast *USB: files saved*. *Hide* (or END) leaves it,
+the switcher has it with its state under the name, and `#` there doesn't close it while it works. When it
+closes, what was in front before is there again: the app, its screen or the menu. Goldens `usb-*`
+(`test/ui/usb.walk`).
 
 - **ADB** and **Disk sharing** stay available while *Preparing files* shows the count and progress
   below them. Turning off **Disk sharing** stops the scan and keeps the ADB setting.
@@ -651,7 +653,7 @@ name, and `#` there doesn't close it while it works. Goldens `usb-*` (`test/ui/u
   With ADB also off the cable supplies power only.
 
 It closes by itself when the cable is out and all is saved. A save that lost something is an error
-dialog, and a file changed on both sides is one titled *Two versions* (`ui_notice_show()`). Switching off
+dialog with the files' names, as many as fit in two or three lines, and a file changed on both sides is one titled *Two versions* (`ui_notice_show()`). Switching off
 or restarting waits for the save, up to three minutes.
 
 ### Receiving files

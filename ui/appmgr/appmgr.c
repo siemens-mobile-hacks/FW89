@@ -1043,14 +1043,15 @@ int fw89_app_start(const char *id, const char *arg) {
 	sw_close();
 	came_over(a);
 	int err = open_app(a, NULL);
-	if (!err && arg && a->def->open) {
+	bool open = !err && arg && a->def->open;
+	if (open) {
 		page_next = page;
 		a->def->open(a, arg);
 		page_next = false;
-		/* A running app may show it on a screen that it already has. */
-		if (a->running && a->top && opening != a)
-			a->top->ret = opening;
 	}
+	/* A running app may show it on a screen that it already has. A pinned one comes again by itself. */
+	if (!err && (open || a->pinned) && a->running && a->top && opening != a)
+		a->top->ret = opening;
 	opening = outer;
 	show_front();
 	return err;
@@ -1067,8 +1068,10 @@ int ui_app_launch(const char *id, const char *arg, bool page) {
 			first = first->below;
 		drop_screens(a, a->top, first);
 	}
-	if (!arg && !fg)
+	if (!arg && !fg) {
+		sw_close();
 		return user_open(a);
+	}
 	launch_page = page;
 	int err = fw89_app_start(id, arg);
 	launch_page = false;
