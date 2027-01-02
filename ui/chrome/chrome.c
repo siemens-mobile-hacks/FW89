@@ -500,6 +500,9 @@ void ui_statusbar_update(lv_obj_t *bar) {
 	                          ? ui_label(bar, UI_T_CAPTION, UI_C_STATUSBAR_FOREGROUND_MUTED, "")
 	                          : NULL;
 	used += signal_width();
+	bool call = ui_call_connected();
+	if (call)
+		ui_icon(bar, FW89_ICON_DEVICE_MOBILE, UI_IS_STATUS, UI_C_ACCENT_SECONDARY);
 	if (bt_icon) {
 		bluetooth_symbol(bar, px);
 		used += px;
@@ -527,7 +530,7 @@ void ui_statusbar_update(lv_obj_t *bar) {
 	if (ui_status.card)
 		ui_icon(bar, FW89_ICON_SIM_CARD | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 	used += ui_icon_art_px(UI_IS_STATUS) *
-	        ((ui_status.playing >= 0) + ui_status.locked + ui_status.card + ui_status.usb +
+	        (call + (ui_status.playing >= 0) + ui_status.locked + ui_status.card + ui_status.usb +
 	         ui_status.voicemail + message + alarm + (profile != FW89_ICON_NONE));
 	if (battery_shown()) {
 		/* What the others leave it; a network's name gives way. */

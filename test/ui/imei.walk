@@ -50,3 +50,16 @@ expect about/about
 shot about-ru
 key soft_right
 expect home
+# Over a held call: in front, and Back leads to the call.
+cfg lang=en
+svc telephony
+status number=1001 call=active callms=5000
+status number=1001 call=held
+key star
+key hash
+key 0
+key 6
+key hash
+expect about/about
+key soft_right
+expect call

@@ -22,7 +22,7 @@
 /* --- What is on its way to the SIM ---------------------------------------------------------- */
 
 static fw89_app *app;
-static fw89_screen *codes, *fixed; /* while they are open */
+static fw89_screen *page, *codes, *fixed; /* while they are open */
 static int late;
 
 static struct {
@@ -42,6 +42,8 @@ static struct {
 } ask;
 
 static void refresh(void) {
+	if (page)
+		fw89_list_refresh_visible_rows(page);
 	if (codes)
 		fw89_list_refresh_visible_rows(codes);
 	if (fixed)
@@ -62,7 +64,10 @@ static void too_late(void *ctx) {
 	refresh();
 }
 
+static void close_prompts(void *ctx);
+
 static void answered(void) {
+	close_prompts(NULL); /* before a question covers them */
 	fw89_timer_stop(late);
 	late = 0;
 	code_op = -1;
@@ -373,8 +378,7 @@ static void send_fdn(const char *pin2) {
 static bool name_typed(fw89_screen *s, const char *text, const char **why, void *context) {
 	(void)context;
 	(void)s;
-	/* The number stands in the field of an entry without a name: Done works in it at once. */
-	snprintf(fdn.name, sizeof(fdn.name), "%s", strcmp(text, fdn.number) ? text : "");
+	snprintf(fdn.name, sizeof(fdn.name), "%s", text);
 	int err = busy() ? -EBUSY : fdn_request(NULL);
 	if (err) {
 		*why = fw89_tr(fdn_refusal(err));
@@ -395,8 +399,9 @@ static bool number_typed(fw89_screen *s, const char *text, const char **why, voi
 	snprintf(fdn.number, sizeof(fdn.number), "%s", text);
 	ask.screens[0] = s;
 	ask.step = 1;
-	struct fw89_editor_definition def = {.title = fw89_tr("phone.fixed_name"),
-	        .text = fdn.name[0] ? fdn.name : fdn.number,
+	struct fw89_editor_definition def = {.kind = FW89_EDITOR_TEXT | FW89_EDITOR_OPTIONAL,
+	        .title = fw89_tr("phone.fixed_name"),
+	        .text = fdn.name,
 	        .max_characters = FW89_FDN_NAME / 2, .done = name_typed};
 	fw89_editor_push(app, &def, NULL);
 	return true; /* stays below for Back */
@@ -622,13 +627,9 @@ static void fdn_answered(int result, unsigned tries) {
 void phone_event(const struct fw89_event *ev) {
 	if (ev->type == FW89_EVENT_NETWORK) {
 		network_changed();
-		if (!codes && !fixed)
-			return;
-		if (codes)
-			fw89_list_refresh_visible_rows(codes);
-		return;
+		refresh();
 	}
-	}
+}
 
 void phone_sim_event(const struct fw89_system_event *ev, void *ctx) {
 	(void)ctx;
@@ -639,29 +640,46 @@ void phone_sim_event(const struct fw89_system_event *ev, void *ctx) {
 		code_answered(op, ev->result, ev->tries_left);
 	else if (op > FW89_SIM_PIN_OFF && fdn.waiting)
 		fdn_answered(ev->result, ev->tries_left);
-	if (codes)
-		fw89_list_refresh_visible_rows(codes);
+	refresh();
 }
 
 /* --- The page ------------------------------------------------------------------------------- */
 
 enum { P_NETWORK, P_ACCESS, P_ANSWER, P_CODES, P_FIXED, P_COUNT };
 
-static fw89_screen *page;
-
 const char *phone_summary(void) {
 	static char name[FW89_NETWORK_NAME], provider[FW89_NETWORK_NAME];
 	struct fw89_status st;
+	struct fw89_sim_lock l;
 	fw89_status_get(&st);
-	if (st.registration == FW89_REG_OFF)
+	if (st.registration == FW89_REG_RADIO_OFF)
 		return fw89_tr("phone.off");
+	if (st.registration == FW89_REG_OFF)
+		return fw89_tr(fw89_sim_get_lock_state(&l) == -ENETDOWN ? "phone.off" : "phone.no_sim");
 	return !fw89_network_name(name, provider) && name[0] ? name : fw89_tr("phone.no_network");
+}
+
+static const char *fixed_state(void) {
+	struct fw89_sim_lock l;
+	switch (lock_state(&l)) {
+	case 0:
+		return l.fdn < 0 ? "settings.unknown" : l.fdn ? "phone.on" : "phone.is_off";
+	case -ENOTSUP:
+		return "phone.is_off";
+	case -EBUSY:
+		return "ui.simcode_pin_first";
+	case -ENETDOWN:
+		return "phone.off";
+	case -ENODEV:
+		return "phone.no_sim";
+	default:
+		return "settings.unknown";
+	}
 }
 
 static void page_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static const char *const labels[] = {"phone.network", "phone.access_point",
 	        "phone.auto_answer", "phone.codes", "phone.fixed"};
-	struct fw89_sim_lock l;
 	(void)s;
 	r->kind = FW89_ROW_DOUBLE;
 	r->tail = FW89_ROW_TAIL_ARROW;
@@ -684,7 +702,7 @@ static void page_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->second_line = fw89_tr("phone.codes_sub");
 		break;
 	default:
-		r->second_line = fw89_tr(!fw89_sim_get_lock_state(&l) && l.fdn == 1 ? "phone.on" : "phone.is_off");
+		r->second_line = fw89_tr(fixed_state());
 		break;
 	}
 }

@@ -13,8 +13,10 @@
 #include <fw89/system/jars.h>
 #include <fw89/system/target_pick.h>
 
+#include "ui/core.h"
 
 #define QUERY_MAX 16
+#define PIN_ITEM  "pin" /* the search's own, no target: the SIM's PIN, while it asks for it */
 
 struct root {
 	struct target_pick def;
@@ -190,7 +192,10 @@ static void activate(fw89_screen *s, unsigned i) {
 	struct list *l = fw89_screen_data(s);
 	const struct item *it = item_at(l, i);
 	if (!l->root) {
-		if (it) {
+		if (it && !strcmp(it->id, PIN_ITEM)) {
+			if (ui_status.registration == FW89_REG_PIN_REQUIRED)
+				ui_sysmodal_show(UI_SYS_PIN, 0);
+		} else if (it) {
 			struct fw89_target t = {0};
 			snprintf(t.id, sizeof(t.id), "%s", it->id);
 			snprintf(t.name, sizeof(t.name), "%s", it->name);
@@ -316,6 +321,9 @@ void target_search(fw89_app *app) {
 	struct list *l = calloc(1, sizeof(*l));
 	if (!l)
 		return;
+	if (ui_status.registration == FW89_REG_PIN_REQUIRED)
+		add(l, PIN_ITEM, fw89_tr(ui_pin_blocked() ? "ui.puk_title" : "ui.pin_title"), NULL,
+		        FW89_ICON_SIM_CARD, false);
 	add_apps(l);
 	add_pages(l);
 	search(l);

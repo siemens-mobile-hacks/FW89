@@ -112,10 +112,11 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
     the idle screen too, and a second press goes to the idle screen.
   - Held: back one screen, like the right softkey (Cancel in dialogs, close in options sheets; in the
     editor back without saving).
-- **END, whatever it is set to:** in a call it rejects or hangs up ([Calls](#calls)), and held it goes
-  to the idle screen behind the call. In the switcher a short press goes to the idle screen, held it
-  closes the switcher. Held on the idle screen it switches the phone off, and held on a phone that is
-  off it switches it on. While the keypad is locked, holding it does nothing.
+- **END, whatever it is set to:** in a call it rejects or hangs up ([Calls](#calls)), also on the idle
+  screen that the switcher put in front of one, and held it goes to the idle screen behind the call.
+  In the switcher a short press goes to the idle screen, held it closes the switcher. Held on the
+  idle screen it switches the phone off, and held on a phone that is off it switches it on. While the
+  keypad is locked, holding it does nothing.
 - **No `C` key:** Siemens phones have none, so nothing in the UI depends on one.
 - **Running apps (D20):** see [Running apps and the switcher](#running-apps-and-the-switcher).
 - **The other keys that work on every screen** (the switcher's, music, play/pause, camera and volume keys)
@@ -127,8 +128,9 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
 - **Keypad lock:** hold `#` on the idle screen, or the automatic lock, or closing the slider; see
   [Keypad lock](#keypad-lock).
 - **Lists:** wrap around at both ends; scroll by whole rows; a 2–3 px scroll bar on the right and a
-  position counter (`3/10`) in the header when the list is longer than the screen. Rows of an open list
-  that show the time follow each minute, keeping the focus and the scroll place. Digits 1–9 open
+  position counter (`3/10`) in the header when the list is longer than the screen. On the small screens a
+  title that doesn't fit beside it is set smaller, and beside a badge too the counter gives way to it.
+  Rows of an open list that show the time follow each minute, keeping the focus and the scroll place. Digits 1–9 open
   rows directly in Library, Settings, Developer, Other and the Keyboard pages. A row may lead with a picture
   instead of an icon (`fw89_row.image`: a game's icon in Apps): fitted to the cover thumb's square
   (22/36 px; 18/30 px in a one-line row, `FW89_SIZE_ROW_IMAGE`) on a raised tile, a picture up to half that size grown by whole pixels; the rows
@@ -464,7 +466,8 @@ records in its Exif the phone ("Siemens EL71"), FW89's version and when it was t
 phone's time zone; a BMP records nothing.
 
 **Other → Search** or **Options → Search** lists applications and Settings pages together.
-Type the digits of a word as in Contacts. Clear removes one digit. Centre opens the result.
+Type the digits of a word as in Contacts. Clear removes one digit. Centre opens the result. While the
+SIM asks for its PIN, *Enter PIN* is found too.
 
 **Options → New folder** assigns a named folder to the selected place. Open it and choose
 **Add shortcut** to use the existing target picker. The left softkey removes the selected
@@ -538,8 +541,8 @@ or a settings page opens, and Back returns to the idle screen. A key without a t
 [picker](#targets) for it; choosing assigns the key, a toast names it, and nothing is called or
 opened. Holding 0 still enters +.
 
-Held as the first digit of an empty dialler that was opened with Send, a digit calls its number, or
-opens the picker if it has none.
+Held as the first digit of a dialler whose number was cleared, a digit calls its number, or
+opens the picker if it has none (not while a call is on hold).
 A digit of an app or a page stays typed there, as the dialler is for numbers, and a toast says
 where it works. A long press after another digit leaves the typed number alone.
 
@@ -1213,8 +1216,9 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
   small screen leaves out `0` and `1` there. The 130 × 130 screen has room for four keys: among letters
   without a T9 word it leaves out the held ones, and while candidates or a key's letters show, the
   alphabet and the counter are hidden.
-- *Softkeys:* Done, the check icon, and on the right *Clear*, *Cancel* while the cursor is at the start
-  of the text (it leaves without a change; not in a prose editor), or *Back* when the field is empty.
+- *Softkeys:* Done (*Cancel* in a field that began empty and still is, unless it may stay so, as the name
+  in the SIM's fixed dialling), the check icon, and on the right *Clear*, *Cancel* while the cursor is at
+  the start of the text (it leaves without a change; not in a prose editor), or *Back* when the field is empty.
 - *Keys:*
   - 2–9: letters. A press within 1 s cycles to the next one; a pause or another key commits.
   - 0: the punctuation `.,?!'"0+-()@/:_`. 1: space, newline (prose only), `1`. Hold a digit key: the
@@ -1222,7 +1226,7 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
   - `#`: abc → Abc → 123, with the T9 modes between them where there is T9. `Abc` is one capital, also in
     the middle of a sentence; `#` straight after a capital is `ABC`. Hold `#`: the list of modes.
   - A contact's name (`fw89_name_push`) starts every word with a capital, also after a hyphen or a full
-    stop, as on the stock; the other fields only a sentence.
+    stop, as on the stock; the access point's name and user none; the other fields only a sentence.
   - A held key acts only if it was pressed in the editor: the key that closed a menu or a call does
     nothing more until its next press.
   - `*`: the symbol table. Hold `*`: Options, with *Input language*: *Automatic* (the interface's),
@@ -1536,6 +1540,8 @@ From left to right:
   the same: its operator line reads *Network search* on a camp it may not register on, never the
   cell's name (stock EL71 v45 in the emulator, a forbidden network);
 - the CPU and free RAM readings enabled under Settings › Appearance › Status bar (below);
+- a phone (`device-mobile`) in the accent colour while a call runs or is held, in front or behind another
+  screen;
 - the Bluetooth symbol while Bluetooth is on, in the accent colour while a device is connected;
 - the USB symbol while a PC uses the phone as a drive, until everything is saved (below);
 - play or pause while something is queued;
@@ -1638,7 +1644,8 @@ Settings → SIM and network, `test/ui/phone.walk` (goldens `phone-*`, on the st
   on a network connects to it (*Connecting to …*). *Cancel* goes back to the network that the phone had,
   and so do END during the search or its list and three minutes without a choice. END while connecting
   lets it go on. The search and the list also go on while a call or a notice covers them and while
-  another app is in front.
+  another app is in front. Without a SIM, or before its PIN is entered, an error says so and nothing is
+  searched.
 - **How it ended** is told over any screen, as it may come after Settings was left
   (`ui/appmgr/network.c`): a toast *Connected to …*, or an error that says what went wrong (nothing
   found, can't be reached, does not accept this SIM, a call is on, no SIM) and what the phone does now:
@@ -1654,7 +1661,7 @@ Settings → SIM and network, `test/ui/phone.walk` (goldens `phone-*`, on the st
   not, and *Add number*. Options: *Edit*, *Delete*, *Add number*. The SIM is asked without PIN2 first,
   because it remembers a right one until it is reset; it costs no try. If it wants PIN2 the phone asks for
   it, and after a wrong one again, with what was entered kept. Switching it on with an empty list warns
-  that only emergency calls will be possible.
+  that only emergency calls will be possible. Whether it is on is known only after the PIN.
 
 ### SIM PIN
 
@@ -1670,7 +1677,7 @@ type, centred: `*`, `**`, …, up to eight), then a message line in the secondar
 - **OK** (left softkey, or the centre key) sends the PIN; with fewer than four digits the message
   reads *At least 4 digits.*
 - While the card checks: *Checking…*, and OK is hidden (Cancel stays).
-- A wrong PIN: the field clears and the message reads *2 tries left* in the danger colour (the
+- A wrong PIN: the field clears and the message reads *Wrong PIN. 2 tries left.* in the danger colour (the
   card's own count, from its STATUS; *Wrong PIN.* when it gives none). A card that already lost
   tries says so before the first digit. A card that did not answer may have counted
   the PIN: *The SIM did not answer. 2 tries left.*, read from the card again, or *The tries left are
@@ -1719,7 +1726,9 @@ Two screens, both system screens without a header, so the number gets the whole 
   phone answers the waiting caller. When one party is held, Swap requests
   a hold of the active party followed by retrieval of the other. Ending
   the active call leaves the other on hold. Use Resume to return to it.
-  The time is that of the party shown.
+  The time is that of the party shown; a line above it says who is on hold.
+- **Hold, Swap and Resume** wait for the network. Without its consent within 5 s a toast says that it
+  didn't work, and the calls stay as they are. The stack doesn't report a refusal.
 - **A second number:** while the only call is on hold, its screen says how to call another. A digit,
   `*` or `#` opens the dialler with it, Down opens Contacts and the Send key the
   [dialled calls](#call-lists), over whatever app the call covers. Leaving them without calling leads
@@ -1727,7 +1736,8 @@ Two screens, both system screens without a header, so the number gets the whole 
   shows *Calling…* and *Ringing…* with *First call on hold*, and End gives it up. Once it is
   answered, Swap, joining and End work as with a waiting caller. When it can't be reached the held
   call is in front again with the reason (*Busy.*), without one with *Call ended*. While a call is
-  active the digits are its tones: hold it first (`test/ui/second-call.walk`).
+  active the digits are its tones: hold it first. A number dialled from elsewhere meanwhile is refused
+  with *Put the call on hold first.* (`test/ui/second-call.walk`).
 - **Answer automatically** ([SIM and network](#sim-and-network), off at first): a call is answered after
   11 s of ringing when a wired headset is plugged in at that moment. Not a second caller, not with a
   Bluetooth headset, and not in a profile whose ring tone is off, as the
@@ -1748,9 +1758,11 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **Starting a call:** a digit or `*` typed on the idle screen opens the dialler with it; the Send
   key opens the [dialled calls](#call-lists). Hold the first 0 for an international + prefix. **Call** (left softkey, centre
   or Send) dials the number; the softkeys are *Clear* while there is a number and *Back* when there
-  is none, and END held clears a digit or goes back; END closes the dialler and drops the number, as
-  it goes to the idle screen. Without a network the dial is refused at once with an error over the
-  dialler, the number kept: camped without a registration, *Not registered with the network.
+  is none, *Clear* held empties the number, and END held clears a digit or goes back; END closes the
+  dialler and drops the number, as it goes to the idle screen. Signs without a digit are no number: there
+  is no *Call* yet. A number half typed when a call comes is still there after it. Without a
+  network the dial is refused at once with an error over the dialler, the number kept: without a SIM,
+  *No SIM card.*; camped without a registration, *Not registered with the network.
   Emergency calls only.*, or *GSM transmit is off, so the phone can't register.* when the session
   may not transmit (as in RAM boot, D38); searching, the stack off or `fw89 radio off`, *No
   network.* (the stock says *Netw. blocked* on a forbidden network). Emergency numbers still go out
@@ -1786,7 +1798,7 @@ Two screens, both system screens without a header, so the number gets the whole 
   `test/emu/sim_code_test.py`).
 - **`*#06#`** (the GSM code for the IMEI) opens About as soon as its last `#` is typed, without
   Call, in every build (no network needed); the dialler closes and drops the code, so Back from
-  About leads to the idle screen and the next digit starts a new number
+  About leads to the idle screen, or to the call held meanwhile, and the next digit starts a new number
   (`test/ui/imei.walk`, `test/emu/imei_test.py`).
 - The **call screen** comes in front of whatever ran, apps included, when a call is dialled,
   rings in, or connects, and stays until the call is over and the user is done with it.
@@ -1807,7 +1819,9 @@ Two screens, both system screens without a header, so the number gets the whole 
     except while the phone rings, but the keys are the call's.
   - **Ended:** *Call ended* and, when the network said why, the cause (*Busy.*, *No answer.*,
     *Number not in use.*, …); the time is the call's length if it connected. *Done* (right
-    softkey, centre or END) closes the screen, back on the idle screen (not in the dialler).
+    softkey, centre or END) closes the screen, back to what it covered (not to the number called). With the
+    idle screen or a number half typed behind it, a digit, `*` or `#` closes it and goes on there, and
+    Send opens the dialled calls of the idle screen (`test/ui/call-keys.walk`).
   - **Missed:** a call that ended before it was answered or rejected closes the screen, back to what
     it covered, and leaves the notice *Missed call* until the user has read it: the caller's name
     and number, the time and the date, and with several calls how many (the last caller's name and

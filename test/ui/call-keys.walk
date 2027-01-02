@@ -1,0 +1,149 @@
+# SPDX-License-Identifier: MIT
+#
+# The keys around a call (doc/ui/README.md, "Calls"): the idle screen with a call behind it, a number
+# half typed when a call comes, the keys of "Call ended", and what the network refuses. Host only
+# (ctest ui.call_keys.<board>; shots goldens/<board>/call-keys-NAME.png).
+svc contacts
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+
+# A call behind the idle screen: its symbol, and END hangs up instead of opening the Phone menu.
+type 5550100
+key send
+saw dial 5550100
+status number=5550100 call=active callms=65000
+key app_switcher
+expect switcher
+key end
+expect home
+shot behind
+# Another number needs the first call held.
+key 7
+expect dial
+svc telephony refuse EBUSY
+key send
+saw dial 7
+expect dial+error
+text @ui.call_hold_first
+key center
+svc telephony refuse 0
+key end
+expect home
+key end
+saw hangup
+status call=ended
+saw clear
+status call=none
+expect home+toast
+shot after
+key end
+expect home+sheet
+key end
+
+# A number half typed is still there after a call that was answered, and after one rejected.
+type 555
+status number=1001 call=incoming
+key center
+saw answer
+status number=1001 call=active callms=5000
+key end
+saw hangup
+status call=ended
+key end
+saw clear
+status call=none
+expect dial
+key 1
+status number=1001 call=incoming
+key soft_right
+saw reject
+status call=ended
+key 0
+saw clear
+status call=none
+expect dial
+key send
+saw dial 55510
+status number=55510 call=dialing
+status call=ended cause=17
+expect call
+# "Call ended": a digit starts the next number, Send opens the dialled calls.
+key 4
+saw clear
+status call=none
+expect dial
+key send
+saw dial 4
+status number=4 cause=0 call=dialing
+status call=ended
+key send
+saw clear
+status call=none
+expect calls/calls
+key end
+
+# Signs alone are no number; Clear held empties it.
+key 0:long
+expect dial
+key send
+expect dial
+type 123
+key soft_right:long
+expect dial
+text @ui.dial_hint
+key soft_right
+expect home
+
+# The network lets the call not be held, and says nothing of it.
+status number=1001 call=active callms=5000
+key soft_left
+saw hold
+wait 4000
+expect call
+wait 1500
+expect call+toast
+text @ui.call_hold_failed
+wait 4000
+key soft_left
+saw hold
+status number=1001 call=held
+wait 6000
+expect call
+key soft_left
+saw retrieve
+wait 5500
+expect call+toast
+text @ui.call_resume_failed
+
+# Over a held call a digit without a number stays a digit.
+key 4:long
+expect dial+toast
+key soft_right
+key soft_right
+expect call
+# Two calls: who is on hold.
+key 2
+key send
+saw dial 2
+status number=2 call=dialing-held
+status number=2 call=two
+shot two
+key end
+saw hangup
+status number=1001 call=held
+key end
+saw hangup
+status call=ended
+key end
+saw clear
+status call=none
+
+# Without a SIM.
+status registration=off
+svc telephony refuse ENETUNREACH
+type 5550100
+key send
+saw dial 5550100
+expect dial+error
+text @ui.simcode_no_sim

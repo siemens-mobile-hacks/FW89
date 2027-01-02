@@ -380,6 +380,7 @@ type 1234
 key center
 saw pin
 pin wrong 1
+text Wrong PIN. 1 try left.
 shot pin-one-left
 key soft_right
 expect home

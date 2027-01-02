@@ -122,7 +122,7 @@ static const char *pin_message(void) {
 			return ui_tr(puk ? "ui.puk_short" : "ui.pin_short");
 		case PIN_WRONG:
 			if (tries > 0)
-				return ui_trn(puk ? "ui.puk_wrong_tries" : "ui.pin_tries", tries, buf, sizeof(buf));
+				return ui_trn(puk ? "ui.puk_wrong_tries" : "ui.simcode_pin_tries", tries, buf, sizeof(buf));
 			return ui_tr(puk ? "ui.puk_wrong" : "ui.pin_wrong");
 		case PIN_FAILED:
 			if (tries > 0)

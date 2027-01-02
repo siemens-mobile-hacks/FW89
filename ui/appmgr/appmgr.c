@@ -1072,7 +1072,8 @@ int ui_app_launch(const char *id, const char *arg, bool page) {
 	launch_page = page;
 	int err = fw89_app_start(id, arg);
 	launch_page = false;
-	menu_open = menu;
+	if (a->def != &phone_menu) /* which is on the idle screen: the menu is closed */
+		menu_open = menu;
 	show_front();
 	return err;
 }
@@ -2926,6 +2927,8 @@ static void end_press(const struct fw89_key *k) {
 			go_idle();
 	} else if (sw_open) {
 		go_idle();
+	} else if (idle_bare() && ui_call_connected()) {
+		ui_call_key(k); /* as on its screen */
 	} else {
 		run_action(act, &t);
 	}
