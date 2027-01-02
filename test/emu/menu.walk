@@ -35,7 +35,12 @@ sleep 4
 key center
 expect menu
 key 9
-key center
+expect gallery/gallery
+key soft_right
+expect menu
+key soft_left
+expect menu+sheet
+key center                      # Change
 expect shortcuts/target
 key 1
 expect shortcuts/targets
@@ -220,7 +225,7 @@ expect shortcuts/target
 key soft_right
 expect home
 
-# The same action on a held digit and an empty tile, kept across a restart.
+# The same action on a held digit and a tile, kept across a restart.
 key 8:long
 expect shortcuts/target
 key 2
@@ -236,7 +241,12 @@ key center
 sleep 3
 key center
 key 9
-key center
+expect gallery/gallery
+key soft_right
+expect menu
+key soft_left
+expect menu+sheet
+key center                      # Change
 expect shortcuts/target
 key 1
 expect shortcuts/targets

@@ -159,7 +159,7 @@ static void menu(void) {
 	const char *id, *name;
 	bool own;
 
-	CHECK(place_is(0, "app:contacts", false) && place_is(8, "", false));
+	CHECK(place_is(0, "app:contacts", false) && place_is(8, "app:gallery", false));
 	CHECK(place_is(FW89_MENU_OTHER, "", false) && place_is(FW89_PLACES, "", false));
 	CHECK(set(FW89_MENU_OTHER, "app:music", "") == -EINVAL);
 	CHECK(set(FW89_PLACES, "app:music", "") == -EINVAL);
@@ -186,7 +186,7 @@ static void menu(void) {
 	/* A damaged file: the defaults, and it can be written again. */
 	write_file("mainmenu/layout", "FWT1damaged", 11);
 	menu_store_forget();
-	CHECK(place_is(8, "", false) && place_is(1, "app:developer", false));
+	CHECK(place_is(8, "app:gallery", false) && place_is(1, "app:developer", false));
 	CHECK(!set(2, "set:display/theme", "Theme"));
 	menu_store_forget();
 	CHECK(place_is(2, "set:display/theme", true));
@@ -220,7 +220,7 @@ static void softkeys(void) {
 
 	CHECK(!reset_menu());
 	menu_store_forget();
-	CHECK(place_is(8, "", false) && place_is(LEFT, "java:/data/Java/duel.jar", true));
+	CHECK(place_is(8, "app:gallery", false) && place_is(LEFT, "java:/data/Java/duel.jar", true));
 	CHECK(!set(8, "app:alarm", "Alarm clock") && !reset_softkeys());
 	menu_store_forget();
 	CHECK(place_is(LEFT, "app:music", false) && place_is(RIGHT, "app:files", false));

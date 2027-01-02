@@ -383,7 +383,7 @@ the tile. Every place but `*` can be changed; these are the defaults:
 |---|---|---|
 | 1 Contacts | 2 Developer | 3 Agave, the web browser |
 | 4 Camera (where available) | 5 Messages | 6 App store |
-| 7 Apps | 8 Mediaplayer | 9 — |
+| 7 Apps | 8 Mediaplayer | 9 Gallery |
 | * Other | 0 File Explorer | # Settings |
 
 A place whose app the phone doesn't have (Camera on the S68) is empty. The App store is there on every

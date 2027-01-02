@@ -26,7 +26,7 @@
 static const char *const defaults[FW89_PLACES] = {
         "app:contacts", "app:developer", "app:agave",
         "app:camera", "app:messages", "app:market",
-        "app:apps", "app:music", "",
+        "app:apps", "app:music", "app:gallery",
         "", "app:files", "app:settings",
         [FW89_PLACE_SOFT_LEFT] = "app:music", [FW89_PLACE_SOFT_RIGHT] = "app:files",
 };
