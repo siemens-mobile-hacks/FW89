@@ -49,6 +49,10 @@
 /* Eligible for explicit selection as home. Installation alone never activates it. */
 #define FW89_LAUNCHER FW89_MANIFEST_RECORD("launcher=1\0")
 #define FW89_HIDDEN_IN_MENU                       FW89_MANIFEST_RECORD("hidden=1\0")
+/* Declare once per widget, independently of app startup. Size is "small", "large"
+ * or "both". The local id (1-15 lower-case letters, digits, _ or -) is persistent. */
+#define FW89_WIDGET_RECORD(id, size, title) "widget=" id ":" size ":" title "\0"
+#define FW89_WIDGET(id, size, title) FW89_MANIFEST_RECORD(FW89_WIDGET_RECORD(id, size, title))
 #define FW89_EXPORT(symbol)                                                                       \
 	__attribute__((section(".fw89.exports"), used)) static const char FW89_CAT(fw89_export_,    \
 	        symbol)[] = #symbol

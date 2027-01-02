@@ -6,13 +6,15 @@ status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=
 # Missed events counts what waits, and nothing once its notice was read.
 ui app-open settings page:appearance/widgets
 expect settings/idle-widgets
-key down
+key up
 key center
-key 5
+expect settings/widget-pick
+key up
+key center
 expect settings/idle-widgets
-text @extras.missed
 key end
 expect home
+text @extras.missed
 text 0
 status number=1001 call=incoming
 status call=none

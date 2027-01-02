@@ -277,7 +277,7 @@ function(fw89_app_package name version app_title)
 	set(lib_objs)
 	# The image's build conditions the apps test, as their built-in copies see them: a debug
 	# image's test hooks, the SGOLD phones' folders.
-	set(app_defs)
+	set(app_defs -DFW89_WIDGET_PACKAGE=1)
 	if(FW89_DIAGNOSTICS)
 		list(APPEND app_defs -DFW89_DIAGNOSTICS=1)
 	endif()

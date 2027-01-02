@@ -1039,6 +1039,16 @@ inside FW89 is UTF-8, and the fonts cover a broad part of Unicode with rare scri
 flash (`tools/fonts/fonts.toml`). A change of the look is tried in the mockup page and approved by the
 owner before UI code is written. See [ui/README.md](ui/README.md).
 
+### D229. The idle screen takes widget declarations from the installed UI modules
+
+The layout stores a module name, widget ID and row count. The store already records which
+modules are installed and ready. Reading their SDK declarations gives Settings and the idle
+screen the same choices, even before first launch and after an update or removal. The UI
+refreshes its catalogue after a store job. Linked image apps supply the same records directly.
+The phone renders service data such as playback and alarms even when their apps are closed.
+Other apps publish text on the UI thread. Copying it into RAM keeps callbacks and pointers
+out of modules that can be unloaded, and keeps private messages out of the layout file.
+
 ### D20. Navigation: apps keep running, END goes to the idle screen, a switcher as XTask's
 
 - Leaving an app keeps it running. END short: the idle screen from anywhere, nothing closed; on the

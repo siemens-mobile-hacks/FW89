@@ -373,45 +373,238 @@ static const char *switcher_look(bool list) {
 	return fw89_tr(list ? "settings.look_list" : "settings.look_cards");
 }
 
-static const char *slot_title(bool top) {
-	return fw89_tr(top ? "extras.widget_top" : "extras.widget_bottom");
+/* The editor counts a large widget once. Saving expands it to two display rows. */
+struct widget_editor {
+	struct fw89_idle_entry item[FW89_IDLE_ROWS];
+	unsigned count, selected, original;
+	bool moving;
+};
+static struct widget_editor widgets;
+static const char *widget_size(unsigned size) {
+	return fw89_tr(size == 1 ? "extras.widget_small" : "extras.widget_large");
+}
+
+static unsigned widget_used(void) {
+	unsigned used = 0;
+	for (unsigned i = 0; i < widgets.count; i++)
+		if (widgets.item[i].key[0])
+			used += widgets.item[i].size;
+	return used;
 }
 
 static void widget_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
-	r->label = slot_title(i == 0);
-	r->second_line = fw89_idle_widget_name(fw89_idle_get(i == 0));
-	r->tail = FW89_ROW_TAIL_ARROW;
+	const struct fw89_idle_entry *entry = &widgets.item[i];
+	const struct fw89_idle_info *info = fw89_idle_find(entry->key);
+	r->label = fw89_idle_title(info);
+	r->icon = info ? info->icon : FW89_ICON_FOLDER_SIMPLE_PLUS;
+	r->label_scrolls = true;
+	if (info) {
+		r->tail = FW89_ROW_TAIL_VALUE;
+		r->value = widget_size(entry->size);
+	}
+	if (entry->size == 2) {
+		r->kind = FW89_ROW_DOUBLE;
+		r->second_line = fw89_tr("extras.widget_two");
+	}
+	if (widgets.moving && i == widgets.selected)
+		r->icon = FW89_ICON_ARROWS_LEFT_RIGHT;
 }
 
 static void widgets_build(fw89_screen *s) {
-	fw89_screen_set_title(s, fw89_tr("extras.widget"));
-	fw89_screen_set_list(s, 2, FW89_ROW_DOUBLE, widget_row, 0);
+	if (!widgets.moving) {
+		struct fw89_idle_layout layout;
+		fw89_idle_read(&layout);
+		widgets.count = 0;
+		for (unsigned i = 0; i < fw89_idle_capacity(); i++)
+			if (layout.row[i].size)
+				widgets.item[widgets.count++] = layout.row[i];
+	}
+	char badge[16];
+	snprintf(badge, sizeof(badge), "%u/%u", widget_used(), fw89_idle_capacity());
+	fw89_screen_set_title(s, fw89_tr(widgets.moving ? "extras.widget_move" : "extras.widget"));
+	fw89_screen_set_title_badge(s, badge);
+	fw89_screen_set_list(s, widgets.count, FW89_ROW_MIXED, widget_row, 0);
+	if (widgets.selected >= widgets.count)
+		widgets.selected = widgets.count - 1;
+	fw89_list_set_focused_row(s, widgets.selected);
+	fw89_screen_set_softkeys(s, fw89_tr(widgets.moving ? "extras.widget_place" : "mainmenu.move"),
+	        FW89_ICON_CHECK, fw89_tr(widgets.moving ? "ui.cancel" : "ui.back"));
+}
+
+static bool widget_save(const struct widget_editor *edit) {
+	struct fw89_idle_layout layout = {0};
+	unsigned pos = 0;
+	for (unsigned i = 0; i < edit->count; i++) {
+		if (pos >= fw89_idle_capacity())
+			return false;
+		layout.row[pos] = edit->item[i];
+		pos += edit->item[i].size;
+	}
+	int err = fw89_idle_save(&layout);
+	if (err)
+		save_error(err);
+	return !err;
+}
+
+struct widget_choice {
+	uint8_t index, size;
+};
+static struct widget_choice choices[2 * FW89_IDLE_MAX + 1];
+
+static bool widget_fits(unsigned size) {
+	const struct fw89_idle_entry *old = &widgets.item[widgets.selected];
+	return widget_used() + size <= fw89_idle_capacity() + (*old->key ? old->size : 0);
+}
+
+static void widget_choice_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	struct widget_choice choice = choices[i];
+	if (!choice.size) {
+		r->icon = FW89_ICON_TRASH;
+		r->label = fw89_tr("mainmenu.remove");
+		return;
+	}
+	const struct fw89_idle_info *info = fw89_idle_info(choice.index);
+	if (!info)
+		return;
+	r->icon = info->icon;
+	r->label = fw89_idle_title(info);
+	r->label_scrolls = true;
+	r->tail = FW89_ROW_TAIL_VALUE;
+	r->value = widget_size(choice.size);
+	r->dimmed = !widget_fits(choice.size);
+}
+
+static void widget_pick_build(fw89_screen *s) {
+	const struct fw89_idle_entry *current = &widgets.item[widgets.selected];
+	unsigned n = 0, focus = 0;
+	if (*current->key)
+		choices[n++] = (struct widget_choice){0};
+	for (unsigned size = 1; size <= 2; size++) {
+		for (unsigned i = 0; fw89_idle_info(i); i++) {
+			const struct fw89_idle_info *info = fw89_idle_info(i);
+			if (!(info->sizes & size))
+				continue;
+			bool used = false;
+			for (unsigned j = 0; j < widgets.count; j++)
+				if (j != widgets.selected && !strcmp(widgets.item[j].key, info->key))
+					used = true;
+			if (used)
+				continue;
+			if (size == current->size && !strcmp(current->key, info->key))
+				focus = n;
+			choices[n++] = (struct widget_choice){i, size};
+		}
+	}
+	fw89_screen_set_title(s, fw89_tr(*current->key ? "extras.widget_change" : "extras.widget_add"));
+	fw89_screen_set_list(s, n, FW89_ROW_SINGLE, widget_choice_row, focus);
+	fw89_list_enable_digit_shortcuts(s);
 	back_softkeys(s, true);
 }
 
-static void widget_chosen(fw89_screen *s, int index) {
-	if (index < 0)
+static void widget_pick_choose(fw89_screen *s, unsigned i) {
+	struct widget_choice choice = choices[i];
+	if (!widget_fits(choice.size)) {
+		fw89_toast_show(fw89_tr("extras.widget_need"), FW89_ICON_WARNING);
 		return;
-	int ret = fw89_idle_set(fw89_list_focused_row(s) == 0, index);
-	if (ret)
-		save_error(ret);
-	else
-		fw89_list_refresh_visible_rows(s);
+	}
+	struct widget_editor next = widgets;
+	unsigned pos = next.selected;
+	unsigned old = next.item[pos].size;
+	unsigned size = choice.size ? choice.size : 1;
+	if (size > old) {
+		/* Prefer the following gap at equal distance. Never displace another widget. */
+		unsigned gap = next.count;
+		for (unsigned d = 1; d < next.count; d++) {
+			if (pos + d < next.count && !*next.item[pos + d].key)
+				gap = pos + d;
+			else if (d <= pos && !*next.item[pos - d].key)
+				gap = pos - d;
+			if (gap < next.count)
+				break;
+		}
+		if (gap >= next.count)
+			return;
+		next.count--;
+		memmove(next.item + gap, next.item + gap + 1, (next.count - gap) * sizeof(next.item[0]));
+		if (gap < pos)
+			pos--;
+	} else if (size < old) {
+		memmove(next.item + pos + 2, next.item + pos + 1,
+		        (next.count - pos - 1) * sizeof(next.item[0]));
+		next.item[pos + 1] = (struct fw89_idle_entry){.size = 1};
+		next.count++;
+	}
+	next.item[pos] = (struct fw89_idle_entry){.size = size};
+	if (choice.size) {
+		const struct fw89_idle_info *info = fw89_idle_info(choice.index);
+		if (!info)
+			return;
+		strcpy(next.item[pos].key, info->key);
+	}
+	if (widget_save(&next)) {
+		widgets.selected = pos;
+		fw89_screen_pop(s);
+	}
 }
+
+static const struct fw89_screen_definition widget_picker = {
+        .id = "widget-pick", .build = widget_pick_build, .row_chosen = widget_pick_choose};
 
 static void widget_activate(fw89_screen *s, unsigned row) {
-	const char *items[FW89_IDLE_COUNT];
-	for (unsigned i = 0; i < FW89_IDLE_COUNT; i++)
-		items[i] = fw89_idle_widget_name(i);
-	fw89_sheet(s, slot_title(row == 0), items, FW89_IDLE_COUNT, fw89_idle_get(row == 0),
-	        widget_chosen);
+	if (widgets.moving) {
+		if (widget_save(&widgets)) {
+			widgets.moving = false;
+			fw89_screen_rebuild(s);
+		}
+	} else {
+		widgets.selected = row;
+		fw89_screen_push(fw89_screen_app(s), &widget_picker, NULL);
+	}
 }
 
-static const struct fw89_screen_definition widgets_def = {
-        .id = "idle-widgets", .build = widgets_build, .row_chosen = widget_activate};
+static bool widget_key(fw89_screen *s, const struct fw89_key *k) {
+	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
+		return false;
+	if (k->role == FW89_KEY_ROLE_SOFT_LEFT && k->type == FW89_KEY_PRESS) {
+		if (widgets.moving)
+			widget_activate(s, widgets.selected);
+		else {
+			widgets.original = widgets.selected = fw89_list_focused_row(s);
+			widgets.moving = true;
+			fw89_screen_rebuild(s);
+		}
+		return true;
+	}
+	if (!widgets.moving)
+		return false;
+	if (k->role == FW89_KEY_ROLE_SOFT_RIGHT) {
+		widgets.moving = false;
+		widgets.selected = widgets.original;
+		fw89_screen_rebuild(s);
+		return true;
+	}
+	if (k->role != FW89_KEY_ROLE_UP && k->role != FW89_KEY_ROLE_DOWN)
+		return false;
+	unsigned from = widgets.selected, to = k->role == FW89_KEY_ROLE_UP ? from - 1 : from + 1;
+	if (to < widgets.count) {
+		struct fw89_idle_entry tmp = widgets.item[from];
+		widgets.item[from] = widgets.item[to];
+		widgets.item[to] = tmp;
+		widgets.selected = to;
+		fw89_screen_rebuild(s);
+	}
+	return true;
+}
+
+static const struct fw89_screen_definition widgets_def = {.id = "idle-widgets",
+        .build = widgets_build,
+        .row_chosen = widget_activate,
+        .key = widget_key};
 
 static void push_widgets(fw89_app *app) {
+	widgets = (struct widget_editor){0};
 	fw89_screen_push(app, &widgets_def, NULL);
 }
 

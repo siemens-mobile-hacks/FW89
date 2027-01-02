@@ -42,6 +42,24 @@ def run(*cmd, check=True, **kw):
     return p
 
 
+class Widgets(unittest.TestCase):
+    def test_widget_manifest(self):
+        def check(*values, kind='ui'):
+            base = dict(name='mail', kind=kind, version='1', sdk='1.4', entry='mail')
+            return fw89pkg.check_manifest([*base.items(), *(('widget', v) for v in values)], 'mail')
+
+        good = ['count:small:Unread', 'message:large:Preview', 'shared:both:Both']
+        self.assertEqual(check(*good)['widget'], good)
+        for bad in ['Count:small:Upper', 'count:both:Duplicate', 'x:small:', 'x:unknown:Label',
+                    'x:small:two\nlines', 'x:large:' + 'я' * 24, 'a' * 16 + ':small:Long ID']:
+            with self.assertRaises(fw89pkg.Error):
+                check(good[0], bad)
+        with self.assertRaises(fw89pkg.Error):
+            check(*good, kind='console')
+        with self.assertRaises(fw89pkg.Error):
+            check(*(f'w{i}:small:Widget' for i in range(9)))
+
+
 @unittest.skipUnless(HAVE_TOOLS, 'needs arm-none-eabi-gcc and qemu-arm')
 class ElfLoad(unittest.TestCase):
     @classmethod

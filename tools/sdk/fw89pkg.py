@@ -178,6 +178,16 @@ def check_manifest(recs, where):
     for key, value in recs:
         if key == 'requires':
             out['requires'].append(parse_requires(value))
+        elif key == 'widget':
+            ident, sep, rest = value.partition(':')
+            size, _, label = rest.partition(':')
+            widgets = out.setdefault('widget', [])
+            if not sep or not re.fullmatch(r'[a-z0-9_-]{1,15}', ident) or size not in (
+                    'small', 'large', 'both') or not 1 <= len(label.encode()) <= 47 or any(
+                    ord(c) < 32 for c in label) or len(widgets) >= 8 or any(
+                    w.split(':')[0] == ident for w in widgets):
+                raise Error(f'{where}: invalid or duplicate widget "{value}"')
+            widgets.append(value)
         elif key == 'extension':
             if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_+-]{0,30}', value):
                 raise Error(f'{where}: bad file extension "{value}" (omit the dot)')
@@ -215,6 +225,8 @@ def check_manifest(recs, where):
                         f'{STACK_MIN}-{STACK_MAX} bytes')
     if 'title' in out:
         check_title(out['title'], where)
+    if 'widget' in out and out['kind'] != 'ui':
+        raise Error(f'{where}: widgets are for UI apps')
     if out['extension'] and out['kind'] != 'ui':
         raise Error(f'{where}: file extensions are for UI apps')
     if 'launcher' in out and (out['kind'] != 'ui' or out['launcher'] != '1'):
@@ -350,7 +362,8 @@ def build_elf(args):
             for s in obj.sections:
                 if s.name.startswith(('.init_array', '.fini_array', '.ctors', '.dtors')):
                     raise Error(f'{path}: {s.name}: constructors are not supported')
-        has_manifest = any(elf32.Elf(p.read_bytes()).section('.fw89.manifest') for p in objs)
+        has_manifest = any(key != 'widget' for p in objs
+                           for key, _ in manifest_of(elf32.Elf(p.read_bytes())))
         if args.name or args.kind or args.version:
             if has_manifest:
                 raise Error('the sources have a manifest (fw89/package.h): no --name, --version '
@@ -833,6 +846,8 @@ def show(module, indent):
             print(f'{indent}{key}: {man[key]}')
     for key, value in titles_of(man):
         print(f'{indent}{key}: {value}')
+    for widget in man.get('widget', []):
+        print(f'{indent}widget: {widget}')
     for ext in man['extension']:
         print(f'{indent}extension: {ext}')
     for p, v in man['requires']:

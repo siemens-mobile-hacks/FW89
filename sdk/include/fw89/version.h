@@ -10,7 +10,7 @@ extern "C" {
 #endif
 
 #define FW89_SDK_VERSION_MAJOR 1
-#define FW89_SDK_VERSION_MINOR 3
+#define FW89_SDK_VERSION_MINOR 4
 #define FW89_SDK_VERSION       ((FW89_SDK_VERSION_MAJOR * 65536u) + FW89_SDK_VERSION_MINOR)
 #define FW89_SDK_MAJOR(v)      ((uint32_t)(v) >> 16)
 #define FW89_SDK_MINOR(v)      ((uint32_t)(v) & 0xffffu)

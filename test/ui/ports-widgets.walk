@@ -5,12 +5,12 @@ expect home
 shot before
 ui settings open page:appearance/widgets
 expect settings/idle-widgets
+key soft_left
+key down
+key down
 key down
 key center
-key up
-key up
-key up
-key center
+expect settings/idle-widgets
 key end
 expect home
 shot after

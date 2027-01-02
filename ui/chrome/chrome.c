@@ -12,6 +12,7 @@
 #include <platform/cpu.h>
 
 #include "ui/core.h"
+#include "../appmgr/idle.h"
 #include "ui/sounds.h"
 
 /* The battery (doc/ui/README.md, "Status bar"): a pack's picture for the level, or FW89's own drawn on the
@@ -459,7 +460,7 @@ uint32_t ui_stats_tick(void) {
 void ui_statusbar_update(lv_obj_t *bar) {
 	const fw89_screen *screen = lv_obj_get_user_data(bar);
 	bool clock = !screen->noclock;
-	bool network = screen->home || !clock;
+	bool network = screen->home ? !ui_idle_network() : !clock;
 	char buf[16];
 	int32_t used = 0, name_w = 0, px = ui_icon_px(UI_IS_STATUS);
 	lv_obj_t *left = NULL, *time_label = NULL;

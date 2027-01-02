@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "notes",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "title": {
     "en": "Notes",
     "ru": "Заметки"

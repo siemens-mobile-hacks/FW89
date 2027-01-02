@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: MIT
+# Two large widgets, then a large and two small ones. No third large widget fits.
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-27 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=3 registration=registered operator=Beeline
+ui app-open settings page:appearance/widgets
+expect settings/idle-widgets
+shot initial
+key down
+key center
+key 2
+expect settings/idle-widgets
+text @extras.widget_free
+text @extras.widget_add
+key down
+key center
+key up
+key center
+expect settings/widget-pick+toast
+wait 2000
+key up
+key down
+key 2
+expect settings/idle-widgets
+text @extras.widget_net
+shot full
+key end
+expect home
+text Beeline
+shot connected
+# Replace Clock with Date and Missed events for a full four-row layout.
+ui app-open settings page:appearance/widgets
+key center
+key 2
+key down
+key center
+key 1
+expect settings/idle-widgets
+shot four-small
+key end
+expect home
+text Beeline
+shot four

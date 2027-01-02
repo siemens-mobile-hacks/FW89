@@ -265,6 +265,40 @@ Sources without a manifest (a port of a POSIX tool) get one from options instead
 
 A program or an app is an `.elf` file, a library an `.so`. Names are 1 to 31 of `a-z 0-9 . _ -`; versions are `N`, `N.N` or `N.N.N`.
 
+## Idle widgets
+
+An installed UI app can offer up to eight widgets (SDK 1.4). Declare each in a module
+with `fw89/package.h`. Put the SDK minimum in the project and require core 1.4.
+For example, a mail app can add these declarations alongside its `FW89_APP`.
+
+```c
+FW89_WIDGET("count", "small", "Unread mail");
+FW89_WIDGET("latest", "large", "Latest mail");
+```
+
+An ID is 1–15 lowercase ASCII letters, digits, underscores or hyphens. Keep it stable
+across updates. The label in the picker is 1–47 UTF-8 bytes. A small widget uses one row,
+a large one two. Use `"both"` to let the user choose the size of a single widget.
+
+From a UI callback, publish new values when the data changes.
+
+```c
+fw89_app_widget_set(app, "count", "Mail: 3", NULL);
+fw89_app_widget_set(app, "latest", "Pat", "Meet at noon?");
+```
+
+The firmware copies one line from each string, up to 63 and 127 bytes respectively.
+Only the first line appears at the small size. Pass NULL for the first line to clear
+both. The function returns zero on success or a negative errno, including `-ENOENT`
+for an undeclared widget. A locked keypad hides published values. They stay in RAM
+until cleared or the app closes. Publish again on startup.
+
+Installation makes a widget available before the first launch. The idle screen
+shows its label until the app publishes. It never starts the app to obtain data.
+Running a package temporarily does not register widgets. Removal hides its widgets
+in both Settings and the idle screen. The catalogue holds 32 entries including the
+phone's widgets. See [Idle screen](../doc/ui/README.md#boot-and-idle) for the controls.
+
 ## What a module may call
 
 The SDK's functions (sdk/README.md) and the C library and POSIX names of `sdk/exports-libc.txt`,

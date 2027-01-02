@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 310
+#define FW89_API_COUNT 311
 
 struct fw89_api {
 	unsigned version; /* FW89_SDK_VERSION */
@@ -325,6 +325,7 @@ struct fw89_api {
 	int (*fw89_app_resolve_path)(const char *name, char *buf, size_t len);
 	int (*fw89_app_resolve_large_path)(const char *name, char *buf, size_t len);
 	int (*fw89_sms_get_text)(uint32_t id, char *buf, size_t len);
+	int (*fw89_app_widget_set)(fw89_app *app, const char *id, const char *first, const char *second);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -642,4 +643,5 @@ struct fw89_api {
 		fw89_app_resolve_path, \
 		fw89_app_resolve_large_path, \
 		fw89_sms_get_text, \
+		fw89_app_widget_set, \
 	}

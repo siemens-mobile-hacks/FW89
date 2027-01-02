@@ -107,16 +107,10 @@ key up
 key center
 expect settings/idle-widgets
 shot slots
+key soft_left
 key down
-key center
-expect settings/idle-widgets+sheet
-key up
-key up                          # Clock goes to the bottom, Player to the top
-key center
-expect settings/idle-widgets
-key up
-key center
-key down                        # Next alarm at the top
+key down
+key down
 key center
 expect settings/idle-widgets
 shot selected

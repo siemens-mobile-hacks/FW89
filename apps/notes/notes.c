@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/idle.h>
 #include <fw89/system/app.h>
 #include <fw89/system/ui.h>
 #include <fw89/system/fs.h>
-#include <fw89/system/idle.h>
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
@@ -307,7 +307,7 @@ static void choose(fw89_screen *s, int which) {
 			return;
 		}
 		fw89_screen_rebuild(s);
-		if (fw89_idle_get(true) == FW89_IDLE_PINNED || fw89_idle_get(false) == FW89_IDLE_PINNED) {
+		if (fw89_idle_contains(FW89_IDLE_PINNED)) {
 			fw89_toast_show(fw89_tr("extras.pinned"), FW89_ICON_CHECK);
 			return;
 		}
@@ -406,3 +406,5 @@ const struct fw89_app_definition fw89_app_notes = {.id = "notes",
         .icon = FW89_ICON_PENCIL_SIMPLE,
         .create = create,
         .open = import_note};
+
+FW89_IMAGE_WIDGET(notes, "note", "both", "extras.pinned");

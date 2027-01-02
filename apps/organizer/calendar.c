@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* 7cmOS month cells and organizer views adapted to FW89's local app storage. */
+#include <fw89/system/idle.h>
 #include <fw89/system/app.h>
 #include <fw89/system/ui.h>
 #include <fw89/system/fs.h>
@@ -730,3 +731,5 @@ const struct fw89_app_definition fw89_app_calendar = {.id = "calendar",
         .name = "calendar.name",
         .icon = FW89_ICON_CALENDAR_BLANK,
         .create = create};
+
+FW89_IMAGE_WIDGET(calendar, "reminder", "both", "extras.upcoming");

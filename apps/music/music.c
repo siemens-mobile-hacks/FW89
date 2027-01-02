@@ -2,6 +2,7 @@
 /*
  * The Music app: its lifecycle, Now playing, the options sheet and the equalizer (music.h).
  */
+#include <fw89/system/idle.h>
 #include <fw89/system/app.h>
 #include <fw89/system/bluetooth.h>
 #include <fw89/system/ui.h>
@@ -914,3 +915,5 @@ const struct fw89_app_definition fw89_app_music = {
         .destroy = music_destroy,
         .open = music_open,
 };
+
+FW89_IMAGE_WIDGET(music, "player", "both", "extras.player");

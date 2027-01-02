@@ -72,6 +72,10 @@ bool fw89_store_available(void);
 /* Installed packages, libraries and bundles' files, by name, and those in memory
  * (FW89_STORE_JOB_RUN), which hide installed ones of the same name. */
 int fw89_store_count(void);
+/* Borrowed manifest data, under the store lock. Don't re-enter the store. */
+typedef void (*fw89_widget_visitor)(const char *owner, const char *record, uint16_t icon);
+unsigned fw89_store_revision(void);
+bool fw89_store_widgets(fw89_widget_visitor visit);
 int fw89_store_item(int index, struct fw89_store_item *out);
 /* The friendly name (fw89/package.h FW89_TITLE, English), into OUT: of a package or
  * module as fw89_store_uninstall names it, of an installed file under /app, or of a module's file or a

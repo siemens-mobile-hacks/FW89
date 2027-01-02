@@ -10,6 +10,14 @@ ROOT = Path(__file__).resolve().parents[3]
 HOST = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'build/host/ui'
 
 
+def check_layout(path, bottom):
+    raw = path.read_bytes()
+    assert raw[:2] == bytes([1, 6])
+    assert len(raw) == 2 + 6 * 49
+    rows = [(raw[n:n+48].split(b'\0')[0], raw[n+48]) for n in range(2, len(raw), 49)]
+    assert rows == [(b'@:free', 1), (b'', 1), (bottom, 2), (b'', 0), (b'@:clock', 2), (b'', 0)]
+
+
 def run(board, app, work):
     if app == 'viewer':
         for codec in ('utf-8', 'utf-16', 'cp1251'):
@@ -33,7 +41,7 @@ def run(board, app, work):
     else:
         out = walk(board, app, work, app)
         if app == 'menu':
-            assert (out / 'model/mainmenu/widget').read_bytes() == bytes([5, 1])
+            check_layout(out / 'model/mainmenu/widget', b'music:player')
             assert (out / 'slots.png').read_bytes() != (out / 'selected.png').read_bytes()
             saved = work / f'widgets-{board}'
             saved.mkdir()
@@ -41,11 +49,14 @@ def run(board, app, work):
             (saved / 'mainmenu.widget').write_bytes(bytes([1]))
             choices = saved / 'mainmenu/widget'
             walk(board, app, work, 'widgets', kept=saved)
-            assert choices.read_bytes() == bytes([5, 1])
+            check_layout(choices, b'alarm:alarm')
             swapped = (saved / 'after.png').read_bytes()
             assert swapped != (saved / 'before.png').read_bytes()
             walk(board, app, work, 'widgets', kept=saved)
             assert (saved / 'before.png').read_bytes() == swapped
+            choices.write_bytes(bytes([1, 5]))
+            walk(board, app, work, 'widgets', kept=saved)
+            check_layout(choices, b'alarm:alarm')
         if app == 'contacts':
             photos = walk(board, app, work, 'photo')
             data = photos / 'contacts'

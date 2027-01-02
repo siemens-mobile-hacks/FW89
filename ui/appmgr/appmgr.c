@@ -25,6 +25,8 @@
 #include <fw89/bluetooth.h>
 #include <fw89/alarm.h>
 #include <fw89/fs.h>
+#include <fw89/system/fs.h>
+#include <fw89/sound.h>
 #include <fw89/timer.h>
 #include "../sdk/reminder.h"
 #include "../sdk/work.h"
@@ -63,6 +65,7 @@
 #include "module.h"
 #include "sdk_port.h"
 #include "switcher.h"
+#include "idle.h"
 #include "update_retry.h"
 #include <platform/board.h>
 #include <platform/paths.h>
@@ -286,6 +289,7 @@ static void close_app(struct fw89_app *a) {
 	/* Closed in the switcher while it was in front: it hasn't been told that it leaves. */
 	if (fg == a && a->top && a->def->pause)
 		a->def->pause(a);
+	ui_idle_closed(a);
 	ui_sdk_app_closed(a);
 	if (menu_return == a)
 		menu_return = NULL;
@@ -790,7 +794,16 @@ void ui_status_changed(void) {
 	ui_changed();
 }
 
+void ui_idle_redraw(void) {
+	if (home_s && built == home_s && built->obj && built->ov == UI_OV_NONE)
+		ui_status_changed();
+}
+
 void ui_status_bar_changed(void) {
+	if (built == home_s && home_s && ui_idle_network()) {
+		ui_idle_redraw();
+		return;
+	}
 	if (built && built->status)
 		ui_statusbar_update(built->status);
 	ui_layer_status();
@@ -1177,66 +1190,6 @@ static void mmss(char *buf, size_t len, uint32_t ms) {
 	snprintf(buf, len, "%u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
 }
 
-/* Bottom first so the original one-byte choice stays in its old position. */
-static uint8_t idle_slots[] = {FW89_IDLE_PLAYER, FW89_IDLE_CLOCK};
-static bool idle_slots_loaded;
-
-const char *fw89_idle_widget_name(enum fw89_idle_widget widget) {
-	static const char *const names[] = {"extras.player", "extras.alarm", "extras.upcoming",
-	        "extras.pinned", "extras.missed", "extras.clock", "extras.no_widget"};
-	return ui_tr(names[widget]);
-}
-
-enum fw89_idle_widget fw89_idle_get(bool top) {
-	if (!idle_slots_loaded) {
-		char path[128];
-		if (!fw89_app_get_file_path("mainmenu", "widget", path, sizeof(path))) {
-			int fd = fw89_file_open_read(path);
-			if (fd >= 0) {
-				uint8_t saved[2];
-				ssize_t n = read(fd, saved, sizeof(saved));
-				close(fd);
-				if (n == 1 && saved[0] <= FW89_IDLE_MISSED)
-					idle_slots[0] = saved[0];
-				else if (n == 2 && saved[0] < FW89_IDLE_COUNT && saved[1] < FW89_IDLE_COUNT &&
-				         (saved[0] != saved[1] || saved[0] == FW89_IDLE_NONE))
-					memcpy(idle_slots, saved, sizeof(idle_slots));
-			}
-			idle_slots_loaded = true;
-		}
-	}
-	return idle_slots[top];
-}
-
-static int save_widgets(const uint8_t next[2]) {
-	char path[128];
-	int err = fw89_app_get_file_path("mainmenu", "widget", path, sizeof(path));
-	if (!err)
-		err = fw89_file_replace(path, next, sizeof(idle_slots));
-	if (!err)
-		memcpy(idle_slots, next, sizeof(idle_slots));
-	return err;
-}
-
-int ui_idle_reset(void) {
-	if (fw89_idle_get(true) == FW89_IDLE_CLOCK && fw89_idle_get(false) == FW89_IDLE_PLAYER)
-		return 0;
-	return save_widgets((const uint8_t[]){FW89_IDLE_PLAYER, FW89_IDLE_CLOCK});
-}
-
-int fw89_idle_set(bool top, enum fw89_idle_widget widget) {
-	if ((unsigned)widget >= FW89_IDLE_COUNT)
-		return -EINVAL;
-	enum fw89_idle_widget old = fw89_idle_get(top);
-	if (old == widget)
-		return 0;
-	uint8_t next[2] = {idle_slots[0], idle_slots[1]};
-	if (widget != FW89_IDLE_NONE && next[!top] == widget)
-		next[!top] = old;
-	next[top] = widget;
-	return save_widgets(next);
-}
-
 static const char *pinned_note(char *out, size_t cap) {
 	if (ui_status.locked)
 		return ui_tr("extras.hidden");
@@ -1361,11 +1314,12 @@ static void home_times(lv_obj_t *wg, bool playing, uint32_t at, uint32_t duratio
 		ui_icon(ctl, FW89_ICON_SKIP_FORWARD | FW89_ICON_FILL, UI_IS_INLINE, UI_C_TEXT);
 }
 
-static void home_widget(lv_obj_t *c, enum fw89_idle_widget choice, bool compact_clock) {
+static void home_widget(lv_obj_t *c, const struct fw89_idle_entry *entry, bool dense) {
+	enum fw89_idle_widget choice = ui_idle_kind(entry->key);
 	if (choice == FW89_IDLE_NONE)
 		return;
 	if (choice == FW89_IDLE_CLOCK) {
-		home_clock(c, compact_clock);
+		home_clock(c, false);
 		return;
 	}
 
@@ -1373,12 +1327,12 @@ static void home_widget(lv_obj_t *c, enum fw89_idle_widget choice, bool compact_
 	const struct fw89_playback *pl = ui_play_now();
 	struct fw89_media_song *song = NULL;
 
-	lv_obj_t *wg = ui_col(c, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_M);
+	lv_obj_t *wg = ui_col(c, dense ? UI_SPACE_XS : UI_SPACE_M);
 	lv_obj_set_width(wg, LV_PCT(100));
 	lv_obj_set_flex_align(wg, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 	ui_set_bg(wg, UI_C_SURFACE, 224);
 	lv_obj_set_style_radius(wg, UI_RADIUS_L, 0);
-	lv_obj_set_style_pad_all(wg, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_M, 0);
+	lv_obj_set_style_pad_all(wg, dense ? UI_SPACE_XS : UI_SPACE_M, 0);
 	struct fw89_bluetooth_source *sender = NULL;
 	if (choice == FW89_IDLE_PLAYER && ui_sender_state() >= 0 &&
 	        (sender = lv_malloc(sizeof(*sender))) != NULL && fw89_bluetooth_source_get(sender) == 0) {
@@ -1388,7 +1342,7 @@ static void home_widget(lv_obj_t *c, enum fw89_idle_widget choice, bool compact_
 		        sender->artist[0] ? sender->artist
 		        : named           ? sender->device_name
 		                          : state,
-		        named && sender->artist[0] && !UI_SQUARE ? sender->device_name : NULL);
+		        named && sender->artist[0] && !dense ? sender->device_name : NULL);
 		home_times(wg, sender->playing, sender->position_ms, sender->duration_ms, sender);
 	} else if (choice == FW89_IDLE_PLAYER && now->song_id != FW89_MEDIA_NONE &&
 	           (song = lv_malloc(sizeof(*song))) != NULL && fw89_media_get_song(now->song_id, song) == 0) {
@@ -1398,8 +1352,15 @@ static void home_widget(lv_obj_t *c, enum fw89_idle_widget choice, bool compact_
 		        song->artist[0] ? song->artist : ui_tr("ui.unknown_artist"), NULL);
 		home_times(wg, state == FW89_PLAYBACK_PLAYING, open ? pl->position_ms : now->position_ms,
 		        open && pl->duration_ms ? pl->duration_ms : song->duration_ms, NULL);
+	} else if (choice == FW89_IDLE_COUNT) {
+		const char *first = ui_idle_text(entry->key, false);
+		const char *second = ui_idle_text(entry->key, true);
+		home_line(wg, UI_T_BODY_STRONG, UI_C_TEXT,
+		        first ? first : fw89_idle_title(fw89_idle_find(entry->key)));
+		home_line(wg, UI_T_CAPTION, UI_C_TEXT2, second ? second : ui_tr("extras.no_widget"));
 	} else if (choice != FW89_IDLE_PLAYER) {
-		lv_obj_t *title = ui_label(wg, UI_T_BODY_STRONG, UI_C_TEXT, fw89_idle_widget_name(choice));
+		lv_obj_t *title = ui_label(
+		        wg, UI_T_BODY_STRONG, UI_C_TEXT, fw89_idle_title(fw89_idle_find(entry->key)));
 		lv_obj_set_width(title, LV_PCT(100));
 		if (choice == FW89_IDLE_PINNED || choice == FW89_IDLE_MISSED) {
 			char str[128];
@@ -1454,6 +1415,132 @@ void ui_home_playback(void) {
 	ui_changed();
 }
 
+static const char *home_storage(char *buf, size_t len) {
+	uint64_t bytes, total;
+	if (fw89_device_has_card_slot()) {
+		if (!ui_card_free(&bytes)) {
+			const char *missing = fw89_card_missing(false, NULL);
+			return missing ? missing : ui_tr("ui.card_in");
+		}
+	} else if (!fw89_fs_space(FW89_FOLDER_PHONE, &bytes, &total, NULL))
+		return ui_tr("extras.no_widget");
+	ui_free_text(buf, len, bytes);
+	return buf;
+}
+
+static const char *home_network(lv_obj_t *row) {
+	bool off = !ui_status.gsm || ui_status.registration == FW89_REG_RADIO_OFF ||
+	           ui_status.registration == FW89_REG_OFF;
+	bool registered = !off && (ui_status.registration == FW89_REG_REGISTERED ||
+	                                  ui_status.registration == FW89_REG_ROAMING);
+	int h = ui_icon_px(UI_IS_INLINE);
+	lv_obj_t *bars = ui_row(row, 1);
+	lv_obj_set_size(bars, 4 * ((h - 3) / 4) + 3, h);
+	lv_obj_set_flex_align(bars, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER);
+	for (int i = 0; i < 4; i++) {
+		lv_obj_t *b = ui_box(bars);
+		lv_obj_set_size(b, (h - 3) / 4, h * (i + 1) / 4);
+		ui_set_bg(b, registered && i < ui_status.signal ? UI_C_TEXT : UI_C_TEXT3, LV_OPA_COVER);
+	}
+	if (off) {
+		lv_obj_t *slash = ui_label(bars, UI_T_BODY_STRONG, UI_C_TEXT, "/");
+		lv_obj_set_ignore_layout(slash, true);
+		lv_obj_center(slash);
+		return ui_tr("extras.widget_off");
+	}
+	if (registered && (ui_status.network[0] || ui_status.operator[0]))
+		return ui_status.network[0] ? ui_status.network : ui_status.operator;
+	return ui_tr("extras.widget_search");
+}
+
+static void home_small(lv_obj_t *box, const struct fw89_idle_entry *entry) {
+	const char *key = entry->key;
+	const struct fw89_idle_info *info = fw89_idle_find(key);
+	if (!info)
+		return;
+	lv_obj_t *r = ui_row(box, UI_SPACE_S);
+	lv_obj_set_width(r, LV_PCT(100));
+	char buf[144];
+	const char *text = NULL;
+	bool storage = !strcmp(key, "@:free");
+	if (!strcmp(key, "@:network"))
+		text = home_network(r);
+	else {
+		if (info->icon != FW89_ICON_NONE)
+			ui_icon(r, info->icon | (storage && ui_status.card ? FW89_ICON_FILL : 0), UI_IS_INLINE,
+			        UI_C_TEXT2);
+		if (storage)
+			text = home_storage(buf, sizeof(buf));
+		else if (!strcmp(key, "@:date")) {
+			int h, m, wd, d, mo, y;
+			ui_now(&h, &m, &wd, &d, &mo, &y);
+			ui_date_short(buf, sizeof(buf), wd, d, mo);
+			text = buf;
+		} else if (!strcmp(key, "@:profile"))
+			text = fw89_sound_profile_name(fw89_sound_profile_current());
+		else if (!strcmp(key, "@:bt")) {
+			struct fw89_bluetooth_status state;
+			struct fw89_bluetooth_connection bt;
+			fw89_bluetooth_get_status(&state);
+			fw89_bluetooth_get_connection(&bt);
+			if (bt.state == FW89_BLUETOOTH_CONNECTED) {
+				snprintf(buf, sizeof(buf), "%s", bt.name[0] ? bt.name : bt.address);
+				text = buf;
+			} else
+				text = ui_tr(state.state == FW89_BLUETOOTH_OFF ? "music.off" : "music.on");
+		} else
+			switch (ui_idle_kind(key)) {
+				case FW89_IDLE_ALARM:
+				case FW89_IDLE_REMINDER: {
+					struct fw89_next_alarm alarm;
+					int64_t at =
+					        ui_idle_kind(key) == FW89_IDLE_ALARM
+					                ? (fw89_alarm_get_next(&alarm) ? -1
+					                                               : (int64_t)alarm.unix_time / 60)
+					                : ui_reminder_next(ui_alarm_now() / 60);
+					if (at >= 0)
+						fw89_format_message_time(at * 60, buf, sizeof(buf));
+					text = at < 0 ? ui_tr("extras.empty") : buf;
+					break;
+				}
+				case FW89_IDLE_PINNED:
+					text = pinned_note(buf, sizeof(buf));
+					break;
+				case FW89_IDLE_MISSED:
+					snprintf(buf, sizeof(buf), "%s: %u", fw89_idle_title(info), ui_missed_count());
+					text = buf;
+					break;
+				case FW89_IDLE_PLAYER: {
+					const struct fw89_media_now_playing *now = ui_media_now();
+					struct fw89_media_song *song = lv_malloc(sizeof(*song));
+					text = ui_tr("ui.nothing_playing");
+					if (ui_sender_state() >= 0) {
+						struct fw89_bluetooth_source *sender = lv_malloc(sizeof(*sender));
+						if (sender && !fw89_bluetooth_source_get(sender)) {
+							ui_idle_line(buf, sizeof(buf),
+							        sender->title[0] ? sender->title : sender->device_name);
+							text = buf;
+						}
+						lv_free(sender);
+					} else if (song && now->song_id != FW89_MEDIA_NONE &&
+					           !fw89_media_get_song(now->song_id, song)) {
+						ui_idle_line(buf, sizeof(buf), song->title);
+						text = buf;
+					}
+					lv_free(song);
+					break;
+				}
+				default:
+					text = ui_idle_text(key, false);
+					break;
+			}
+	}
+	lv_obj_t *l = ui_label(r, storage ? UI_T_CAPTION : UI_T_BODY, storage ? UI_C_TEXT2 : UI_C_TEXT,
+	        text ? text : fw89_idle_title(info));
+	lv_obj_set_flex_grow(l, 1);
+	ui_label_data(l, false);
+}
+
 static void home_body(fw89_screen *s, lv_obj_t *body) {
 	(void)s;
 	char buf[48];
@@ -1482,34 +1569,55 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 	/* The SIM's provider, below the network's name in the status bar. */
 	bool provider = ui_status.provider[0] && (ui_status.registration == FW89_REG_REGISTERED ||
 	                                                 ui_status.registration == FW89_REG_ROAMING);
-	bool compact_clock = UI_SQUARE && (provider || fw89_device_has_card_slot());
-	if (provider && !(UI_SQUARE && fw89_device_has_card_slot())) {
+	struct fw89_idle_layout layout;
+	fw89_idle_read(&layout);
+	unsigned capacity = fw89_idle_capacity();
+	const struct fw89_idle_entry *rows = layout.row;
+	/* Let the spare row stretch in the original layout, keeping the player anchored. */
+	bool stretch = capacity == 6 && rows[0].size == 2 && rows[4].size == 2 && !rows[3].key[0] &&
+	               rows[2].size == 1 && (!rows[2].key[0] || !strcmp(rows[2].key, "@:free"));
+	if (provider) {
 		lv_obj_t *p = ui_label(c, UI_T_CAPTION, UI_C_TEXT2, ui_status.provider);
 		lv_obj_set_width(p, LV_PCT(100));
 		ui_label_data(p, false);
 	}
 	home_w.pos = home_w.fill = home_w.btn = NULL;
-	home_widget(c, fw89_idle_get(true), compact_clock);
-
-	if (fw89_device_has_card_slot()) {
-		lv_obj_t *card = ui_row(c, UI_SPACE_S);
-		lv_obj_set_style_margin_top(card, UI_SPACE_XS, 0);
-		ui_icon(card, FW89_ICON_SIM_CARD | (ui_status.card ? FW89_ICON_FILL : 0), UI_IS_INLINE,
-		        UI_C_TEXT2);
-		uint64_t free_bytes;
-		const char *missing = fw89_card_missing(false, NULL);
-		if (ui_card_free(&free_bytes))
-			ui_free_text(buf, sizeof(buf), free_bytes);
-		else
-			snprintf(buf, sizeof(buf), "%s", missing ? missing : ui_tr("ui.card_in"));
-		ui_label(card, UI_T_CAPTION, UI_C_TEXT2, buf);
+	if (capacity == 4 && rows[0].size == 2 && rows[2].size == 2 && !provider) {
+		home_widget(c, &rows[0], true);
+		lv_obj_t *gap = ui_box(c);
+		lv_obj_set_width(gap, 0);
+		lv_obj_set_flex_grow(gap, 1);
+		home_widget(c, &rows[2], true);
+	} else if (stretch) {
+		home_widget(c, &rows[0], false);
+		if (*rows[2].key) {
+			lv_obj_t *card = ui_col(c, 0);
+			lv_obj_set_width(card, LV_PCT(100));
+			lv_obj_set_style_margin_top(card, UI_SPACE_XS, 0);
+			home_small(card, &rows[2]);
+		}
+		lv_obj_t *gap = ui_box(c);
+		lv_obj_set_width(gap, 0);
+		lv_obj_set_flex_grow(gap, 1);
+		home_widget(c, &rows[4], false);
+	} else {
+		lv_obj_set_style_pad_top(c, 0, 0);
+		lv_obj_set_style_pad_bottom(c, 0, 0);
+		for (unsigned i = 0; i < capacity; i += rows[i].size) {
+			const struct fw89_idle_entry *entry = &rows[i];
+			lv_obj_t *cell = ui_col(c, 0);
+			lv_obj_set_size(cell, LV_PCT(100), 0);
+			lv_obj_set_flex_grow(cell, entry->size);
+			lv_obj_set_flex_align(
+			        cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+			if (entry->size == 2) {
+				if (ui_idle_kind(entry->key) == FW89_IDLE_CLOCK)
+					lv_obj_set_style_pad_row(cell, -UI_SPACE_S, 0);
+				home_widget(cell, entry, true);
+			} else if (entry->key[0])
+				home_small(cell, entry);
+		}
 	}
-
-	lv_obj_t *gap = ui_box(c);
-	/* Its default width can be more than the column's, which moves the rows. */
-	lv_obj_set_width(gap, 0);
-	lv_obj_set_flex_grow(gap, 1);
-	home_widget(c, fw89_idle_get(false), compact_clock);
 	ui_wallpaper_outline(c);
 }
 
@@ -3679,6 +3787,8 @@ uint32_t ui_appmgr_tick(void) {
 	ui_sdk_events_tick();
 	ui_work_tick();
 	unload_closed();
+	if (!UI_SHELL_ONLY && !S66_RAM_UI && home_s && built == home_s && ui_idle_changed())
+		ui_idle_redraw();
 	next = ui_tick_min(next, launcher_tick());
 	if (!UI_SHELL_ONLY)
 		java_front();

@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: MIT
+# Insert Network in the gap between Free space and Player, then move it above Free space.
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-27 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=3 registration=registered operator=Beeline
+ui app-open settings page:appearance/widgets
+expect settings/idle-widgets
+text @extras.widget_add
+key down
+key down
+key center
+expect settings/widget-pick
+key down
+key center
+expect settings/idle-widgets
+text @extras.widget_net
+shot full
+key soft_left
+key up
+key soft_right
+shot cancel
+key soft_left
+key up
+key center
+shot moved
+key end
+expect home
+text Beeline
+shot connected
+status registration=unregistered
+text @extras.widget_search
+shot search
+status registration=off
+text @extras.widget_off
+shot off
+# An installed package declares a widget before it starts. Close clears its value.
+svc provider install
+status registration=registered
+text Inbox
+svc provider publish
+text Alice
+text Hello
+status locked=1
+text @extras.hidden
+status locked=0
+text Alice
+svc provider close
+text Inbox
+svc provider publish
+text Alice
+svc provider remove
+wait 100
+svc provider absent
+text Beeline
+# Fill the two vacated rows and split the last large widget into two small ones.
+ui app-open settings page:appearance/widgets
+key center
+key 1
+key down
+key center
+key 1
+key down
+key down
+key down
+key center
+key 2
+key down
+key center
+key 1
+expect settings/idle-widgets
+shot six-small
+key end
+expect home
+text Beeline
+text @ui.nothing_playing
+shot six

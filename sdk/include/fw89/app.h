@@ -73,6 +73,12 @@ int fw89_app_vibrate(fw89_app *app, unsigned strength, uint32_t ms);
    has returned. Started again before that, it finds its variables as it left them. */
 void fw89_app_close(fw89_app *app);
 
+/* Publish the current text of an FW89_WIDGET declared by this app. UI thread only.
+ * Copies one UTF-8 line each (63 and 127 bytes, truncated at character boundaries).
+ * Small widgets show the first line. Both lines are hidden on lock, cleared on close
+ * or when first is NULL. Returns zero or a negative errno. */
+int fw89_app_widget_set(fw89_app *app, const char *id, const char *first, const char *second);
+
 /*
  * Brings app id to the front, starting it if it isn't running, then calls its open with arg
  * (if arg and open are not NULL). When an app calls it, the screens the started app pushes from
