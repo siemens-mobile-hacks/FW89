@@ -64,6 +64,10 @@ void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
 	snprintf(asked_subject, sizeof(asked_subject), "%s", d->subject ? d->subject : "");
 }
 
+void fw89_overlay_stay(fw89_screen *s) {
+	(void)s;
+}
+
 void fw89_status_get(struct fw89_status *out) {
 	memset(out, 0, sizeof(*out));
 	out->card = card_there ? FW89_CARD_MOUNTED : FW89_CARD_NONE;
@@ -1224,13 +1228,15 @@ static void test_by_phone(void) {
 	home_select(m->home, 3);
 	CHECK(strstr(row_text(0), "\nmarket.no_run|"));
 	/* Who asks for it is told every time. */
+	m->front = true;
 	last_error[0] = 0;
 	select_row(1);
 	CHECK(!strcmp(last_error, "market.no_run"));
 	check_ret[FW89_UPDATE_SYSTEM] = -EPROTO;
 	strcpy(offered.blocked, "Chess");
 	by_phone("continue");
-	CHECK(!strcmp(last_error, "market.blocked: Chess.") && ended == -EPROTO);
+	CHECK(!strcmp(last_error, "market.updates\nmarket.blocked: Chess.") &&
+	        ended == -EPROTO);
 	offered.blocked[0] = 0;
 	check_ret[FW89_UPDATE_SYSTEM] = 0;
 	/* Another reason is news, and the cause is named. */
@@ -1249,7 +1255,12 @@ static void test_by_phone(void) {
 		CHECK(!forward && runs == 1 && !*last_error && ended == 1);
 		fault = causes[k].fault;
 		packages_end(m->channels, causes[k].ret, "market.interrupted");
-		CHECK(!strcmp(last_error, i % 2 ? "" : causes[k].said) && ended == causes[k].ret);
+		const char *said = last_error;
+		if (i % 2 == 0) { /* what it is about, as the Store isn't in front */
+			CHECK(!strncmp(said, "market.updates\n", 15));
+			said += 15;
+		}
+		CHECK(!strcmp(said, i % 2 ? "" : causes[k].said) && ended == causes[k].ret);
 		size_t n = strcspn(causes[k].said, "\n");
 		CHECK(n == strlen(stuck) && !strncmp(stuck, causes[k].said, n));
 		CHECK(strstr(row_text(0), stuck) && on("market-updates"));
@@ -1257,7 +1268,7 @@ static void test_by_phone(void) {
 	/* The job names an app that doesn't close. */
 	by_phone("continue");
 	packages_end(m->channels, -EBUSY, "Chess doesn't close");
-	CHECK(!strncmp(last_error, "Chess doesn't close\n", 20));
+	CHECK(!strncmp(last_error, "market.updates\nChess doesn't close\n", 35));
 	/* Somebody else is at it: nothing to tell. */
 	run_ret = -EBUSY;
 	by_phone("continue");
@@ -1482,7 +1493,7 @@ static void test_offers(void) {
 	select_row(CHECK_ROW);
 	last_error[0] = 0;
 	ends(0, NULL);
-	CHECK(on("market-updates") && !strcmp(last_error, "market.newer"));
+	CHECK(on("market-updates") && !*last_error && !strcmp(asked_text, "market.newer"));
 	/* An app that would stop working is named. Another cause has no name. */
 	check_ret[FW89_UPDATE_SYSTEM] = check_ret[FW89_UPDATE_CORE] = -EPROTO;
 	strcpy(offered.blocked, "Chess");
