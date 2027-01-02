@@ -24,7 +24,8 @@ static bool probe_key(fw89_screen *s, const struct fw89_key *key) {
 }
 
 /* Apps that start each other with an argument, by the menu's digits, and show it on the one screen
- * they have, as Pictures does. The last two go on in the background, as Music does. */
+ * they have, as Pictures does. The last two go on in the background, as Music does. What a held key
+ * repeats there is told to "saw". */
 static bool link_key(fw89_screen *s, const struct fw89_key *key) {
 	const char *to = key->code == FW89_KEY_CODE_0       ? "files"
 	                 : key->code == FW89_KEY_CODE_0 + 3 ? "agave"
@@ -32,6 +33,10 @@ static bool link_key(fw89_screen *s, const struct fw89_key *key) {
 	                 : key->code == FW89_KEY_CODE_0 + 9 ? "settings"
 	                                                 : NULL;
 	(void)s;
+	if (key->type == FW89_KEY_REPEAT && key->role == FW89_KEY_ROLE_DOWN)
+		runner_note("repeat down");
+	if (key->type == FW89_KEY_REPEAT && key->role == FW89_KEY_ROLE_UP)
+		runner_note("repeat up");
 	if (key->type == FW89_KEY_PRESS && to)
 		return !fw89_app_start(to, key->code >= FW89_KEY_CODE_0 + 8 ? "keep" : "again");
 	return false;

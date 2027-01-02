@@ -237,8 +237,12 @@ static int display_thread(int argc, char *argv[]) {
 #define NAME_OF(x) #x
 #define ENTRY_NAME(x) NAME_OF(x)
 
+bool pmb887x_has_ui(void) {
+	return strcmp(ENTRY_NAME(CONFIG_INIT_ENTRYPOINT), "fw89_main") == 0;
+}
+
 static void display_start(void) {
-	if (strcmp(ENTRY_NAME(CONFIG_INIT_ENTRYPOINT), "fw89_main") != 0)
+	if (!pmb887x_has_ui())
 		return;
 	/* Above the mounting thread, which never sleeps; the display thread mostly does. */
 	struct sched_param param;

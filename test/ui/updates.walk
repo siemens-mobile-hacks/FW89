@@ -380,3 +380,17 @@ expect home
 ui model finish ok
 expect home+toast
 shot stuck-done
+# --- No switching off while a package is written (doc/ui/README.md, "power-menu")
+ui model job other
+key end:long
+expect home+error
+shot off-waits
+key center
+expect home
+key end
+key 2                           # Restart
+expect home+error
+key center
+ui model job none
+key end:long
+expect home+shutdown

@@ -133,5 +133,5 @@ target_include_directories(test_sdk_work PRIVATE "${FW89_ROOT}/ui/include" "${FW
 target_compile_definitions(test_sdk_work PRIVATE _POSIX_C_SOURCE=200809L)
 target_compile_options(test_sdk_work PRIVATE ${SDK_WARNINGS} ${SDK_SANITIZE})
 target_link_options(test_sdk_work PRIVATE ${SDK_SANITIZE})
-target_link_libraries(test_sdk_work PRIVATE Threads::Threads)
+target_link_libraries(test_sdk_work PRIVATE fw89_safefile Threads::Threads)
 add_test(NAME sdk_work COMMAND test_sdk_work)

@@ -25,7 +25,7 @@ differs in a RAM boot in [ramboot.md](ramboot.md).
 - **FW89's own files live under `/data/fw89var`** and nowhere else on `/data`, `/cache` or
   `/config` ("FW89's own files", below).
 - **FW89 never formats a stock volume without the user's yes.** Only an entirely erased region is
-  formatted automatically.
+  formatted automatically ("A format that was cut", below).
 - **Paths are POSIX.** `/data` and `/card`; there are no drive letters.
 
 What the stock regions hold, checked in EL71v45 and S75v40lg1 (share of bytes that aren't FF):
@@ -632,8 +632,13 @@ read-only. FW89 doesn't format it by itself ([D125](decisions.md)):
   the erase starts.
 - This covers `/data`, `/cache` and `/config`, the stock's volumes and FW89's own, on NewSGold and
   SGOLD. A drive that is read-only for another reason isn't offered.
-- `fw89_storage_cut.c` keeps each drive's mount options. `fw89_storage_format_cut()` mounts it again
-  with `format`, and as it was if that fails. A drive in use isn't formatted (`EBUSY`).
+- `fw89_storage_cut.c` keeps each drive's mount options. `fw89_storage_format_cut()` formats it
+  through a second mount, while the empty one stays in its place, and then mounts it again. A drive in
+  use isn't formatted (`EBUSY`).
+- An entirely erased data region on NewSGold mounts the same way, and the UI formats it at once,
+  without a question, before anything reads `/data` (`ui_format_first()`). If that fails, the
+  question comes as after a cut. An image without the UI formats it at the mount.
+- Both formats show their progress: the drive's blocks, erased or found blank.
 - The log has one line per drive found and one per decision, for example
   `storage: /cache: its last format was interrupted, read-only until formatted`.
 - **Limit on SGOLD:** the question comes only if every block of the volume (at most one excepted)
@@ -665,7 +670,7 @@ it. After it, only a full backup brings the stock's files back.
 - It erases from the top down, the application area's former end last, and moves the border before the
   format. A cut of power at any point leaves every package, and the border where it was or at a
   place above them; Erase drives then finishes the job, perhaps with the sizes chosen again.
-- SGOLD2 phones never offer it at start; they format an erased region themselves. With an unknown
+- SGOLD2 phones never offer it at start; they format an erased region without a question. With an unknown
   layout nothing is mounted until the user chooses Erase drives.
 - The screen shows blocks done, the time left, then "Formatting…" and "Checking…". The UI holds a
   powerd inhibit for the whole time.
@@ -766,7 +771,7 @@ to tell).
 
 Tests start with an empty, formatted `/data`: `tools/fw89.py` makes it once per layout
 (`build/data-empty/`). `--blank-data` leaves the region erased instead. A format of an erased region
-takes about 2.4 s on the emulated EL71 (its chip has a blank check) and about 320 s on the S75.
+takes about 2.4 s on the emulated EL71 (its chip has a blank check) and about 270 s on the S75.
 `tools/fw89.py mkdata` makes an image with files in it.
 
 ## Not established

@@ -45,6 +45,7 @@
 #include <platform/display.h>
 #include <platform/lagtrace.h>
 #include <powerd/powerd.h>
+#include <safefile/unfinished.h>
 
 #ifdef FW89_CJK_PACKAGE
 #include "ui/cjk_font.h"
@@ -691,6 +692,7 @@ static bool new_front;
 /* The switcher covers an app without pausing it. Remember the physical
  * presses sent to this screen so controls cannot stay down behind it. */
 static uint8_t pressed_role[FW89_KEY_CODE_HASH + 1];
+static unsigned presses;
 
 bool ui_core_new_front(void) {
 	bool was = new_front;
@@ -1640,14 +1642,67 @@ static int torch_switch(void) {
 	return ret;
 }
 
+static bool at_work(const struct fw89_app *a) {
+	return a->running && unfinished_any() && (!strcmp(a->def->id, "files") || ui_work_pending(a));
+}
+
+void ui_apps_stop_work(void) {
+	bool closed = false;
+	sdk_store_going_off();
+	for (unsigned i = 0; i < napps; i++)
+		if (at_work(&apps[i])) {
+			close_app(&apps[i]);
+			closed = true;
+		}
+	if (closed)
+		show_front();
+}
+
+static void off_answered(fw89_screen *s, bool yes) {
+	(void)s;
+	if (yes)
+		ui_switch_off();
+}
+
+static void restart_answered(fw89_screen *s, bool yes) {
+	(void)s;
+	if (yes)
+		ui_restart();
+}
+
+/* The user's own switch-off: not while packages are written, and only after a question when it would
+   cancel what an app shows the progress of or asks about. */
+static void ask_off(fw89_screen *s, bool restart) {
+	char name[48];
+	unsigned pct;
+	const char *step;
+	if (fw89_store_job_get(name, sizeof(name), &pct, &step) == 1) {
+		ui_notice_show(ui_tr("ui.off_store_title"), ui_tr("ui.off_store"));
+		return;
+	}
+	for (unsigned i = 0; i < napps; i++) {
+		const fw89_screen *t = apps[i].top;
+		if (!at_work(&apps[i]) || !t || t->ov == UI_OV_NONE)
+			continue;
+		fw89_dialog_show(s, &(struct fw89_dialog){.icon = FW89_ICON_POWER,
+		        .title = ui_tr(restart ? "ui.restart_ask" : "ui.switch_off_ask"),
+		        .subject = ui_tr(apps[i].def->name),
+		        .subject_info = t->ov == UI_OV_PROGRESS ? t->progress.title : NULL,
+		        .text = ui_tr("ui.off_cancels"),
+		        .accept_label = ui_tr(restart ? "ui.restart" : "ui.switch_off"),
+		        .dismiss_label = ui_tr("ui.cancel"),
+		        .answered = restart ? restart_answered : off_answered});
+		return;
+	}
+	restart ? ui_restart() : ui_switch_off();
+}
+
 static void power_chosen(fw89_screen *s, int index) {
 	for (int row = 0; index >= 0 && row < POWER_ROWS; row++) {
 		if (!power_has(row) || index--)
 			continue;
-		if (row == POWER_OFF)
-			ui_switch_off();
-		else if (row == POWER_RESTART)
-			ui_restart();
+		if (row == POWER_OFF || row == POWER_RESTART)
+			ask_off(s, row == POWER_RESTART);
 		else if (row == POWER_GSM)
 			gsm_switch();
 		else if (row == POWER_TORCH)
@@ -1907,16 +1962,42 @@ static void menu_change(void) {
 	ui_app_launch("shortcuts", arg, true);
 }
 
-static void menu_remove(fw89_screen *s) {
+bool fw89_menu_folder_ask(fw89_screen *s, unsigned place, bool replace,
+        void (*answered)(fw89_screen *s, bool yes)) {
 	struct fw89_target t;
-	const struct fw89_app_definition *def = NULL;
-	const char *id = fw89_menu_get(selected, &t) ? fw89_target_is(t.id, FW89_TARGET_APP) : NULL;
-	if (id)
-		def = ui_image_app(id);
+	if (!fw89_menu_get(place, &t) || !fw89_target_is(t.id, "folder:"))
+		return false;
+	fw89_dialog_show(s, &(struct fw89_dialog){.icon = FW89_ICON_FOLDER_SIMPLE,
+	        .title = ui_tr(replace ? "mainmenu.replace_folder" : "mainmenu.remove_folder"),
+	        .subject = t.name,
+	        .text = ui_tr("mainmenu.folder_text"),
+	        .accept_label = ui_tr(replace ? "mainmenu.change" : "mainmenu.remove"),
+	        .dismiss_label = ui_tr("ui.cancel"),
+	        .answered = answered});
+	return true;
+}
+
+void fw89_menu_left(const struct fw89_target *was) {
+	const char *id = fw89_target_is(was->id, FW89_TARGET_APP);
+	if (id && ui_image_app(id) && !grid_has_app(id))
+		ui_toast_show(ui_tr("mainmenu.in_other"), FW89_ICON_ASTERISK);
+}
+
+static void menu_remove(fw89_screen *s, bool yes) {
+	struct fw89_target t;
+	if (!yes)
+		return;
+	bool any = fw89_menu_get(selected, &t);
 	int err = fw89_menu_set(selected, NULL);
 	menu_saved(s, err);
-	if (!err && def && !grid_has_app(def->id))
-		ui_toast_show(ui_tr("mainmenu.in_other"), FW89_ICON_ASTERISK);
+	if (!err && any)
+		fw89_menu_left(&t);
+}
+
+static void menu_replace(fw89_screen *s, bool yes) {
+	(void)s;
+	if (yes)
+		menu_change();
 }
 
 static void menu_reset(fw89_screen *s, bool yes) {
@@ -1931,6 +2012,7 @@ enum {
 	GRID_RESET,
 	GRID_SEARCH,
 	GRID_FOLDER,
+	GRID_RENAME,
 	GRID_OPTIONS
 };
 static uint8_t grid_options[GRID_OPTIONS];
@@ -1948,15 +2030,26 @@ static void grid_option(fw89_screen *s, int index) {
 			ui_app_launch("shortcuts", arg, true);
 			break;
 		}
+		case GRID_RENAME: {
+			struct fw89_target t;
+			char arg[sizeof(t.id) + 8];
+			if (fw89_menu_get(selected, &t)) {
+				snprintf(arg, sizeof(arg), "rename:%s", t.id);
+				ui_app_launch("shortcuts", arg, true);
+			}
+			break;
+		}
 		case GRID_CHANGE:
-			menu_change();
+			if (!fw89_menu_folder_ask(s, selected, true, menu_replace))
+				menu_change();
 			break;
 		case GRID_MOVE:
 			moving = (int)selected;
 			fw89_screen_rebuild(s);
 			break;
 		case GRID_REMOVE:
-			menu_remove(s);
+			if (!fw89_menu_folder_ask(s, selected, false, menu_remove))
+				menu_remove(s, true);
 			break;
 		default: {
 			struct fw89_dialog d = {.icon = FW89_ICON_SQUARES_FOUR,
@@ -1989,7 +2082,10 @@ static void grid_sheet(fw89_screen *s) {
 	grid_options[n++] = GRID_RESET;
 	items[n] = ui_tr("extras.search");
 	grid_options[n++] = GRID_SEARCH;
-	if (selected != OTHER) {
+	if (any && fw89_target_is(t.id, "folder:")) {
+		items[n] = ui_tr("extras.rename");
+		grid_options[n++] = GRID_RENAME;
+	} else if (selected != OTHER) {
 		items[n] = ui_tr("extras.folder");
 		grid_options[n++] = GRID_FOLDER;
 	}
@@ -2965,7 +3061,7 @@ static void end_held(const struct fw89_key *k) {
 		sw_close();
 		show_front();
 	} else if (idle_bare()) {
-		ui_switch_off();
+		ask_off(ui_front(), false);
 	} else {
 		run_action(ui_keys_act(FW89_KEY_ROLE_END, true, &t), &t);
 	}
@@ -2984,8 +3080,11 @@ static void dispatch(const struct fw89_key *k, bool held) {
 	static struct fw89_target t;
 	/* # locked: its press went to lock_key() as it went down. */
 	if (ui_status.locked && k->code == FW89_KEY_CODE_HASH && k->type == FW89_KEY_PRESS &&
-	        !ui_appmgr_lock_passes(k))
+	        !ui_appmgr_lock_passes(k)) {
+		if (ui_lock_card() == UI_LOCK_CARD_HOLDING)
+			lock_hint(); /* let go too early: the bar is empty again */
 		return;
+	}
 	if (!lock_key(k))
 		return;
 	bool set = ui_keys_has(k->role) && k->role != FW89_KEY_ROLE_END;
@@ -3065,6 +3164,11 @@ static void dispatch(const struct fw89_key *k, bool held) {
 	if (press && k->code < sizeof(pressed_role))
 		pressed_role[k->code] = k->role + 1;
 	fw89_screen *front = ui_front();
+	/* A key still held when its press has opened another screen does nothing there. */
+	if (press)
+		front->press = presses;
+	else if (k->type == FW89_KEY_REPEAT && front->press != presses)
+		return;
 	bool custom = front != home_s && is_home(front);
 	if (custom && k->code == FW89_KEY_CODE_HASH && k->type == FW89_KEY_LONG_PRESS)
 		lock_keypad();
@@ -3104,8 +3208,6 @@ static struct held *held_key(const struct fw89_key *k) {
 static bool terminal_front(void) {
 	return built && built->body == UI_BODY_TERMINAL;
 }
-
-static unsigned presses;
 
 unsigned ui_appmgr_presses(void) {
 	return presses;

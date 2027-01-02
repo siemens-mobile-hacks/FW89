@@ -587,7 +587,10 @@ static int stock_erase(struct mtd_dev_s *dev, off_t block, size_t n) {
 	const struct stock *s = (const struct stock *)dev;
 	if (block < 0 || block > (off_t)s->count || n > s->count - block)
 		return -EINVAL;
+	uint32_t started = storage_progress_ms();
 	int ret = stock_change(s, block * SECTOR, n * SECTOR, NULL);
+	if (ret >= 0)
+		storage_cut_block(started, true);
 	return ret < 0 ? ret : (int)n;
 }
 
@@ -732,7 +735,7 @@ static int mount_volume(struct stock *s) {
 	syslog(LOG_INFO, "sgold: %s mount took %u ms, at %lu ms\n", s->mount, ms,
 	        (unsigned long)(hal_time_us() / 1000));
 	if (ret == 0)
-		storage_cut_check(s->device, s->mount, s->options, !ro);
+		storage_cut_check(s->device, s->mount, s->options, !ro, s->count, false);
 	return ret;
 }
 

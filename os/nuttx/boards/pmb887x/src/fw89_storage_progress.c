@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Erase drives' and a resize's progress (platform/sgold_storage.h) and the timing of its block erases.
+ * Erase drives', a resize's and a format's progress (platform/sgold_storage.h) and the timing of its
+ * block erases.
  *
- * Console line, at the end of every reset that began erasing (doc/hw/nor-flash.md, fact 4):
+ * Console line, at the end of every one that began erasing (doc/hw/nor-flash.md, fact 4):
  *   storage: erase timing blocks=<n> erased=<n> kib=<k> erase_ms=<ms> avg_ms=<ms> min_ms=<ms>
  *            max_ms=<ms> format_ms=<ms> check_ms=<ms> delay_ms=<ms> result=<0|-errno>
  */

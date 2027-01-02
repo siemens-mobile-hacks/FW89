@@ -64,6 +64,7 @@
 #include <fw89/version.h>
 
 #include <safefile/safefile.h>
+#include <safefile/unfinished.h>
 
 #include "module.h"
 #include "pkgzip.h"
@@ -3390,6 +3391,7 @@ static void *job_main(void *arg) {
 	if (g_job.kind != FW89_STORE_JOB_RUN)
 		known_save();
 	g_keep[0] = 0;
+	unfinished_end();
 	atomic_store(&g_job.ended, true);
 	atomic_store(&g_job_running, false);
 	return NULL;
@@ -3401,6 +3403,8 @@ static int job_start(
 		return -EBUSY;
 	if (strlen(arg) >= sizeof(g_job.arg))
 		return -ENAMETOOLONG;
+	if (!unfinished_begin())
+		return -EBUSY;
 	if (g_job.started) /* ended, never collected: its screen went away */
 		pthread_join(g_job.thread, NULL);
 	g_job.started = false;
@@ -3446,6 +3450,7 @@ static int job_start(
 	if (ret) {
 		g_job.ram = (struct fw89_download_buffer){0};
 		atomic_store(&g_job_running, false);
+		unfinished_end();
 		return -ret;
 	}
 	pthread_setname_np(g_job.thread, "store");
@@ -3964,6 +3969,10 @@ static void forget_screen(void) {
 		g_run.given_up = true;
 		atomic_store(&g_stop, true);
 	}
+}
+
+void sdk_store_going_off(void) {
+	atomic_store(&g_stop, true);
 }
 
 void sdk_store_screen_closed(fw89_screen *s, fw89_screen *below) {

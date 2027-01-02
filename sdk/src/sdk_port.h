@@ -74,6 +74,9 @@ int sdk_store_evacuate(uint32_t limit);
 /* S is going away: what a store job has there is dropped. An update goes on with BELOW, the screen
    of the same app under S; without one it is given up if its packages wait for the firmware. */
 void sdk_store_screen_closed(fw89_screen *s, fw89_screen *below);
+/* The phone goes off: a running update stops as on Cancel, without the rest of its downloads. Any
+   other job ends. */
+void sdk_store_going_off(void);
 /* The user hid the progress on S. */
 void sdk_store_progress_hidden(fw89_screen *s);
 /* Whether the store has an approved update: 1, 2 if its packages were to be downloaded to a drive

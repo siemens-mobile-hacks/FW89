@@ -99,9 +99,15 @@ static void change(fw89_app *app) {
 	target_pick(app, &p);
 }
 
+static void replace(fw89_screen *s, bool yes) {
+	if (yes)
+		change(fw89_screen_app(s));
+}
+
 static void activate(fw89_screen *s, unsigned i) {
 	selected = place_of(s, i);
-	change(fw89_screen_app(s));
+	if (!fw89_menu_folder_ask(s, selected, true, replace))
+		change(fw89_screen_app(s));
 }
 
 static void changed(fw89_screen *s, int err) {
@@ -115,6 +121,11 @@ static void reset(fw89_screen *s, bool yes) {
 		changed(s, on_idle(s) ? fw89_softkeys_reset() : fw89_menu_reset());
 }
 
+static void remove_place(fw89_screen *s, bool yes) {
+	if (yes)
+		changed(s, fw89_menu_set(selected, NULL));
+}
+
 enum { CHANGE, REMOVE, RESET };
 
 static void choose(fw89_screen *s, int index) {
@@ -124,9 +135,11 @@ static void choose(fw89_screen *s, int index) {
 	if (index == REMOVE && !fw89_menu_get(selected, &t))
 		index = RESET;
 	if (index == CHANGE) {
-		change(fw89_screen_app(s));
+		if (!fw89_menu_folder_ask(s, selected, true, replace))
+			change(fw89_screen_app(s));
 	} else if (index == REMOVE) {
-		changed(s, fw89_menu_set(selected, NULL));
+		if (!fw89_menu_folder_ask(s, selected, false, remove_place))
+			remove_place(s, true);
 	} else {
 		bool idle = on_idle(s);
 		struct fw89_dialog d = {.icon = idle ? FW89_ICON_KEYBOARD : FW89_ICON_SQUARES_FOUR,
@@ -176,10 +189,18 @@ static void destroy(fw89_app *app) {
 /* The grid owns folder names. Its stable folder number follows a moved tile. */
 #define FOLDER_SIZE 12
 struct folder {
-	char path[128], title[FW89_TARGET_NAME_MAX];
+	unsigned id;
+	char path[128];
 	struct fw89_target items[FOLDER_SIZE];
 	unsigned count;
 };
+static bool folder_find(unsigned id, unsigned *place, struct fw89_target *t) {
+	unsigned n;
+	for (*place = 0; *place < FW89_MENU_PLACES; ++*place)
+		if (fw89_menu_get(*place, t) && sscanf(t->id, "folder:%u", &n) == 1 && n == id)
+			return true;
+	return false;
+}
 static void folder_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct folder *f = fw89_screen_data(s);
 	if (i == f->count) {
@@ -196,10 +217,11 @@ static void folder_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 }
 static void folder_build(fw89_screen *s) {
 	struct folder *f = fw89_screen_data(s);
-	fw89_screen_set_title(s, f->title);
+	struct fw89_target t;
+	unsigned place;
+	fw89_screen_set_title(s, folder_find(f->id, &place, &t) ? t.name : "");
 	fw89_screen_set_list(s, f->count + (f->count < FOLDER_SIZE), FW89_ROW_SINGLE, folder_row, 0);
-	fw89_screen_set_softkeys(
-	        s, f->count ? fw89_tr("extras.remove") : NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 static int folder_save(struct folder *f) {
 	return fw89_file_replace(f->path, f->items, f->count * sizeof(*f->items));
@@ -210,7 +232,7 @@ static const char *folder_add(const struct fw89_target *t, void *ctx) {
 		return fw89_tr("extras.full");
 	for (unsigned i = 0; i < f->count; i++)
 		if (!strcmp(f->items[i].id, t->id))
-			return fw89_tr("extras.full");
+			return fw89_tr("extras.twice");
 	f->items[f->count++] = *t;
 	if (folder_save(f)) {
 		f->count--;
@@ -227,6 +249,55 @@ static void folder_activate(fw89_screen *s, unsigned i) {
 		target_pick(fw89_screen_app(s), &pick);
 	}
 }
+static bool folder_rename_done(
+        fw89_screen *s, const char *value, const char **why, void *context) {
+	(void)context;
+	struct fw89_target t;
+	unsigned place;
+	*why = fw89_tr("mainmenu.failed");
+	if (!*value || strlen(value) >= sizeof(t.name) ||
+	        !folder_find((uintptr_t)fw89_screen_data(s), &place, &t))
+		return false;
+	strcpy(t.name, value);
+	if (fw89_menu_set(place, &t))
+		return false;
+	fw89_app_set_switcher_name(fw89_screen_app(s), value);
+	return true;
+}
+static void folder_rename(fw89_app *app, unsigned id) {
+	struct fw89_target t;
+	unsigned place;
+	if (!folder_find(id, &place, &t))
+		return;
+	struct fw89_editor_definition ed = {.title = fw89_tr("files.rename"),
+	        .text = t.name,
+	        .max_characters = 24,
+	        .done = folder_rename_done};
+	fw89_editor_push(app, &ed, (void *)(uintptr_t)id);
+}
+static void folder_remove(fw89_screen *s, unsigned i) {
+	struct folder *f = fw89_screen_data(s);
+	struct fw89_target old = f->items[i];
+	f->count--;
+	memmove(f->items + i, f->items + i + 1, (f->count - i) * sizeof(old));
+	if (folder_save(f)) {
+		memmove(f->items + i + 1, f->items + i, (f->count - i) * sizeof(old));
+		f->items[i] = old;
+		f->count++;
+		fw89_error_show(fw89_tr("mainmenu.failed"));
+	}
+	fw89_screen_rebuild(s);
+}
+static void folder_option(fw89_screen *s, int index) {
+	struct folder *f = fw89_screen_data(s);
+	unsigned i = fw89_list_focused_row(s);
+	if (index < 0)
+		return;
+	if (i < f->count && !index)
+		folder_remove(s, i);
+	else
+		folder_rename(fw89_screen_app(s), f->id);
+}
 static bool folder_key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return false;
@@ -241,19 +312,9 @@ static bool folder_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	if (k->role != FW89_KEY_ROLE_SOFT_LEFT)
 		return false;
-	unsigned i = fw89_list_focused_row(s);
-	if (i >= f->count)
-		return true;
-	struct fw89_target old = f->items[i];
-	f->count--;
-	memmove(f->items + i, f->items + i + 1, (f->count - i) * sizeof(old));
-	if (folder_save(f)) {
-		memmove(f->items + i + 1, f->items + i, (f->count - i) * sizeof(old));
-		f->items[i] = old;
-		f->count++;
-		fw89_error_show(fw89_tr("mainmenu.failed"));
-	}
-	fw89_screen_rebuild(s);
+	const char *items[] = {fw89_tr("extras.remove"), fw89_tr("extras.rename")};
+	bool any = fw89_list_focused_row(s) < f->count;
+	fw89_sheet(s, fw89_tr("ui.options"), items + !any, any ? 2 : 1, 0, folder_option);
 	return true;
 }
 static void release(fw89_screen *s) {
@@ -288,22 +349,26 @@ static bool folder_name(fw89_screen *s, const char *value, const char **why, voi
 	char path[128];
 	if (id == FW89_MENU_PLACES || folder_path(path, id) || fw89_file_replace(path, "", 0))
 		return false;
+	struct fw89_target was;
+	bool any = fw89_menu_get(place, &was);
 	snprintf(t.id, sizeof(t.id), "folder:%u", id);
 	strcpy(t.name, value);
-	return !fw89_menu_set(place, &t);
+	if (fw89_menu_set(place, &t))
+		return false;
+	if (any)
+		fw89_menu_left(&was);
+	return true;
 }
 static void open_folder(fw89_app *app, const char *id) {
 	struct fw89_target t;
-	unsigned n;
+	unsigned n, place;
 	if (sscanf(id, "folder:%u", &n) != 1 || n >= FW89_MENU_PLACES)
 		return;
-	for (unsigned i = 0; i < FW89_MENU_PLACES; i++) {
-		if (!fw89_menu_get(i, &t) || strcmp(t.id, id))
-			continue;
+	if (folder_find(n, &place, &t)) {
 		struct folder *f = calloc(1, sizeof(*f));
 		if (!f)
-			break;
-		strcpy(f->title, t.name);
+			goto failed;
+		f->id = n;
 		if (!folder_path(f->path, n)) {
 			int bytes = fw89_file_read_all(f->path, f->items, sizeof(f->items));
 			if (bytes >= 0) {
@@ -315,19 +380,26 @@ static void open_folder(fw89_app *app, const char *id) {
 					        !strncmp(e->id, "folder:", 7))
 						ok = false;
 				}
-				if (ok && fw89_screen_push(app, &folder_def, f))
+				if (ok && fw89_screen_push(app, &folder_def, f)) {
+					fw89_app_set_switcher_name(app, t.name);
 					return;
+				}
 			}
 		}
 		free(f);
-		break;
 	}
+failed:
 	fw89_error_show(fw89_tr("mainmenu.failed"));
 }
-/* "idle", "menu" and "speed" are the pages; "change:PLACE" and "speed:DIGIT" open the picker. */
+/* "idle", "menu" and "speed" are the pages; "change:PLACE" and "speed:DIGIT" open the picker,
+   "newfolder:PLACE" and "rename:TARGET" the editor for a folder's name. */
 static void open_page(fw89_app *app, const char *arg) {
+	fw89_app_set_switcher_name(app, NULL);
 	if (!strcmp(arg, "search")) {
+		fw89_app_set_switcher_name(app, fw89_tr("extras.search"));
 		target_search(app);
+	} else if (!strncmp(arg, "rename:folder:", 14)) {
+		folder_rename(app, (unsigned)strtoul(arg + 14, NULL, 10));
 	} else if (!strncmp(arg, "folder:", 7))
 		open_folder(app, arg);
 	else if (!strncmp(arg, "newfolder:", 10)) {

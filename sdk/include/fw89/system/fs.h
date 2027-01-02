@@ -37,6 +37,11 @@ void fw89_screenshot_get_chosen_folder(char *buf, size_t len);
 /* path: a folder, or NULL or "" for the default. 0, or the error of the save. */
 int fw89_screenshot_set_folder(const char *path);
 
+/* Work on files that the phone's switch-off waits for, as it does for fw89_work_start()'s. Any
+   thread. False once the phone is going off: the work must not begin. For Files, not exported. */
+bool fw89_unfinished_begin(void);
+void fw89_unfinished_end(void);
+
 /* Bytes free for apps and in all on the volume of dir (statvfs's f_bavail and f_blocks, in f_frsize
    units), and that unit in *unit if not NULL. In a debug build with the test setting free=fixed,
    half the total is free, whatever the volume holds (screenshots of free space). */

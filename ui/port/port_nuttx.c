@@ -782,6 +782,7 @@ static int setup(void) {
 		ui_port_lit();
 		return 0;
 	}
+	ui_format_first(keys_fd, bus);
 #endif
 	if (bus) {
 		bus_subscribe(bus, BUS_TOPIC_BATTERY);

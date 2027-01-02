@@ -33,6 +33,7 @@
 #include <platform/updater.h>
 #include <platform/watchdog.h>
 #include <powerd/off_limit.h>
+#include <safefile/unfinished.h>
 #include <storaged/storaged.h>
 #include <telephony/cell.h>
 #include <telephony/telephony.h>
@@ -60,7 +61,7 @@
 #define WDT_TIMEOUT_MS   10000u
 #define MUSIC_SAVE_MS    8000  /* mediad's queue at switch-off; OFF_LIMIT_MS bounds all of it */
 #define STOP_TIMEOUT     2500 /* audiod's stop at switch-off, a recording's last write in it */
-#define USB_SAVE_MS     180000
+#define FILES_MS        180000u /* files_written() */
 #define SHUTDOWN_UI_MS  1000  /* the UI's shutdown screen, when powerd switches off by itself */
 #define DSP_RETRY_MS    5000u /* the next try to idle a DSP that is in use */
 #define DSP_HELD_MS     60000u /* the same with the screen on, where the user mostly stays */
@@ -1332,6 +1333,16 @@ static void stack_report(bool restart) {
 }
 #endif
 
+/* Everybody who writes files has ended: a copy's clean-up, a package's installation. */
+static bool files_written(void) {
+	bool all = unfinished_finish();
+#ifndef FW89_RAMBOOT
+	/* What a PC wrote can still be in RAM: up to 2 MB, at 25 KB/s or more. */
+	all &= storaged_usb_finish();
+#endif
+	return all;
+}
+
 /* Everything but the last step of a switch-off or a restart: the UI told, audio stopped, sync.
    off_limit.h bounds all of it and gives the heartbeats. */
 static void wind_down(const char *reason, bool restart) {
@@ -1368,13 +1379,10 @@ static void wind_down(const char *reason, bool restart) {
 		bus_call(P.bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
 	}
 	watchdog_beat(P.wdt);
-#ifndef FW89_RAMBOOT
-	/* What a PC wrote can still be in RAM: up to 2 MB, at 25 KB/s or more. */
-	for (unsigned i = 0; !storaged_usb_finish() && i < USB_SAVE_MS / 100; i++) {
+	for (unsigned i = 0; !files_written() && i < FILES_MS / 100; i++) {
 		usleep(100000);
 		off_limit_extend();
 	}
-#endif
 	off_limit_extend();
 	say("sync");
 	/* At powerd's priority on purpose: the phone is going off, nothing must hold up the sync. */

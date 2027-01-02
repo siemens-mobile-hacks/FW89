@@ -512,10 +512,26 @@ static void test_cancel(void) {
 	CHECK(fop_remove_tree(at("big")) == 0);
 }
 
-/* An app that closes lets go of its copy at once; the thread still removes what it wrote. */
+static atomic_int going, begun;
+static atomic_bool refused;
+static bool begin_hook(void) {
+	if (atomic_load(&refused))
+		return false;
+	atomic_fetch_add(&begun, 1);
+	atomic_fetch_add(&going, 1);
+	return true;
+}
+static void end_hook(void) {
+	atomic_fetch_sub(&going, 1);
+}
+
+/* An app that closes lets go of its copy at once; the thread still removes what it wrote, and fop_end
+   comes only then. */
 static void test_drop(void) {
 	struct fop_scan scan;
 	int err;
+	fop_begin = begin_hook;
+	fop_end = end_hook;
 	write_file(at("drop.bin"), 3 << 20, 4);
 	CHECK(fop_scan(at("drop.bin"), &scan) == 0);
 	pthread_mutex_lock(&gate); /* the thread's clean-up waits here (__wrap_unlink) */
@@ -529,11 +545,19 @@ static void test_drop(void) {
 		} while (!p.done);
 		fop_drop(op);
 	}
+	CHECK(atomic_load(&going) == 1);
 	atomic_store(&hold_copy, false);
 	pthread_mutex_unlock(&gate);
-	for (int i = 0; i < 5000 && exists(at("drop-copy.bin")); i++)
+	for (int i = 0; i < 5000 && atomic_load(&going); i++)
 		usleep(1000);
+	CHECK(!atomic_load(&going) && atomic_load(&begun) == 1);
 	CHECK(!exists(at("drop-copy.bin")));
+	atomic_store(&refused, true);
+	struct fop_progress p;
+	CHECK(run(FOP_COPY, at("drop.bin"), at("drop-copy.bin"), &p) == -ECANCELED);
+	CHECK(!exists(at("drop-copy.bin")) && atomic_load(&begun) == 1);
+	fop_begin = NULL;
+	fop_end = NULL;
 	usleep(20 * 1000); /* the thread frees op after its unlink */
 	CHECK(fop_remove_tree(at("drop.bin")) == 0);
 }

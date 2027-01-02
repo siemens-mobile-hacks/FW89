@@ -436,7 +436,7 @@ foreach(board el71 s75)
 	endforeach()
 	set_tests_properties(ui.files_browser.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-browser-${board}")
-	foreach(walk onto select install drives panels stack paste list)
+	foreach(walk onto select install drives panels stack paste list off)
 		add_test(NAME ui.files_${walk}.${board} COMMAND ${dname}
 			--walk "${FW89_ROOT}/test/ui/files-${walk}.walk"
 			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix files-${walk}-
@@ -507,7 +507,8 @@ foreach(board el71 s75)
 	add_test(NAME ui.marquee.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/marquee.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
 	add_test(NAME ui.home_package.${board} COMMAND ${name} --data --walk "${FW89_ROOT}/test/ui/home-package.walk"
-		--out "${CMAKE_CURRENT_BINARY_DIR}/home-package-${board}")
+		--out "${CMAKE_CURRENT_BINARY_DIR}/home-package-${board}" --prefix home-package-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.modules.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/modules.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
 	add_test(NAME ui.shell.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/shell.walk"
@@ -524,6 +525,9 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.idle.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/idle.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix idle-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.idle_keys.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/idle-keys.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix idle-keys-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.battery.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/battery.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix battery-)
@@ -771,7 +775,7 @@ foreach(board el71 s75)
 		-Wl,--wrap=sdk_store_screen_closed,--wrap=fw89_download_begin_ram
 		-Wl,--wrap=fw89_download_finish,--wrap=fw89_update_read_ram,--wrap=fw89_update_install_ram
 		-Wl,--wrap=fw89_update_ready,--wrap=fw89_release_fault,--wrap=fw89_release_offline
-		-Wl,--wrap=sdk_release_approved)
+		-Wl,--wrap=sdk_release_approved,--wrap=fw89_store_job_get)
 	target_link_libraries(${mname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	set(market_screens ${board})
@@ -852,7 +856,7 @@ foreach(board el71 s75)
 		list(APPEND looks square)
 	endif()
 	foreach(look ${looks})
-		foreach(test switcher search keys keys-rules keys-e71 keys-s68 keys-s66 keys-c65 keys-sl65)
+		foreach(test switcher search menu-folder keys keys-rules keys-e71 keys-s68 keys-s66 keys-c65 keys-sl65)
 			string(REPLACE "-" "_" id ${test})
 			set(walk ${test})
 			set(env "${menu_env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/${test}-${look}")
@@ -873,7 +877,7 @@ foreach(board el71 s75)
 				--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${look}")
 			set_tests_properties(${name_of} PROPERTIES ENVIRONMENT "${env}")
 			foreach(lang en ru)
-				if(test MATCHES "^(switcher|search|keys|keys-e71)$")
+				if(test MATCHES "^(switcher|search|menu-folder|keys|keys-e71)$")
 					string(REPLACE "ui." "ui.texts_${lang}_" texts ${name_of})
 					add_test(NAME ${texts} COMMAND ${uname} --texts ${lang}
 						--walk "${FW89_ROOT}/test/ui/${walk}.walk"

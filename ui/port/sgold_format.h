@@ -12,5 +12,8 @@ void ui_format_run(int fd, int wdt, struct bus *bus);
  * last format was cut, one question each: Format or Not now. At start also that /data couldn't be
  * opened. */
 void ui_cut_prompt(void);
+/* The first start with a blank drive: formats it, without a question, before anything reads /data.
+ * Nothing when it has a file system. */
+void ui_format_first(int fd, struct bus *bus);
 bool ui_cut_due(void);
 void ui_cut_run(int fd, int wdt, struct bus *bus);

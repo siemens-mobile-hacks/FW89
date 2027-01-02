@@ -137,7 +137,8 @@ foreach(t test_powerd_off test_powerd_charge)
 		"${services}/powerd/src/amc.c" "${services}/powerd/src/display.c" "${services}/powerd/src/off_limit.c"
 		"${services}/powerd/src/fakes.c" "${services}/powerd/src/power_use.c"
 		"${FW89_ROOT}/platform/power/charger_eval.c" "${FW89_ROOT}/platform/power/battery.c"
-		"${FW89_ROOT}/platform/power/light_battery.c" "${gen}/board.c")
+		"${FW89_ROOT}/platform/power/light_battery.c" "${FW89_ROOT}/lib/safefile/src/unfinished.c"
+		"${gen}/board.c")
 	set_target_properties(${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_compile_definitions(${t} PRIVATE _GNU_SOURCE FW89_TELEPHONY)
 	target_include_directories(${t} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"

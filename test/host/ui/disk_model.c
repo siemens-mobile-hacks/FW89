@@ -23,6 +23,8 @@
  *                     closes it
  *   sent N            for "until": N files went over
  *   settled           for "until": no copy runs, or it asks something
+ *   hold              a copy stops after its first bytes until it is cancelled (fop.c, PAUSE_FILE)
+ *   ended             for "until": nothing holds up a switch-off (safefile/unfinished.h)
  */
 #include <fw89/system/app.h>
 #include <fw89/system/bluetooth.h>
@@ -41,6 +43,7 @@
 #include <fw89/bluetooth.h>
 #include <fw89/fw89.h>
 #include <fw89/system/jars.h>
+#include <safefile/unfinished.h>
 #include <ui/core.h>
 
 #include "../../../apps/files/files.h"
@@ -535,6 +538,16 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 			return 0;
 		usleep(20 * 1000); /* "until" asks a thousand times: the copy has time on a busy host */
 		return 1;
+	}
+	if (!strcmp(argv[0], "hold")) {
+		mkdir(FW89_FOLDER_SYSTEM, 0755);
+		mkdir(FW89_FOLDER_APPS, 0755);
+		put(FW89_FOLDER_APPS "/pause", "x");
+		return 0;
+	}
+	if (!strcmp(argv[0], "ended")) {
+		usleep(1000);
+		return unfinished_any();
 	}
 	if (argc == 3 && !strcmp(argv[0], "space")) {
 		room[argv[1][0] == 'c'] = strcmp(argv[2], "-") ? strtoull(argv[2], NULL, 10) << 10 : 0;

@@ -388,7 +388,12 @@ the snooze. A reading below 2500 mV is taken as a broken measurement and ignored
    layer 1 after a DSP that hung.
 2. For powerd's own reasons, 1 s since step 1's event for the UI's shutdown screen.
 3. audiod stopped.
-4. What a PC wrote to the USB drive saved (`storaged_usb_finish()`, at most 3 minutes).
+4. Work on files that runs is waited for (at most 3 minutes), so that none is cut:
+   - Files' operations and the SDK's background work, which the UI has cancelled with its shutdown
+     screen, and a change to the installed packages, which ends (an update that still downloads is
+     cancelled). Who does such work says so (`safefile/unfinished.h`), and from here on nothing new
+     begins.
+   - What a PC wrote to the USB drive is saved (`storaged_usb_finish()`).
 5. mediad's queue and place (the UI has asked for them already, before the battery history: on a full
    `/data` there isn't time for them after it), the queued settings and the charging log written, then the system log, then `sync()`.
 6. `power_off()`: flash writes stopped (at most 5 s for a running operation), PCM stop, DSP down,
@@ -407,8 +412,8 @@ something is playing or paused), then "Saving files"; it draws that last frame a
 For powerd's own reasons the UI can draw only once and shows the first step that applies.
 
 **Time limit** (`off_limit.h`): a write on a full `/data` can take the file system many seconds. So
-the steps before "sync" have 12 s together, and the saving and `sync()` 12 s more; the USB drive's
-data has its own limit. A thread at 216 gives the heartbeats of every
+the steps before "sync" have 12 s together, and the saving and `sync()` 12 s more; step 4
+has its own limit. A thread at 216 gives the heartbeats of every
 watchdog client meanwhile, since the UI may be waiting for the same file system. When a limit
 passes, it logs "files not saved in 12000 ms, going on" and does step 6 (or the restart) itself.
 `power_off()` stops the flash writes first, so what was saved before stays whole; a file being

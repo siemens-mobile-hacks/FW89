@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: MIT
+# Switching off while Files copies (doc/ui/README.md, "power-menu"), on the drives of
+# test/host/ui/disk_model.c (host only: ctest ui.files_off.<board>).
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+ui disk tree
+ui disk grow /card/Trips/new.txt 64
+ui disk hold
+ui files option /card/Trips/new.txt files.copy
+key left
+key left
+key center                      # Phone
+key soft_left                   # Copy here
+await files/copy-to+progress
+key app_switcher                # END would cancel it
+expect switcher
+key end
+expect home
+key end:long                    # END held on the idle screen
+expect home+dialog
+shot ask
+key soft_right                  # Cancel: the copy goes on
+expect home
+# The Phone menu asks as well, and for a restart.
+key end
+key 2
+expect home+dialog
+shot ask-restart
+key end
+expect home
+# --- Yes: the copy is cancelled and what it wrote removed
+key end
+key center
+expect home+dialog
+key soft_left                   # Switch off
+expect home+shutdown
+until disk ended
+ui disk none /data/new.txt

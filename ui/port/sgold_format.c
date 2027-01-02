@@ -41,7 +41,7 @@ bool ui_format_setup(void) {
 	setup = state != FW89_STORAGE_STOCK && state != FW89_STORAGE_POOLED &&
 	        state != FW89_STORAGE_RAM;
 #else
-	/* SGOLD2 formats an erased region itself and never asks at start (fw89_data.c). */
+	/* SGOLD2 formats an erased region without a question (ui_format_first()). */
 	setup = false;
 #endif
 	pending = setup;
@@ -60,6 +60,13 @@ void ui_resize_prompt(void) {
 
 bool ui_format_pending(void) {
 	return pending;
+}
+
+static lv_obj_t *full_panel(void) {
+	lv_obj_t *panel = ui_box(lv_layer_top());
+	lv_obj_set_size(panel, UI_SCREEN_W, UI_SCREEN_H);
+	ui_set_bg(panel, UI_C_BG, LV_OPA_COVER);
+	return panel;
 }
 
 static lv_obj_t *show_body(
@@ -124,14 +131,17 @@ static lv_obj_t *centered(lv_obj_t *panel, lv_obj_t *under, int32_t gap) {
 	return label;
 }
 
-static void progress_show(lv_obj_t *panel, int fd, struct progress *p) {
-	lv_obj_t *body = show(panel, fd, keep ? "settings.resize_wait" : "settings.drive_wait", NULL, NULL);
+static void progress_show(lv_obj_t *panel, int fd, const char *text, struct progress *p) {
+	lv_obj_t *body = show(panel, fd, text, NULL, NULL);
 	lv_obj_align(body, LV_ALIGN_TOP_MID, 0, UI_SQUARE ? 18 : 26);
 	lv_obj_t *track = ui_box(panel);
 	lv_obj_set_size(track, UI_SCREEN_W - 20, UI_PROGRESS);
 	lv_obj_set_style_radius(track, 2, 0);
 	ui_set_bg(track, UI_C_PROGRESS_TRACK, LV_OPA_COVER);
 	lv_obj_align(track, LV_ALIGN_CENTER, 0, 8);
+	lv_obj_update_layout(panel);
+	if (lv_obj_get_y(track) < lv_obj_get_y2(body) + 6)
+		lv_obj_align_to(track, body, LV_ALIGN_OUT_BOTTOM_MID, 0, 6);
 	p->fill = ui_box(track);
 	lv_obj_set_size(p->fill, 0, UI_PROGRESS);
 	lv_obj_set_style_radius(p->fill, 2, 0);
@@ -383,9 +393,7 @@ static int make_room(lv_obj_t *panel, int fd, int wdt, struct bus *bus, uint32_t
 
 void ui_format_run(int fd, int wdt, struct bus *bus) {
 	enum ui_sysmodal modal = ui_sysmodal_get();
-	lv_obj_t *panel = ui_box(lv_layer_top());
-	lv_obj_set_size(panel, UI_SCREEN_W, UI_SCREEN_H);
-	ui_set_bg(panel, UI_C_BG, LV_OPA_COVER);
+	lv_obj_t *panel = full_panel();
 	enum fw89_storage_state state = fw89_storage_state();
 	bool finished = state == FW89_STORAGE_IO, choose = false, confirm = false;
 	struct fw89_storage_split split[FW89_STORAGE_SPLITS];
@@ -476,7 +484,7 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 				continue;
 			}
 			struct progress progress;
-			progress_show(panel, fd, &progress);
+			progress_show(panel, fd, keep ? "settings.resize_wait" : "settings.drive_wait", &progress);
 			keep_on(bus, true);
 			if (!setup)
 				sdk_media_close_index();
@@ -550,6 +558,30 @@ static void *cut_format(void *arg) {
 	return NULL;
 }
 
+static int format_drive(lv_obj_t *panel, int fd, int wdt, struct bus *bus, const char *point) {
+	struct progress progress;
+	progress_show(panel, fd, "settings.drive_prepare", &progress);
+	ui_port_lit(); /* nothing else has lit the first start's screen yet */
+	keep_on(bus, true);
+	cut_point = point;
+	int ret = run_job(cut_format, fd, wdt, &progress);
+	keep_on(bus, false);
+	printf("ui: storage cut format %s %d\n", point, ret);
+	fflush(stdout);
+	return ret;
+}
+
+void ui_format_first(int fd, struct bus *bus) {
+	const char *point;
+	if (!fw89_storage_first() || !fw89_storage_cut(&point, 1))
+		return;
+	sdk_port_init(bus);
+	lv_obj_t *panel = full_panel();
+	/* One that fails is asked about once the UI is up, as after a cut. */
+	format_drive(panel, fd, -1, bus, point);
+	lv_obj_delete(panel);
+}
+
 void ui_cut_run(int fd, int wdt, struct bus *bus) {
 	const char *points[FW89_STORAGE_CUT_MAX];
 	unsigned n = fw89_storage_cut(points, FW89_STORAGE_CUT_MAX);
@@ -563,9 +595,7 @@ void ui_cut_run(int fd, int wdt, struct bus *bus) {
 	cut_requested = false;
 	if (!n && !failed)
 		return;
-	lv_obj_t *panel = ui_box(lv_layer_top());
-	lv_obj_set_size(panel, UI_SCREEN_W, UI_SCREEN_H);
-	ui_set_bg(panel, UI_C_BG, LV_OPA_COVER);
+	lv_obj_t *panel = full_panel();
 	if (failed) {
 		cut_show(panel, fd, failed, "/data", NULL, "ui.ok");
 		if (!cut_key(fd, wdt, modal)) {
@@ -591,12 +621,7 @@ void ui_cut_run(int fd, int wdt, struct bus *bus) {
 			continue;
 		}
 		syslog(LOG_INFO, "ui: %s: the user chose to format it\n", points[i]);
-		show(panel, fd, "settings.drive_formatting", NULL, NULL);
-		keep_on(bus, true);
-		cut_point = points[i];
-		int ret = run_job(cut_format, fd, wdt, NULL);
-		keep_on(bus, false);
-		printf("ui: storage cut format %s %d\n", points[i], ret);
+		int ret = format_drive(panel, fd, wdt, bus, points[i]);
 		cut_show(panel, fd, ret ? "settings.cut_failed" : "settings.cut_done", points[i], NULL,
 		        "ui.ok");
 		cut_key(fd, wdt, modal);

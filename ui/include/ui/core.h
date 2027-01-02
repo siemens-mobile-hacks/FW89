@@ -439,6 +439,7 @@ struct fw89_screen {
 	bool building; /* inside def->build: SDK calls record, nothing is drawn */
 	uint32_t built_frames; /* ui_port_frame()'s count when show_front() built it */
 	/* Overlay */
+	unsigned press; /* ui_appmgr_presses() at its last key press */
 	enum ui_overlay ov;
 	struct ui_sheet sheet;
 	struct ui_dialog_state dialog;
@@ -839,6 +840,9 @@ void ui_toast_show(const char *text, uint16_t icon);
 void ui_error_show(const char *text);
 /* The phone switches off: the app in front saves what it would when it leaves. */
 void ui_app_pause_front(void);
+/* The phone switches off: apps that still work on files are closed, which cancels it and removes what
+   is half done. powerd waits for the end of that (safefile/unfinished.h). */
+void ui_apps_stop_work(void);
 /* The same as an error for what isn't a failure. TITLE is a translation: not copied. */
 void ui_notice_show(const char *title, const char *text);
 /* The same, after a call, and in place of the one still unread with this title (a ui_tr() text). */

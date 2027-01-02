@@ -7,7 +7,8 @@
  *
  * Installed images recognize either the stock runs below or a single FW89 volume, which starts
  * where the user put the border to the apps area (D154); what lies below it is made cached code.
- * Only an entirely erased region may be formatted automatically.
+ * Only an entirely erased region may be formatted automatically: by the UI at the first start, or at
+ * the mount in an image without one.
  *
  * A RAM-boot image (CONFIG_FW89_RAMBOOT) mounts the phone's own partitions where the stock
  * firmware keeps them, read-write on the phone's flash (D38): the board file's
@@ -158,7 +159,7 @@ static int data_erase(struct mtd_dev_s *dev, off_t startblock, size_t nblocks) {
 	static bool told;
 	for (size_t i = 0; i < nblocks && !err; i++) {
 		struct flashmap_erase_stats stats;
-		uint32_t block = (uint32_t)(startblock + i);
+		uint32_t block = (uint32_t)(startblock + i), started = storage_progress_ms();
 		take(d);
 		err = flashmap_erase(block * map->block);
 		flashmap_get_erase_stats(&stats);
@@ -169,6 +170,8 @@ static int data_erase(struct mtd_dev_s *dev, off_t startblock, size_t nblocks) {
 		if (stats.suspend_failed && !told)
 			syslog(LOG_ERR, "data: erase suspend failed: off until the next start\n");
 		told = stats.suspend_failed;
+		if (!err)
+			storage_cut_block(started, true);
 	}
 	if (err)
 		syslog(LOG_ERR, "data: erase of block %ld: %s\n", (long)startblock, hal_cfi_strerror(err));
@@ -189,6 +192,8 @@ static int data_blank(struct mtd_dev_s *dev, off_t block) {
 	take(d);
 	int r = flashmap_block_erased(off) ? flashmap_blank_check(off) : 0;
 	give(d);
+	if (r == 1)
+		storage_cut_block(0, false);
 	return r == 1;
 }
 
@@ -359,7 +364,8 @@ static int mount_one(const struct fw89_board_stock_ffs *v, bool *readonly) {
 	syslog(LOG_INFO, "data: %s mount took %lu ms, at %lu ms\n", v->mount,
 	        (unsigned long)((hal_time_us() - t0) / 1000), (unsigned long)(hal_time_us() / 1000));
 	if (options != scratch)
-		storage_cut_check(DATA_DEV, v->mount, options, !(shared || protected || g_readonly));
+		storage_cut_check(DATA_DEV, v->mount, options, !(shared || protected || g_readonly),
+		        v->size / fw89_board()->flash_block, false);
 	return ret;
 }
 
@@ -445,9 +451,10 @@ static int mount_single(const char *point, bool format, bool trust_blank) {
 	snprintf(options, sizeof(options), "%s%s%s", base, format ? ",format" : "",
 	        trust_blank ? ",trustblank" : "");
 	int ret = nx_mount(DATA_DEV, point, "sieffs", 0, options);
-	/* An FW89 drive that was not erased whole when found, whose format a cut stopped (D125). */
+	/* An FW89 drive whose format a cut stopped, or that has none yet (D125). */
 	if (ret == 0 && !format && !strcmp(point, "/data"))
-		storage_cut_check(DATA_DEV, point, base, !g_readonly && !g_held);
+		storage_cut_check(DATA_DEV, point, base, !g_readonly && !g_held, flashmap_data()->blocks,
+		        g_layout == FLASHMAP_ERASED);
 	return ret;
 }
 
@@ -457,7 +464,9 @@ static int mount_disk(void) {
 	/* An erased region would be formatted. */
 	if (g_held && g_layout == FLASHMAP_ERASED)
 		return -EACCES;
-	return mount_single("/data", g_layout == FLASHMAP_ERASED, false);
+	/* It takes minutes on a chip without a blank check: the UI does it, where there is one, and
+	 * shows how far it is (ui_format_first()). */
+	return mount_single("/data", g_layout == FLASHMAP_ERASED && !pmb887x_has_ui(), false);
 }
 
 enum fw89_storage_state fw89_storage_state(void) {

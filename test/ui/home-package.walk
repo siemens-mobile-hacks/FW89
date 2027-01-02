@@ -8,6 +8,7 @@ key end
 expect home
 ui messages select-home
 expect sample_launcher/home
+shot home                       # four favorites, the first one selected
 key hash:long
 expect home+toast
 key up

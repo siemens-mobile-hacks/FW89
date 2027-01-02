@@ -43,6 +43,14 @@ static bool named = true, plan = true, running;
 static char what[16] = "both", phone[16] = "4e59af1";
 static int left = -1;
 static bool other_job, battery_low;
+
+int __wrap_fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step);
+int __wrap_fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step) {
+	snprintf(name, nlen, "Agave");
+	*percent = 40;
+	*step = "";
+	return other_job ? 1 : -ENOENT;
+}
 static struct fetch_result fault;
 static const char *refusal;
 static char title[80] = "2027-01-01-03 · 0123456";

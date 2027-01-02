@@ -28,6 +28,7 @@
 #include <platform/watchdog.h>
 #include <powerd/off_limit.h>
 #include <powerd/powerd.h>
+#include <safefile/unfinished.h>
 #include <storaged/storaged.h>
 #include <telephony/telephony.h>
 
@@ -53,7 +54,7 @@
 #define MUSIC_SAVE_MS 8000 /* as powerd.c */
 #define START_CONFIRM_MS 400u /* as powerd.c */
 #define STOP_TIMEOUT 2500 /* audiod's stop, a recording's last write in it */
-#define USB_SAVE_MS 180000 /* as powerd.c */
+#define FILES_MS 180000u /* as powerd.c */
 
 static struct powerd_status status = {
         .screen.state = POWERD_SCREEN_OFF, .mode = POWERD_MODE_NORMAL};
@@ -224,6 +225,16 @@ static void radio_off(void) {
 #endif
 }
 
+/* Everybody who writes files has ended: a copy's clean-up, a package's installation. */
+static bool files_written(void) {
+	bool all = unfinished_finish();
+#ifndef FW89_RAMBOOT
+	/* What a PC wrote can still be in RAM. */
+	all &= storaged_usb_finish();
+#endif
+	return all;
+}
+
 /* The steps of a switch-off or a restart, up to what ends FW89. mark: a file for the next start, or
    NULL; 0 or a negative errno if it couldn't be left. */
 static int wind_down(void (*last)(void) __attribute__((noreturn)), const char *mark) {
@@ -240,15 +251,12 @@ static int wind_down(void (*last)(void) __attribute__((noreturn)), const char *m
 	struct bus_msg reply;
 	bus_call(bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
 	watchdog_beat(wdt);
-#ifndef FW89_RAMBOOT
-	/* What a PC wrote can still be in RAM. */
-	for (unsigned i = 0; !storaged_usb_finish() && i < USB_SAVE_MS / 100; i++) {
+	for (unsigned i = 0; !files_written() && i < FILES_MS / 100; i++) {
 		usleep(100000);
 		watchdog_beat(wdt);
 		off_limit_extend();
 	}
 	off_limit_extend();
-#endif
 	printf("powerd: sync\n");
 	fflush(stdout);
 	/* At powerd's priority on purpose: the phone is going off. */

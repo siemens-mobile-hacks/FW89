@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: MIT
+# A folder of the main menu (doc/ui/README.md, "Main menu"): made on a place that is taken, filled,
+# renamed, replaced and removed. Host only (ctest ui.menu_folder.<board>).
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0
+ui model reset
+key end
+expect home
+# --- New folder in the place of an app, which goes to Other
+key center
+key 1
+expect contacts/contacts
+key end
+key center
+expect menu
+key soft_left
+expect menu+sheet
+key up
+key center                      # New folder
+expect shortcuts/editor
+type 2
+key soft_left
+expect menu+toast
+shot in-other
+# --- In the folder
+key center
+expect shortcuts/folder-menu
+key center                      # Add shortcut
+expect shortcuts/target
+key 1                           # the first app, in any language
+key center
+expect shortcuts/folder-menu
+shot folder
+key soft_left
+expect shortcuts/folder-menu+sheet
+shot options-shortcut
+key 2                           # Rename folder
+expect shortcuts/editor
+type 3
+key soft_left
+expect shortcuts/folder-menu
+key down                        # Add shortcut: the same one again
+key center
+key 1
+key center
+expect shortcuts/targets+error
+shot twice
+key center
+key soft_right
+key soft_right
+expect shortcuts/folder-menu
+key app_switcher
+key left
+shot switcher                   # the folder's name
+key soft_right
+key up
+key soft_left                   # Remove shortcut
+key 1
+expect shortcuts/folder-menu
+key soft_left                   # Add shortcut is left: only the name can change
+shot options-empty
+key soft_right
+key soft_right
+expect menu
+# --- From the menu: the name, another target, and off
+key soft_left
+shot options-folder
+key up
+key center                      # Rename folder
+expect shortcuts/editor
+type 4
+key soft_left
+expect menu
+key soft_left
+key 1                           # Change
+expect menu+dialog
+shot replace
+key soft_right
+expect menu
+key soft_left
+key 3                           # Remove
+expect menu+dialog
+shot remove
+key soft_right                  # Cancel: it stays
+expect menu
+shot kept
+key soft_left
+key 3
+key soft_left                   # Remove
+expect menu
+shot removed
+# --- The Keyboard page asks as well
+key soft_left
+key up
+key center                      # New folder
+type 2
+key soft_left
+ui app-open shortcuts menu
+expect shortcuts/layout
+key soft_left
+key 2                           # Remove
+expect shortcuts/layout+dialog
+key soft_right
+key center                      # Change
+expect shortcuts/layout+dialog
+key soft_left
+expect shortcuts/target
+key soft_right
+key soft_left
+key 2
+key soft_left                   # Remove
+expect shortcuts/layout
+shot page-removed

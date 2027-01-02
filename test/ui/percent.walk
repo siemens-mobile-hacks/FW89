@@ -78,3 +78,14 @@ status registration=registered network=A_network_with_quite_a_long_name batt=77
 shot home                    # the name gives way
 status registration=searching signal=0
 shot home-searching
+# Too much for 132 x 176: what tells least goes until the clock is whole, and a name of which only
+# some letters would be left.
+cfg clock=22:58
+status registration=registered signal=4 batt=100 charging=1 h24=0 card=1 play=playing usb=1 voicemail=1 message=1
+key star:long                # silent
+status locked=1
+shot home-fullest
+status usb=0 voicemail=0 locked=0 registration=unregistered limit=failed
+shot home-limited
+status card=0 play=none message=0 charging=0 batt=42 h24=1
+shot home-limited-fits
