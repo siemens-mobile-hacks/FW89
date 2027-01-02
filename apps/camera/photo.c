@@ -17,6 +17,12 @@
 
 #include "photo.h"
 
+uint64_t camera_ms(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
+}
+
 bool photo_on_card(const char *path) {
 	return !strcmp(path, FW89_FOLDER_CARD) || !strncmp(path, FW89_FOLDER_CARD "/", sizeof(FW89_FOLDER_CARD));
 }

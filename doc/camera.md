@@ -207,6 +207,8 @@ the camera key and *Stop* do anything. Up or Down held steps on until the last z
   and skip one frame when that changed it.
 - Leaving aborts the frame in progress instead of waiting for it, which in the dark can take a
   quarter of a second. A photo that is being saved is finished first.
+- Five minutes after the last key the app closes by itself, also from its settings, since an open
+  camera drains the battery. A recording goes on, and the time counts from its end.
 - **Closing** stops the stream and drains the CIF while the sensor still clocks it, then powers the
   sensor down. A CIF that doesn't stop may still be writing to memory: its buffer stays allocated,
   and each later open powers the sensor and drains again, returning `-EBUSY` until it stops.

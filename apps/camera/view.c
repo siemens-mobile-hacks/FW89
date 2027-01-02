@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "prefs.h"
 #include "view.h"
 
 static bool wide(void) {
@@ -358,7 +359,8 @@ static void help_build(fw89_screen *s) {
 }
 
 void camera_help_push(fw89_app *app, bool flash) {
-	static const struct fw89_screen_definition def = {.id = "help", .build = help_build};
+	static const struct fw89_screen_definition def = {
+	        .id = "help", .build = help_build, .key = camera_prefs_key};
 	help_flash = flash;
 	fw89_screen_push(app, &def, NULL);
 }

@@ -25,6 +25,8 @@
 #define VIEWFINDER_US 60000
 /* Within a picture's time at the sensor's 15 a second: a recording may show every one. */
 #define UPDATE_MS 30
+/* An open camera nobody uses drains the battery: it closes this long after the last key. */
+#define UNUSED_MS (5 * 60 * 1000)
 /* Below the UI's 100 (SCHED_FIFO without time slices, D127): a worker that never waits for a
    frame would otherwise hold off keys and drawing. */
 #define WORKER_PRIORITY 90
@@ -72,6 +74,7 @@ static bool idle(enum state state) {
 struct viewfinder {
 	fw89_screen *screen;
 	int timer;
+	uint64_t used; /* camera_ms() of the last key or recording */
 	fw89_settings *settings;
 	struct camera_prefs shot; /* the settings, read again when they may have changed */
 	unsigned zoom;            /* step */
@@ -419,6 +422,15 @@ static void update(void *ctx) {
 	struct fw89_status status;
 	fw89_status_get(&status);
 	pthread_mutex_lock(&v->lock);
+	bool busy = v->state == RECORDING || v->state == SAVING;
+	if (busy)
+		v->used = camera_ms();
+	if (!busy && camera_ms() - v->used >= UNUSED_MS) {
+		pthread_mutex_unlock(&v->lock);
+		printf("camera: closed, no key for %d s\n", UNUSED_MS / 1000);
+		fw89_app_close(fw89_screen_app(v->screen));
+		return;
+	}
 	bool fresh = v->fresh;
 	if (fresh) {
 		memcpy(v->display, v->preview, (size_t)(v->layout.w * v->layout.h) * sizeof(*v->display));
@@ -537,6 +549,10 @@ static void reshape(struct viewfinder *v) {
 	pthread_cond_signal(&v->wake);
 }
 
+static void used(void *ctx) {
+	((struct viewfinder *)ctx)->used = camera_ms();
+}
+
 static void settings_closed(void *ctx) {
 	struct viewfinder *v = ctx;
 	pthread_mutex_lock(&v->lock);
@@ -588,6 +604,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	struct viewfinder *v = fw89_screen_data(s);
 	bool again =
 	        k->type == FW89_KEY_REPEAT && (k->role == FW89_KEY_ROLE_UP || k->role == FW89_KEY_ROLE_DOWN);
+	used(v);
 	if (k->type != FW89_KEY_PRESS && !again)
 		return k->role == FW89_KEY_ROLE_SOFT_LEFT || k->role == FW89_KEY_ROLE_CAMERA ||
 		       k->role == FW89_KEY_ROLE_CENTER || k->role == FW89_KEY_ROLE_LEFT ||
@@ -612,7 +629,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 				v->parked = true;
 				pthread_mutex_unlock(&v->lock);
 				camera_prefs_push(fw89_screen_app(s), v->settings, v->shot.video, v->flash,
-				        settings_closed, v);
+				        used, settings_closed, v);
 				return true;
 			}
 			break;
@@ -707,6 +724,7 @@ static void start(fw89_app *app) {
 	v->stop = v->shutter = v->fresh = v->record = v->finish = v->parked = v->hurry = false;
 	v->notice = v->shown_notice = NOTICE_NONE;
 	v->halt = NOTICE_NONE;
+	used(v);
 	v->timer = fw89_timer_start_repeating(app, UPDATE_MS, update, v);
 	pthread_attr_t attr;
 	pthread_attr_init(&attr);

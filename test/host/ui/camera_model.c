@@ -12,6 +12,7 @@
  *   slow 0|1         a photo takes until "slow 0"
  *   aim VIDEO SIZE ZOOM EXPOSURE       the last frame was of these
  *   shot SIZE ZOOM FLASH QUALITY       the last photo was taken with these
+ *   later SECONDS    the app's clock for an unused camera goes on by this
  *   closed           the session is over
  */
 #include <errno.h>
@@ -112,6 +113,13 @@ static int view(uint16_t *rgb, unsigned width, unsigned height) {
 	m.drawn += rgb != NULL;
 	pthread_mutex_unlock(&lock);
 	return open ? 0 : -EINVAL;
+}
+
+static uint64_t later_ms;
+uint64_t __real_camera_ms(void);
+uint64_t __wrap_camera_ms(void);
+uint64_t __wrap_camera_ms(void) {
+	return __real_camera_ms() + later_ms;
 }
 
 /* --- The SDK's calls ------------------------------------------------------------------------- */
@@ -317,6 +325,8 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		if (ret)
 			printf("camera_model: shot %u %u %d %u\n", m.shot_size, m.shot_zoom, (int)m.shot_flash,
 			        m.shot_quality);
+	} else if (!strcmp(step, "later")) {
+		later_ms += (uint64_t)v[0] * 1000;
 	} else if (!strcmp(step, "closed")) {
 		ret = m.open;
 	} else {

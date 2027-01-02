@@ -136,7 +136,7 @@ static void phone(unsigned count, bool has_bmp) {
 	CHECK(p.size == (count > 3 ? 3 : 0));
 	CHECK(p.format == (has_bmp ? FW89_CAMERA_BMP : FW89_CAMERA_JPEG));
 
-	camera_prefs_push(NULL, st, false, true, NULL, NULL);
+	camera_prefs_push(NULL, st, false, true, NULL, NULL, NULL);
 	CHECK(rows == (has_bmp ? 7 : 6) && lists("camera.format") == has_bmp);
 	CHECK(lists("camera.resolution") && lists("camera.flash") && lists("camera.help"));
 	prefs_activate(NULL, 0);
@@ -145,7 +145,7 @@ static void phone(unsigned count, bool has_bmp) {
 	camera_prefs_get(st, &p);
 	CHECK(p.size == count - 1);
 
-	camera_prefs_push(NULL, st, true, true, NULL, NULL);
+	camera_prefs_push(NULL, st, true, true, NULL, NULL, NULL);
 	CHECK(rows == 6 && !lists("camera.format"));
 }
 

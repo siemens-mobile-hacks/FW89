@@ -27,6 +27,8 @@ void camera_prefs_set_video(fw89_settings *st, bool video);
 void camera_prefs_set_exposure(fw89_settings *st, int level);
 void camera_prefs_set_flash(fw89_settings *st, enum fw89_camera_flash flash);
 /* The settings of photos, or of videos, with Help below them. flash: the phone has one.
-   closed(ctx), if given, when the screen goes away. */
+   pressed(ctx) at every key there, closed(ctx) when the screen goes away. */
 void camera_prefs_push(fw89_app *app, fw89_settings *st, bool video, bool flash,
-        void (*closed)(void *ctx), void *ctx);
+        void (*pressed)(void *ctx), void (*closed)(void *ctx), void *ctx);
+/* The key callback of the settings' screens: passes every key on. */
+bool camera_prefs_key(fw89_screen *s, const struct fw89_key *k);

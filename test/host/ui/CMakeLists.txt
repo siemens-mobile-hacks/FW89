@@ -393,7 +393,7 @@ foreach(board el71 s75)
 	target_link_options(${cam} PRIVATE ${UI_SANITIZE}
 		-Wl,--wrap=fw89_camera_open,--wrap=fw89_camera_close,--wrap=fw89_camera_abort
 		-Wl,--wrap=fw89_camera_size,--wrap=fw89_camera_video_size,--wrap=fw89_camera_zoom
-		-Wl,--wrap=fw89_camera_aim,--wrap=fw89_camera_exposure,--wrap=fw89_camera_has_flash
+		-Wl,--wrap=fw89_camera_aim,--wrap=fw89_camera_exposure,--wrap=fw89_camera_has_flash,--wrap=camera_ms
 		-Wl,--wrap=fw89_camera_view,--wrap=fw89_camera_shoot,--wrap=fw89_camera_record_start
 		-Wl,--wrap=fw89_camera_record_view,--wrap=fw89_camera_record_sound
 		-Wl,--wrap=fw89_camera_record_progress,--wrap=fw89_camera_record_stop

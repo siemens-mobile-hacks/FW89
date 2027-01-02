@@ -174,3 +174,36 @@ ui camera_model shot 3 0 0 80
 key soft_right
 key soft_right
 until camera_model closed
+# --- Five minutes without a key close it, but not while it records
+powerd battery 76 none
+status batt=76
+ui camera_model start
+expect camera/viewfinder
+until camera_model settled
+ui camera_model later 200
+key up
+ui camera_model later 200
+wait 200
+expect camera/viewfinder
+key soft_left
+ui camera_model later 200
+key down
+ui camera_model later 200
+wait 200
+expect camera/settings
+key soft_right
+key right
+until camera_model settled
+key center
+wait 300
+ui camera_model later 900
+wait 200
+until camera_model settled
+expect camera/viewfinder
+key center
+until camera_model settled
+ui camera_model later 200
+wait 200
+expect camera/viewfinder+toast
+ui camera_model later 200
+until camera_model closed

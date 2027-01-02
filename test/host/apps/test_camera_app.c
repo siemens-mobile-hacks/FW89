@@ -174,13 +174,20 @@ void camera_prefs_set_video(fw89_settings *st, bool video) {
 	(void)video;
 }
 void camera_prefs_push(fw89_app *app, fw89_settings *st, bool video, bool flash,
-        void (*closed)(void *), void *ctx) {
+        void (*pressed)(void *), void (*closed)(void *), void *ctx) {
 	(void)app;
+	(void)pressed;
 	(void)st;
 	(void)video;
 	(void)flash;
 	(void)closed;
 	(void)ctx;
+}
+uint64_t camera_ms(void) {
+	return 1000;
+}
+void fw89_app_close(fw89_app *app) {
+	(void)app;
 }
 static bool on_card(const char *path) {
 	return strstr(path, "/card") != NULL;

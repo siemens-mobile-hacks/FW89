@@ -67,6 +67,7 @@ struct prefs_screen {
 	enum key rows[ROWS]; /* the rows shown */
 	unsigned count;
 	bool video, flash;
+	void (*pressed)(void *ctx);
 	void (*closed)(void *ctx);
 	void *ctx;
 };
@@ -192,6 +193,13 @@ static const char *const titles[] = {[KEY_SIZE] = "camera.resolution",
         [KEY_LOCATION] = "camera.location",
         [ROW_HELP] = "camera.help"};
 
+bool camera_prefs_key(fw89_screen *s, const struct fw89_key *k) {
+	(void)s;
+	(void)k;
+	screen.pressed(screen.ctx);
+	return false;
+}
+
 /* --- Save location -------------------------------------------------------------------------- */
 
 static bool location_chosen(fw89_screen *s, const char *path, void *ctx) {
@@ -257,7 +265,7 @@ static void choice_activate(fw89_screen *s, unsigned row) {
 }
 
 static const struct fw89_screen_definition choice_def = {
-        .id = "choice", .build = choice_build, .row_chosen = choice_activate};
+        .id = "choice", .build = choice_build, .key = camera_prefs_key, .row_chosen = choice_activate};
 
 /* --- The settings list ---------------------------------------------------------------------- */
 
@@ -312,11 +320,12 @@ static void prefs_destroy(fw89_screen *s) {
 
 static const struct fw89_screen_definition prefs_def = {.id = "settings",
         .build = prefs_build,
+        .key = camera_prefs_key,
         .row_chosen = prefs_activate,
         .destroy = prefs_destroy};
 
 void camera_prefs_push(fw89_app *app, fw89_settings *st, bool video, bool flash,
-        void (*closed)(void *ctx), void *ctx) {
+        void (*pressed)(void *ctx), void (*closed)(void *ctx), void *ctx) {
 	static const enum key photo[] = {
 	        KEY_SIZE, KEY_QUALITY, KEY_FORMAT, KEY_EXPOSURE, KEY_FLASH, KEY_LOCATION, ROW_HELP};
 	static const enum key videos[] = {KEY_VIDEO_SIZE, KEY_VIDEO_FORMAT, KEY_VIDEO_PREVIEW,
@@ -324,7 +333,7 @@ void camera_prefs_push(fw89_app *app, fw89_settings *st, bool video, bool flash,
 	_Static_assert(sizeof(photo) / sizeof(photo[0]) <= ROWS, "photo rows");
 	_Static_assert(sizeof(videos) / sizeof(videos[0]) <= ROWS, "video rows");
 	screen = (struct prefs_screen){
-	        .st = st, .video = video, .flash = flash, .closed = closed, .ctx = ctx};
+	        .st = st, .video = video, .flash = flash, .pressed = pressed, .closed = closed, .ctx = ctx};
 	const enum key *rows = video ? videos : photo;
 	unsigned count = video ? sizeof(videos) / sizeof(videos[0]) : sizeof(photo) / sizeof(photo[0]);
 	for (unsigned i = 0; i < count; i++)
