@@ -5,7 +5,7 @@
 # screens; "shell-") and test/ui/idle.walk (the idle screen, menu and keypad lock; "idle-")
 # off-screen and compares each screenshot with test/host/ui/goldens/<board>/ exactly; the
 # multi-tap logic has a unit test; the generators' --check modes run; on the S75, ui_noblend_s75
-# checks that no text or icon pixel is blended (D35). Built with ASan and UBSan (LVGL without),
+# checks that no text pixel is blended (D35). Built with ASan and UBSan (LVGL without),
 # with sdk/src and the lib/ libraries it uses.
 #   build/host/ui/ui_host_<board> --walk test/ui/shell.walk --out DIR --prefix shell- --goldens DIR
 #   --update
@@ -1123,7 +1123,7 @@ add_test(NAME ui.pictures.touch
 	COMMAND "${FW89_PYTHON}" -B "${FW89_ROOT}/test/ui/pictures/make.py" --touch)
 set_tests_properties(ui.pictures.touch PROPERTIES FIXTURES_SETUP ui_pictures_mtime)
 
-# No blended text or icon pixels on the S75's pixel fonts (D35).
+# No blended text pixels on the S75's pixel fonts (D35).
 add_executable(ui_noblend_s75 noblend.c "${FW89_ROOT}/ui/theme/scheme.c"
 	"${CMAKE_CURRENT_BINARY_DIR}/gen-s75/ui_tokens.h")
 set_target_properties(ui_noblend_s75 PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -1247,7 +1247,6 @@ add_test(NAME ui.string_buffers_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/too
 add_test(NAME ui.icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/gen_icons.py" --check)
 add_test(NAME ui.large_icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/large_icons.py" --check)
 add_test(NAME ui.test_large_icons COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/test_large_icons.py")
-add_test(NAME ui.pixel_icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/gen_pixel_icons.py" --check)
 add_test(NAME ui.icon_packs_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/icon_packs.py" --check)
 add_test(NAME ui.glyphs_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/fonts/check_glyphs.py")
 

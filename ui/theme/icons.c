@@ -6,7 +6,8 @@
  * (FW89_ICONS_PACKAGE), which can't be read while the store writes and may be missing. The packs of
  * a group are the chosen one and those it falls back on; their pictures are decoded when first
  * drawn and kept while an object shows them, and after that until others need the room. So are the
- * package's hero-size icons that the image lacks (LARGE_FILE, tools/ui/gen_large_icons.py).
+ * package's hero-size icons that the image lacks (LARGE_FILE, tools/ui/gen_large_icons.py). FW89's own
+ * icons are fonts, the apps' pictures too (ui_app_icons.h, tools/ui/gen_icons.py).
  */
 #include <fw89/system/app.h>
 #include <errno.h>
@@ -21,12 +22,14 @@
 #include <fw89/system/store.h>
 #include <fw89/system/target.h>
 #include <safefile/safefile.h>
+#include <text/text.h>
 
 #define UI_ICON_NAMES
 #include "ui/core.h"
 #include "ui/icon_pack.h"
 #include "ui/port.h"
 #include "ui/theme_store.h"
+#include "ui_app_icons.h"
 
 #ifndef ICONS_DIR /* the host tests' own */
 #define ICONS_DIR FW89_VAR_SETTINGS "/icons"
@@ -44,8 +47,9 @@
 #define CACHE_MAX   (UI_DENSITY_COMPACT ? 32u * 1024 : 96u * 1024) /* pictures nothing shows */
 #define COPY_STEP   8192u
 #define APP_KEY_LEN 96
-#define PACK_PX_MIN 12 /* the packs' smallest pictures */
 #define JAVA_APP    "j2me"
+#define APP_KEY     "app.org.7cmos."
+#define ART_PX_MIN  12 /* the smallest drawings, FW89's and the packs' */
 
 struct ui_image {
 	struct ui_image *next;
@@ -811,9 +815,7 @@ static struct ui_image *find(
 }
 
 int32_t ui_icon_art_px(enum ui_icon_size size) {
-	int32_t px = ui_icon_px(size);
-	bool packs = G[FW89_ICONS_STATUS].c.n || G[FW89_ICONS_SYSTEM].c.n;
-	return size == UI_IS_STATUS && packs && px < PACK_PX_MIN ? PACK_PX_MIN : px;
+	return LV_MAX(ui_icon_px(size), ART_PX_MIN);
 }
 
 void ui_icon_art_add(lv_obj_t *label, enum ui_icon_size size) {
@@ -910,7 +912,7 @@ static void app_keys(const char *id, char key[APP_KEY_LEN], char second[APP_KEY_
 	bool package = strchr(id, '.');
 	char *dashed = package ? second : key;
 	snprintf(key, APP_KEY_LEN, "app.%s", id);
-	snprintf(dashed, APP_KEY_LEN, "%s%s", package ? "" : "app.org.7cmos.", id);
+	snprintf(dashed, APP_KEY_LEN, "%s%s", package ? "" : APP_KEY, id);
 	for (char *c = dashed; *c; c++)
 		if (*c == '_')
 			*c = '-';
@@ -932,6 +934,36 @@ static lv_obj_t *picture(lv_obj_t *parent, struct ui_image *im, unsigned max, en
 	return obj;
 }
 
+/* FW89's own picture of an app that has one, by its keys: a glyph, as ui_icon()'s. */
+static lv_obj_t *own_app_icon(lv_obj_t *parent, const char *key, const char *second, unsigned max,
+        enum ui_color c) {
+	const lv_font_t *font = NULL;
+	for (unsigned i = 0; i < sizeof(app_fonts) / sizeof(app_fonts[0]); i++)
+		if ((unsigned)app_fonts[i]->line_height <= max)
+			font = app_fonts[i];
+	const char *keys[] = {key, second};
+	for (unsigned k = 0; font && k < 2; k++) {
+		const char *name = keys[k];
+		if (!strncmp(name, APP_KEY, sizeof(APP_KEY) - 1))
+			name += sizeof(APP_KEY) - 1;
+		for (unsigned i = 0; i < sizeof(app_icon_names) / sizeof(app_icon_names[0]); i++) {
+			if (strcmp(app_icon_names[i], name))
+				continue;
+			char s[5] = {0};
+			tx_utf8_encode(UI_APP_ICON_FIRST + i, s);
+			lv_obj_t *l = lv_label_create(parent);
+			lv_obj_set_style_text_font(l, font, 0);
+			lv_obj_set_style_text_color(l, ui_color(c), 0);
+			lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+			lv_obj_set_style_pad_top(l, ((int32_t)max - font->line_height) / 2, 0);
+			lv_obj_set_size(l, (int32_t)max, (int32_t)max);
+			lv_label_set_text(l, s);
+			return l;
+		}
+	}
+	return NULL;
+}
+
 lv_obj_t *ui_app_icon(lv_obj_t *parent, const char *app, unsigned max, enum ui_color c) {
 	char key[APP_KEY_LEN], second[APP_KEY_LEN];
 	const char *jar = app ? fw89_target_is(app, FW89_TARGET_JAVA) : NULL;
@@ -941,11 +973,11 @@ lv_obj_t *ui_app_icon(lv_obj_t *parent, const char *app, unsigned max, enum ui_c
 			return picture(parent, own, max, c);
 		app = JAVA_APP;
 	}
-	if (!app || !G[FW89_ICONS_APPS].c.n)
+	if (!app)
 		return NULL;
 	app_keys(app, key, second);
 	struct ui_image *im = find(FW89_ICONS_APPS, key, second, max);
-	return im ? picture(parent, im, max, c) : NULL;
+	return im ? picture(parent, im, max, c) : own_app_icon(parent, key, second, max, c);
 }
 
 static void show_still(lv_obj_t *obj, struct art *a) {
@@ -1060,19 +1092,8 @@ struct ui_icon_preview {
 	lv_obj_t *strip;   /* while the screen is built */
 };
 
-static const struct {
-	const char *id;
-	uint16_t icon;
-} preview_apps[PREVIEW_MAX] = {
-        {"messages", FW89_ICON_FILE_TEXT},
-        {"contacts", FW89_ICON_USER},
-        {"music", FW89_ICON_MUSIC_NOTES},
-        {"camera", FW89_ICON_CAMERA},
-        {"settings", FW89_ICON_GEAR_SIX},
-        {"gallery", FW89_ICON_IMAGES},
-        {"files", FW89_ICON_FOLDER_SIMPLE},
-        {"calendar", FW89_ICON_CALENDAR_BLANK},
-};
+static const char *const preview_apps[PREVIEW_MAX] = {"messages", "contacts", "music", "camera",
+        "settings", "gallery", "files", "calendar"};
 static const uint16_t preview_icons[FW89_ICON_GROUPS][PREVIEW_MAX] = {
         [FW89_ICONS_SYSTEM] = {FW89_ICON_FOLDER_SIMPLE, FW89_ICON_FILE_TEXT, FW89_ICON_MUSIC_NOTE,
                 FW89_ICON_GEAR_SIX, FW89_ICON_LOCK_SIMPLE, FW89_ICON_TRASH, FW89_ICON_GLOBE,
@@ -1085,7 +1106,7 @@ static const uint16_t preview_icons[FW89_ICON_GROUPS][PREVIEW_MAX] = {
 static int32_t preview_px(enum fw89_icon_group group) {
 	return group == FW89_ICONS_APPS     ? UI_TILE
 	       : group == FW89_ICONS_SYSTEM ? ui_icon_px(UI_IS_LIST)
-	                                    : LV_MAX(ui_icon_px(UI_IS_STATUS), PACK_PX_MIN);
+	                                    : ui_icon_art_px(UI_IS_STATUS);
 }
 
 static unsigned preview_count(enum fw89_icon_group group) {
@@ -1098,7 +1119,7 @@ static struct ui_image *preview_picture(const struct ui_icon_preview *p, unsigne
 	unsigned max = (unsigned)preview_px(p->group);
 	char key[APP_KEY_LEN], second[APP_KEY_LEN];
 	if (p->group == FW89_ICONS_APPS) {
-		app_keys(preview_apps[i].id, key, second);
+		app_keys(preview_apps[i], key, second);
 		return find_in(&p->c, key, second, max);
 	}
 	const char *name = icon_names[preview_icons[p->group][i]];
@@ -1143,11 +1164,9 @@ static void preview_draw(struct ui_icon_preview *p) {
 			ui_image_hold(im);
 			picture(p->strip, im, px, c);
 		} else if (p->group == FW89_ICONS_APPS) {
-			lv_obj_t *tile = ui_box(p->strip);
-			lv_obj_set_size(tile, UI_TILE, UI_TILE);
-			lv_obj_set_style_radius(tile, UI_RADIUS_M, 0);
-			ui_set_bg(tile, UI_C_ACCENT_SOFT, LV_OPA_COVER);
-			lv_obj_center(ui_icon(tile, preview_apps[i].icon | FW89_ICON_FILL, UI_IS_MENU, c));
+			char key[APP_KEY_LEN], second[APP_KEY_LEN];
+			app_keys(preview_apps[i], key, second);
+			own_app_icon(p->strip, key, second, px, c);
 		} else {
 			uint16_t icon = preview_icons[p->group][i];
 			bool status = p->group == FW89_ICONS_STATUS;
