@@ -2272,6 +2272,16 @@ package built with SDK 1.0 it stays where it is while the app has no folder, sin
 its files by those names, as Notes did. Older firmware doesn't find the files that have moved. Files and the idle screen look for their files
 without making the folder.
 
+### D227. A module without room for a second copy is relinked where it lies, with files on the disk
+
+A firmware update can move a function that installed packages call, and their records must then be
+linked again. The safe way, a second copy, needs as much free space as the module has, which a full area
+of 8 MB never has for a browser of 2 MB. Saving the whole module on the disk needs the same space there.
+So only the erase blocks that change are written, and each lies on the disk while it is erased, with the
+list of all changed words beside it. That takes about 150 KB, wears the flash least and, unlike an update
+in place, leaves nothing uninstalled after a power cut. A copy stays the first choice, since it needs no
+disk. See [apps-store.md](apps-store.md#relinking-without-room-for-a-copy).
+
 ### D224. App visibility controls display timers
 
 The UI thread owns screens, input and app callbacks. Bounded SDK jobs run one priority

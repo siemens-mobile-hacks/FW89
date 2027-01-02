@@ -42,10 +42,8 @@
 
 void module_say(char *why, size_t len, const char *key, const char *name, long n,
         const char *detail) {
-	char tmpl[160];
-	snprintf(tmpl, sizeof(tmpl), "%s", fw89_tr(key));
 	size_t o = 0;
-	for (const char *p = tmpl; *p && o + 1 < len;) {
+	for (const char *p = fw89_tr(key); *p && o + 1 < len;) {
 		const char *value = NULL;
 		char num[16];
 		if (!strncmp(p, "{name}", 6))

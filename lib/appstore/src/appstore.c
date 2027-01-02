@@ -142,6 +142,8 @@ static void expect(struct appstore *s, unsigned erases, uint32_t size) {
 static int program(struct appstore *s, uint32_t addr, const void *src, size_t len) {
 	if (readonly_at(s, addr))
 		return -EROFS;
+	if (s->torn)
+		return -EIO;
 	s->writes++;
 	int ret = s->f.program(s->f.ctx, addr, src, len);
 	worked(s, 0, (uint32_t)len);
@@ -171,6 +173,8 @@ static void set_whole(struct appstore *s, uint32_t addr, bool on) {
 static int erase(struct appstore *s, uint32_t addr) {
 	if (readonly_at(s, addr))
 		return -EROFS;
+	if (s->torn)
+		return -EIO;
 	s->writes++;
 	if (s->e.erasing)
 		s->e.erasing(s->e.ctx);
@@ -492,7 +496,7 @@ static void compute_states(struct appstore *s) {
 			} else if (gone) {
 				st = APPSTORE_WAITING;
 				snprintf(m->missing, sizeof(m->missing), "%s", gone);
-			} else if (h->core_id != s->e.core_id || m->core_moved) {
+			} else if (m->unfinished || h->core_id != s->e.core_id || m->core_moved) {
 				st = APPSTORE_STALE;
 			} else {
 				const struct sprovider *pv;
@@ -558,13 +562,14 @@ static int scan(struct appstore *s) {
 			/* Only live records own all their pages. A block under a retired record
 			 * may already contain another module. space_init checks erased pages directly. */
 			if (!committed(s, a) || dead(s, a) || !sane(h) || !strings_ok(s, a) ||
-			        !body_ok(s, a, h)) {
+			        (a != s->unfinished && !body_ok(s, a, h))) {
 				a += APPSTORE_PAGE;
 				continue;
 			}
 			if (s->n == APPSTORE_MAX)
 				return fail(s, -ENOSPC, "more than %d records", APPSTORE_MAX);
 			fill(s, &s->rec[s->n], a);
+			s->rec[s->n].unfinished = a == s->unfinished;
 			s->live[s->n++] = 1;
 			a += h->size;
 		}
@@ -612,6 +617,8 @@ static int settle(struct appstore *s) {
 	return 0;
 }
 
+static int resume(struct appstore *s);
+
 int appstore_mount(struct appstore *s, const struct appstore_flash *f,
         const struct appstore_env *e, bool relink) {
 	memset(s, 0, sizeof(*s));
@@ -621,7 +628,9 @@ int appstore_mount(struct appstore *s, const struct appstore_flash *f,
 		if (!f->span[k].block || f->span[k].block % APPSTORE_PAGE || f->span[k].start % f->span[k].block ||
 		        f->span[k].size % f->span[k].block)
 			return fail(s, -EINVAL, "span %u is not in whole blocks", k);
-	int ret = scan(s);
+	int ret = resume(s);
+	if (!ret)
+		ret = scan(s);
 	/* Only blocks without a live record are erased, and none is programmed whose erase may have
 	 * been cut: under a live record it completed. */
 	for (unsigned i = 0; i < s->n && !in_memory(s); i++)
@@ -1526,6 +1535,307 @@ static int relocate(struct appstore *s, const char *name, const struct hdr *head
 	return ret;
 }
 
+/* --- Linking a record again where it lies -------------------------------------------------------
+ *
+ * For a stale module with no room for a second copy. Its regions keep their addresses, so only what
+ * depends on its imports changes, often a few words. Those are worked out first and kept in a file,
+ * as they will be: writing one twice does no harm. Each erase block with some of them, whatever
+ * else is in it, is kept in another file while it is erased and programmed. After a power cut the
+ * mount writes that block again, and the next relink the blocks that are left. */
+
+#define WORDS_MAGIC 0x31575246u /* "FRW1" */
+#define BLOCK_MAGIC 0x31425246u /* "FRB1" */
+
+struct kept { /* both files start with it */
+	uint32_t magic, crc; /* over all that follows */
+	uint32_t addr, n;    /* the record and its changes; the block and its bytes */
+};
+
+struct changes {
+	struct kept k;
+	struct change {
+		uint32_t off, word; /* in the record */
+	} at[];
+};
+
+struct kept_block {
+	struct kept k;
+	uint32_t others; /* other_records() */
+	uint8_t bytes[];
+};
+
+static uint32_t kept_crc(const void *file, size_t len) {
+	return appstore_crc32(0, (const uint8_t *)file + offsetof(struct kept, addr),
+	        len - offsetof(struct kept, addr));
+}
+
+/* File FILE in *OUT, NULL for none or one that isn't whole: 0 or -ENOMEM. */
+static int kept_load(const struct appstore *s, int file, uint32_t magic, size_t head, size_t each,
+        void *out) {
+	size_t len = 0;
+	void *data = NULL;
+	int ret = s->e.kept(s->e.ctx, file, &data, &len);
+	struct kept *k = data;
+	if (k && (len < head || k->magic != magic || k->n != (len - head) / each ||
+	                 (len - head) % each || k->crc != kept_crc(k, len))) {
+		free(k);
+		k = NULL;
+	}
+	memcpy(out, &k, sizeof(k));
+	return ret == -ENOMEM ? ret : 0;
+}
+
+static int load_changes(const struct appstore *s, struct changes **c) {
+	return kept_load(s, APPSTORE_FILE_WORDS, WORDS_MAGIC, sizeof(struct changes),
+	        sizeof(struct change), c);
+}
+
+static int keep_file(struct appstore *s, int file, uint32_t magic, struct kept *k, size_t len) {
+	k->magic = magic;
+	k->crc = kept_crc(k, len);
+	return s->e.keep(s->e.ctx, file, k, len);
+}
+
+static int forget(struct appstore *s, int file) {
+	return s->e.keep(s->e.ctx, file, NULL, 0);
+}
+
+static int add_changes(const struct appstore *s, struct changes **list, uint32_t off,
+        const uint8_t *buf, uint32_t len) {
+	struct changes *c = *list;
+	for (uint32_t i = 0; i < len; i += 4) {
+		uint32_t word = ERASED;
+		memcpy(&word, buf + i, len - i < 4 ? len - i : 4);
+		if (word == rd32(at(s, c->k.addr + off + i)))
+			continue;
+		if (c->k.n % 256 == 0) {
+			c = realloc(c, sizeof(*c) + (c->k.n + 256) * sizeof(c->at[0]));
+			if (!c)
+				return -ENOMEM;
+			*list = c;
+		}
+		c->at[c->k.n++] = (struct change){off + i, word};
+	}
+	return 0;
+}
+
+/* The control words and headers of all records that don't start in [FROM, TO): as long as that
+ * block is the only one written they stay, unless a PC writes the area. */
+static uint32_t other_records(const struct appstore *s, uint32_t from, uint32_t to) {
+	uint32_t crc = 0;
+	for (unsigned k = 0; k < s->f.nspans; k++) {
+		uint32_t end = s->f.span[k].start + s->f.span[k].size;
+		for (uint32_t a = s->f.span[k].start; a < end; a += APPSTORE_PAGE)
+			if ((a < from || a >= to) && !memcmp(hdr_at(s, a)->magic, MAGIC, 8)) {
+				crc = appstore_crc32(crc, &a, 4);
+				crc = appstore_crc32(crc, at(s, a), META_OFF);
+			}
+	}
+	return crc;
+}
+
+/* LEN bytes at A with B's in place of the flash's and C's changes made. */
+static void changed(const struct appstore *s, const struct changes *c, const struct kept_block *b,
+        uint32_t a, uint32_t len, uint8_t *out) {
+	memcpy(out, at(s, a), len);
+	for (uint32_t i = 0; b && i < len; i += APPSTORE_PAGE)
+		if (a + i >= b->k.addr && a + i < b->k.addr + b->k.n)
+			memcpy(out + i, b->bytes + (a + i - b->k.addr), APPSTORE_PAGE);
+	for (uint32_t i = 0; i < c->k.n; i++) {
+		uint32_t to = c->k.addr + c->at[i].off;
+		if (to >= a && to - a < len)
+			memcpy(out + (to - a), &c->at[i].word, 4);
+	}
+}
+
+/* Whether C (and B) still belong to what is in flash, which makes the record a whole one: 1, 0 or
+ * -ENOMEM. */
+static int changes_fit(const struct appstore *s, const struct changes *c, const struct kept_block *b) {
+	int span = span_of(s, c->k.addr);
+	if (span < 0 || readonly_at(s, c->k.addr) || c->k.addr % APPSTORE_PAGE)
+		return 0;
+	uint32_t room = s->f.span[span].start + s->f.span[span].size - c->k.addr;
+	if (b && (span_of(s, b->k.addr) != span || b->k.n != s->f.span[span].block ||
+	                 (b->k.addr - s->f.span[span].start) % b->k.n ||
+	                 b->others != other_records(s, b->k.addr, b->k.addr + b->k.n)))
+		return 0;
+	uint8_t *page = malloc(APPSTORE_PAGE);
+	struct hdr h;
+	if (!page)
+		return -ENOMEM;
+	changed(s, c, b, c->k.addr, APPSTORE_PAGE, page);
+	memcpy(&h, page + HDR_OFF, sizeof(h));
+	bool ok = rd32(page + COMMIT_OFF) == 0 && rd32(page + DEAD_OFF) == ERASED &&
+	          !memcmp(h.magic, MAGIC, 8) &&
+	          appstore_crc32(0, &h, offsetof(struct hdr, header_crc)) == h.header_crc &&
+	          h.size <= room && h.used <= h.size && h.used >= META_OFF;
+	uint32_t crc = 0;
+	for (uint32_t o = 0; ok && o < h.used; o += APPSTORE_PAGE) {
+		uint32_t from = o ? 0 : META_OFF, to = h.used - o < APPSTORE_PAGE ? h.used - o : APPSTORE_PAGE;
+		if (o)
+			changed(s, c, b, c->k.addr + o, APPSTORE_PAGE, page);
+		crc = appstore_crc32(crc, page + from, to - from);
+	}
+	free(page);
+	return ok && crc == h.body_crc;
+}
+
+static int write_block(struct appstore *s, const struct kept_block *b) {
+	int ret = erase(s, b->k.addr);
+	for (uint32_t o = 0; !ret && o < b->k.n; o += APPSTORE_PAGE) {
+		uint32_t i = 0;
+		while (i < APPSTORE_PAGE && b->bytes[o + i] == 0xFF)
+			i++;
+		if (i < APPSTORE_PAGE)
+			ret = program(s, b->k.addr + o, b->bytes + o, APPSTORE_PAGE);
+	}
+	if (!ret && memcmp(at(s, b->k.addr), b->bytes, b->k.n))
+		ret = -EIO;
+	/* What is in the block comes back with the next mount. */
+	for (unsigned i = 0; ret && i < s->n; i++)
+		if (s->rec[i].addr < b->k.addr + b->k.n && s->rec[i].addr + s->rec[i].size > b->k.addr)
+			s->live[i] = s->tomb[i] = 0;
+	if (!ret)
+		ret = forget(s, APPSTORE_FILE_BLOCK);
+	s->torn = ret != 0;
+	return ret ? fail(s, ret, "writing at %08lx failed", (unsigned long)b->k.addr) : 0;
+}
+
+/* Whether flash still lacks one of C's changes in [FROM, TO). */
+static bool differs(const struct appstore *s, const struct changes *c, uint32_t from, uint32_t to) {
+	for (uint32_t i = 0; i < c->k.n; i++) {
+		uint32_t a = c->k.addr + c->at[i].off;
+		if (a >= from && a < to && rd32(at(s, a)) != c->at[i].word)
+			return true;
+	}
+	return false;
+}
+
+/* Makes the changes that flash still lacks in record I, then forgets them. */
+static int make_changes(struct appstore *s, unsigned i, const struct changes *c) {
+	struct appstore_module *m = &s->rec[i];
+	const struct appstore_span *span = &s->f.span[span_of(s, m->addr)];
+	uint32_t block = span->block, first = m->addr - (m->addr - span->start) % block;
+	uint32_t end = m->addr + m->size;
+	struct kept_block *b = malloc(sizeof(*b) + block);
+	unsigned blocks = 0;
+	int ret = b ? 0 : fail(s, -ENOMEM, "out of memory");
+	for (uint32_t a = first; !ret && a < end; a += block) {
+		if (!differs(s, c, a, a + block))
+			continue;
+		blocks++;
+		for (unsigned k = 0; !ret && neighbour(s, i, a, a + block, &k); k++)
+			if (s->e.in_use && s->e.in_use(s->e.ctx, &s->rec[k]))
+				ret = fail(s, -EBUSY, "%s is in use", s->rec[k].name);
+	}
+	if (!ret)
+		expect(s, blocks, blocks * block);
+	for (uint32_t a = first; !ret && a < end; a += block) {
+		if (!differs(s, c, a, a + block))
+			continue;
+		b->k.addr = a;
+		b->k.n = block;
+		b->others = other_records(s, a, a + block);
+		changed(s, c, NULL, a, block, b->bytes);
+		ret = keep_file(s, APPSTORE_FILE_BLOCK, BLOCK_MAGIC, &b->k, sizeof(*b) + block);
+		if (ret)
+			fail(s, ret, "no room for the files of a relink");
+		else
+			ret = write_block(s, b);
+	}
+	free(b);
+	if (s->torn)
+		return ret;
+	const struct hdr *h = hdr_of(s, m);
+	if (!ret && appstore_crc32(0, at(s, m->addr + META_OFF), h->used - META_OFF) != h->body_crc)
+		ret = fail(s, -EIO, "the record at %08lx reads back wrong", (unsigned long)m->addr);
+	if (!ret)
+		ret = forget(s, APPSTORE_FILE_WORDS);
+	if (!ret)
+		s->unfinished = 0;
+	if (h->seq >= s->next_seq)
+		s->next_seq = h->seq + 1;
+	fill(s, m, m->addr);
+	m->unfinished = s->unfinished != 0;
+	return ret;
+}
+
+/* Starts on the changes C of record I. An error before the first write leaves it as it was. */
+static int change_record(struct appstore *s, unsigned i, struct changes *c) {
+	uint32_t writes = s->writes;
+	int ret = keep_file(s, APPSTORE_FILE_WORDS, WORDS_MAGIC, &c->k,
+	        sizeof(*c) + c->k.n * sizeof(c->at[0]));
+	if (ret)
+		return fail(s, ret, "no room for the files of a relink");
+	s->unfinished = c->k.addr;
+	s->rec[i].unfinished = true;
+	ret = make_changes(s, i, c);
+	if (ret && s->writes == writes) {
+		forget(s, APPSTORE_FILE_WORDS);
+		s->unfinished = 0;
+		s->rec[i].unfinished = false;
+	}
+	return ret;
+}
+
+/* Ends the relink that a power cut or a full disk stopped. */
+static int finish_changes(struct appstore *s) {
+	if (s->torn)
+		return fail(s, -EIO, "the flash or the disk refused a write");
+	for (unsigned i = 0; i < s->n; i++) {
+		if (!s->live[i] || !s->rec[i].unfinished)
+			continue;
+		struct changes *c;
+		int ret = load_changes(s, &c);
+		if (!ret && (!c || c->k.addr != s->unfinished))
+			ret = -EIO;
+		ret = ret ? fail(s, ret, "%s: can't read the files of its relink", s->rec[i].name)
+		          : make_changes(s, i, c);
+		free(c);
+		compute_states(s);
+		return ret;
+	}
+	/* It was uninstalled or replaced meanwhile. */
+	s->unfinished = 0;
+	return forget(s, APPSTORE_FILE_WORDS);
+}
+
+static int resume(struct appstore *s) {
+	struct changes *c = NULL;
+	struct kept_block *b = NULL;
+	if (!s->e.kept || in_memory(s))
+		return 0;
+	int ret = load_changes(s, &c);
+	if (!ret)
+		ret = kept_load(s, APPSTORE_FILE_BLOCK, BLOCK_MAGIC, sizeof(*b), 1, &b);
+	int fit = !ret && c ? changes_fit(s, c, b) : 0;
+	if (fit < 0)
+		ret = fit;
+	/* The block also when it reads right: a cut program or erase may have left weak cells. If that
+	 * fails, the other records are still listed (appstore.torn). */
+	if (!ret && b && fit)
+		write_block(s, b);
+	else if (!ret && b)
+		forget(s, APPSTORE_FILE_BLOCK);
+	if (!ret && fit && (s->torn || differs(s, c, 0, NO_END)))
+		s->unfinished = c->k.addr;
+	else if (!ret && c)
+		forget(s, APPSTORE_FILE_WORDS);
+	free(b);
+	free(c);
+	return ret ? fail(s, ret, "no memory for the files of a relink") : 0;
+}
+
+uint32_t appstore_relink_needs(const struct appstore *s, const struct appstore_module *m) {
+	if (!s->e.keep || in_memory(s) || readonly_at(s, m->addr))
+		return m->size;
+	const struct hdr *h = hdr_of(s, m);
+	uint32_t words = h->nimports + (META_OFF - HDR_OFF + PROVIDERS * (uint32_t)sizeof(struct sprovider)) / 4;
+	for (unsigned r = 0; r < ELFLOAD_REGIONS; r++)
+		words += h->nrel[r];
+	return s->f.span[span_of(s, m->addr)].block + words * (uint32_t)sizeof(struct change);
+}
+
 #define WINDOW (32u * 1024u)
 
 /* A replacement owns every erase block it will touch. The old record is
@@ -1573,10 +1883,11 @@ static int replace_meta(struct appstore *s, unsigned old, const struct hdr *h, u
 }
 
 /* Stream the code first. Compare final relocated bytes, since the package
- * digests describe the prelinked input. OLD is -1 for a fresh allocation. */
+ * digests describe the prelinked input. OLD is -1 for a fresh allocation. With CHANGES nothing is
+ * written: it gets the words that differ from the record at ADDR. */
 static int stream_body(struct appstore *s, const char *name, struct hdr *h, uint8_t *meta,
         uint32_t addr, const uint32_t *old_base, const uint8_t *ven, const uint32_t *symbols,
-        appstore_read *read, void *ctx, int old) {
+        appstore_read *read, void *ctx, int old, struct changes **changes) {
 	uint32_t block = old < 0 ? WINDOW : s->f.span[span_of(s, addr)].block;
 	uint8_t *buf = malloc(block + 4);
 	if (!buf)
@@ -1609,7 +1920,9 @@ static int stream_body(struct appstore *s, const char *name, struct hdr *h, uint
 		h->body_crc = appstore_crc32(h->body_crc, buf, n);
 		if (n == left)
 			ret = read(ctx, NULL, 0);
-		if (!ret && (old < 0 || memcmp(at(s, addr + off), buf, n))) {
+		if (!ret && changes) {
+			ret = add_changes(s, changes, off, buf, n);
+		} else if (!ret && (old < 0 || memcmp(at(s, addr + off), buf, n))) {
 			if (old >= 0) {
 				uint32_t base = (addr + off) / block * block;
 				ret = replace_block(s, (unsigned)old, base);
@@ -1630,11 +1943,12 @@ static int stream_body(struct appstore *s, const char *name, struct hdr *h, uint
 		h->stamp = s->stamp;
 		h->header_crc = appstore_crc32(0, h, offsetof(struct hdr, header_crc));
 		memcpy(meta + HDR_OFF, h, sizeof(*h));
-		ret = old < 0 ? program_pages(s, addr, meta, HDR_OFF, h->code_off)
-		              : replace_meta(s, (unsigned)old, h, meta, buf, block, split_erased);
+		ret = changes   ? add_changes(s, changes, HDR_OFF, meta + HDR_OFF, h->code_off - HDR_OFF)
+		      : old < 0 ? program_pages(s, addr, meta, HDR_OFF, h->code_off)
+		                : replace_meta(s, (unsigned)old, h, meta, buf, block, split_erased);
 	}
 	free(buf);
-	if (!ret)
+	if (!ret && !changes)
 		ret = commit_record(s, addr, h);
 	if (ret && old >= 0 && !s->live[old])
 		compute_states(s);
@@ -1650,10 +1964,17 @@ static int flash_read(void *ctx, void *dst, uint32_t len) {
 }
 
 /* Writes record I again at a new place with its imports resolved now: a move (AVOID: the window
- * it leaves) or a relink. Each kept word is rebased by its regions' moves, an import's from the
- * addend it reads back with (relocs.h). */
+ * it leaves) or a relink, which changes it where it lies if there is no room. Each kept word is
+ * rebased by its regions' moves, an import's from the addend it reads back with (relocs.h). */
 static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t avoid_to) {
 	struct appstore_module *m = &s->rec[i];
+	if (s->torn)
+		return fail(s, -EIO, "the flash or the disk refused a write");
+	if (m->unfinished) {
+		int ret = finish_changes(s);
+		if (ret)
+			return ret;
+	}
 	const struct hdr *oh = hdr_of(s, m);
 	uint32_t start[ELFLOAD_REGIONS], end[ELFLOAD_REGIONS];
 	relocs_layout(oh->code_size, oh->hot_size, oh->data_init, start, end);
@@ -1664,6 +1985,14 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 		return fail(s, -EIO, "%s: damaged relocations", m->name);
 	uint32_t addr = avoid_to ? allocate_outside(s, h.size, record_end(s, m), avoid_from, avoid_to)
 	                         : allocate(s, h.size, record_end(s, m), (int)i);
+	struct changes *changes = NULL;
+	if (!addr && !avoid_to && s->e.keep && !in_memory(s) && !s->unfinished &&
+	        !readonly_at(s, m->addr)) {
+		changes = calloc(1, sizeof(*changes));
+		if (!changes)
+			return fail(s, -ENOMEM, "out of memory");
+		changes->k.addr = addr = m->addr;
+	}
 	if (!addr)
 		return in_memory(s) ? -ENOMEM : -ENOSPC;
 	if (in_memory(s))
@@ -1723,11 +2052,18 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 		else {
 			const uint8_t *src = at(s, m->code);
 			ret = stream_body(s, m->name, &h, buf, addr, old_base, src + oh->veneers, addr_of,
-			        flash_read, &src, -1);
+			        flash_read, &src, -1, changes ? &changes : NULL);
 		}
 	}
 	free(addr_of);
 	build_buffer_free(s, buf);
+	if (changes) {
+		if (!ret)
+			ret = change_record(s, i, changes);
+		free(changes);
+		compute_states(s);
+		return ret;
+	}
 	if (ret)
 		return ret;
 	int n = add_record(s, addr);
@@ -1762,7 +2098,7 @@ int appstore_relink(struct appstore *s) {
 }
 
 int appstore_relink_except(struct appstore *s, const bool *skip) {
-	int first = 0;
+	int first = s->unfinished ? finish_changes(s) : 0;
 	uint32_t bytes;
 	compute_states(s);
 	/* A library may have got back what a module missed. */
@@ -1780,7 +2116,7 @@ int appstore_relink_except(struct appstore *s, const bool *skip) {
 		compute_states(s);
 		for (unsigned i = 0; i < s->n; i++) {
 			struct appstore_module *m = &s->rec[i];
-			if (!s->live[i] || m->kind == APPSTORE_RESOURCES)
+			if (!s->live[i] || m->kind == APPSTORE_RESOURCES || m->unfinished)
 				continue;
 			if (skip && skip[i])
 				continue;
@@ -2110,7 +2446,7 @@ static int stream_record(struct appstore *s, const struct appstore_part *part, a
 				}
 			} else
 				ret = stream_body(s, names, &h, meta, addr, old_base, ven, symbols, read, ctx,
-				        part->replace_at ? old : -1);
+				        part->replace_at ? old : -1, NULL);
 			s->finish_step = false;
 			if (!ret) {
 				int fresh = add_record(s, addr);
@@ -2758,7 +3094,7 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
 	h.res_off = l.res;
 	h.res_count = count;
 	int ret = reader     ? stream_body(s, bundle, &h, buf, addr, NULL, NULL, NULL, reader, ctx,
-                               replace ? old : -1)
+                               replace ? old : -1, NULL)
 	          : in_place ? write_over(s, (unsigned)old, buf, &h)
 	                     : write_record(s, addr, buf, &h);
 	build_buffer_free(s, buf);
@@ -3189,6 +3525,8 @@ int appstore_evacuate(struct appstore *s, uint32_t limit) {
 	for (unsigned i = 0; i < s->n; i++)
 		if (s->live[i] && s->e.in_use && s->e.in_use(s->e.ctx, &s->rec[i]))
 			return fail(s, -EBUSY, "%s is running", s->rec[i].name);
+	if (s->unfinished)
+		ret = finish_changes(s);
 	/* The largest first: a record that makes way is always smaller than the one it makes way for,
 	 * so none comes back once it lies below. */
 	while (!ret) {

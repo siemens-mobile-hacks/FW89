@@ -300,7 +300,7 @@ static int gone(const struct fw89_target *t, const char *key) {
 }
 
 static int open_app(const struct fw89_target *t, const char *id) {
-	char path[64], why[160];
+	char path[64], why[FW89_STORE_TEXT_SIZE];
 	if (ui_image_app(id))
 		return ui_app_launch(id, NULL, false); /* it says itself why it can't */
 	if (fw89_store_running()) {

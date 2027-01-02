@@ -4,9 +4,10 @@
  * on by commands:
  *
  *   storerun [--core-id N] [--core VERSION] [--cut N] [--late] [--no-blank] [--relink]
- *            [--readonly K] [--head N] [--fixed] [--app-abi N] IMAGE COMMAND [, COMMAND]... | @FILE
+ *            [--readonly K] [--head N] [--fixed] [--app-abi N] [--files DIR] [--room N] [--fail N]
+ *            IMAGE COMMAND [, COMMAND]... | @FILE
  *     install FILE.elf [BUNDLE] | res BUNDLE [NAME=FILE...] | uninstall NAME | list | relink
- *     | compact | replacing BUNDLE... | space | run NAME [ARGS...] | title NAME | users NAME[.pkg89]
+ *     | compact | replacing BUNDLE... | space | needs NAME | run NAME [ARGS...] | title NAME | users NAME[.pkg89]
  *     | uninstall-users NAME[.pkg89] | open NAME | call NAME [ARGS...] (its main, while open)
  *     | reset NAME | held NAME | close NAME | data NAME (its variables' checksum)
  *     | scribble NAME (over them) | ram COMMAND | managed (later installs are the factory's)
@@ -17,7 +18,8 @@
  * files (of 4N bytes). With the core's own SDK the firmware stays. "apply" installs it, as
  * sdk/src/release.c does.
  *
- * "fail N": the write after N more ones does nothing and returns an error, once.
+ * "fail N": the write after N more ones does nothing and returns an error, once; --fail N from the
+ * mount on.
  *
  * "ram" does COMMAND in a store in memory, whose modules may use the area's libraries: it starts
  * empty and ends with the program. Its blocks are checked: none leaks, none is freed twice.
@@ -42,6 +44,10 @@
  * doc/hw/nor-flash.md fact 16), split as hal_cfi_program splits it: at its 1 KiB write buffer,
  * a range that already holds data in single words. A region's mode is read from its contents:
  * B-half data, object mode; A-half data only, control mode.
+ *
+ * --files DIR: the store has its files there for a relink without room for a second copy, of N bytes
+ * together at most with --room. Writing or removing one counts as a write for --cut: half a
+ * temporary file is left, or with --late the whole step done.
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -88,6 +94,8 @@ static int readonly_span = -1; /* --readonly: writes there are an error */
 static uint32_t head;          /* --head */
 static long writes;
 static long fail_in = -1; /* "fail" */
+static const char *files; /* --files */
+static size_t file_room = SIZE_MAX;
 static uint32_t core_id = 1;
 static const char *core_version = "0.44";
 static struct elfload_abi abi[] = {{"fw89_app_definition", 1, 1}};
@@ -431,6 +439,12 @@ static bool in_use(void *ctx, const struct appstore_module *m) {
 	return m->opened > 0;
 }
 
+static const char *file_path(int file, const char *end) {
+	static char path[512];
+	snprintf(path, sizeof(path), "%s/%s%s", files, file == APPSTORE_FILE_WORDS ? "words" : "block", end);
+	return path;
+}
+
 static void *read_file(const char *path, size_t *len) {
 	FILE *f = fopen(path, "rb");
 	if (!f)
@@ -445,6 +459,39 @@ static void *read_file(const char *path, size_t *len) {
 	fclose(f);
 	*len = n;
 	return buf;
+}
+
+static int kept(void *ctx, int file, void **data, size_t *len) {
+	(void)ctx;
+	*data = read_file(file_path(file, ""), len);
+	return *data ? 0 : -ENOENT;
+}
+
+static int keep(void *ctx, int file, const void *data, size_t len) {
+	(void)ctx;
+	size_t other = 0;
+	void *there;
+	kept(NULL, !file, &there, &other);
+	free(there);
+	if (fail_in >= 0 && !fail_in--)
+		return -EIO;
+	if (len && len + other > file_room)
+		return -ENOSPC;
+	bool done = writes != cut || late;
+	if (done)
+		remove(file_path(file, ""));
+	if (len) {
+		const char *path = file_path(file, done ? "" : ".tmp");
+		size_t n = done ? len : len / 2;
+		FILE *f = fopen(path, "wb");
+		if (!f || fwrite(data, 1, n, f) != n || fclose(f)) {
+			printf("error: cannot write %s\n", path);
+			exit(2);
+		}
+	}
+	if (writes++ == cut)
+		power_cut();
+	return 0;
 }
 
 static void list(const struct appstore *s) {
@@ -787,6 +834,9 @@ static int command(struct appstore *s, int argc, char **argv) {
 	} else if (!strcmp(cmd, "compact")) {
 		ret = appstore_compact(s);
 		printf("compact %d\n", ret);
+	} else if (!strcmp(cmd, "needs") && argc == 2) {
+		const struct appstore_module *m = appstore_find(s, argv[1]);
+		printf("needs %lu\n", m ? (unsigned long)appstore_relink_needs(s, m) : 0);
 	} else if (!strcmp(cmd, "space")) {
 		uint32_t free_bytes, total;
 		appstore_space(s, &free_bytes, &total);
@@ -853,6 +903,12 @@ int main(int argc, char **argv) {
 			has_blank = false;
 		else if (!strcmp(argv[i], "--known") && i + 1 < argc)
 			known_file = argv[++i];
+		else if (!strcmp(argv[i], "--files") && i + 1 < argc)
+			files = argv[++i];
+		else if (!strcmp(argv[i], "--fail") && i + 1 < argc)
+			fail_in = atol(argv[++i]);
+		else if (!strcmp(argv[i], "--room") && i + 1 < argc)
+			file_room = strtoul(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--relink"))
 			relink = true;
 		else if (!strcmp(argv[i], "--readonly") && i + 1 < argc)
@@ -933,6 +989,8 @@ int main(int argc, char **argv) {
 	        .unmap = unmap,
 	        .progress = progress,
 	        .step = on_step,
+	        .keep = files ? keep : NULL,
+	        .kept = files ? kept : NULL,
 	        .known = known_file ? known : NULL,
 	        .erasing = known_file ? erasing : NULL};
 	if (known_file && (f = fopen(known_file, "rb")) != NULL) {
@@ -956,7 +1014,8 @@ int main(int argc, char **argv) {
 	const struct appstore_module *m;
 	if (known_file && !ret && (f = fopen(known_file, "wb")) != NULL) {
 		for (unsigned k = 0; (m = appstore_at(&s, k)) != NULL; k++)
-			fwrite((uint32_t[]){m->addr, m->seq, m->body_crc}, 12, 1, f);
+			if (!m->unfinished)
+				fwrite((uint32_t[]){m->addr, m->seq, m->body_crc}, 12, 1, f);
 		fclose(f);
 	}
 	save();

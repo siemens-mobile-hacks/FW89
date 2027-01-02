@@ -300,7 +300,7 @@ static void unusable(void) {
 	char buf[96];
 	CHECK(!strcmp(package_state(FW89_STORE_REBUILD, "foo", buf, sizeof(buf)), "apps.rebuild foo"));
 	CHECK(!strcmp(package_state(FW89_STORE_REBUILD, "", buf, sizeof(buf)), "apps.other_firmware"));
-	CHECK(!strcmp(package_state(FW89_STORE_STALE, "", buf, sizeof(buf)), "apps.stale"));
+	CHECK(!strcmp(package_state(FW89_STORE_STALE, "150 KB", buf, sizeof(buf)), "apps.stale 150 KB"));
 }
 
 int main(void) {

@@ -64,7 +64,7 @@ static const char *kind_key(int kind) {
 const char *package_state(int state, const char *missing, char *buf, size_t len) {
 	static const char *const keys[] = {
 	        "apps.ready", "apps.waiting", "apps.rebuild", "apps.stale"};
-	bool named = (state == FW89_STORE_WAITING || state == FW89_STORE_REBUILD) && *missing;
+	bool named = state != FW89_STORE_READY && *missing;
 	const char *label = fw89_tr(
 	        state == FW89_STORE_REBUILD && !named ? "apps.other_firmware" : keys[state & 3]);
 	snprintf(buf, len, "%s%s%s", label, named ? " " : "", named ? missing : "");

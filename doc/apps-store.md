@@ -128,12 +128,14 @@ the header's region**: the chip refuses the second program and every uninstall f
   old version still runs.
 - **Removing:** the dead word is written. A record in a flasher-only piece can't be written, so a
   tombstone record (kind 5) in a writable piece hides it.
-- **Nothing is on a disk.** The store's whole state is these records. Pages that hold anything else
-  are treated as foreign and erased before use.
+- **Nothing is on a disk,** except while a module is
+  [relinked where it lies](#relinking-without-room-for-a-copy). The store's whole state is these records.
+  Pages that hold anything else are treated as foreign and erased before use.
 - **Pages that read FF** are free only in a block whose last erase is known to have completed
   ([D134](decisions.md), [hw/nor-flash.md](hw/nor-flash.md#skipping-erased-blocks)). That holds for:
-  - a block that has a live record at the mount: only blocks without one are ever erased, and none is
-    programmed before its erase is known to have completed;
+  - a block that has a live record at the mount: only blocks without one are erased (a relink in place
+    keeps the block's contents in a file meanwhile, and the mount ends it), and none is programmed
+    before its erase is known to have completed;
   - a block the store erased itself since the mount;
   - a block that reads all FF and passes the chip's blank check (EL71, E71, S68; about 3 ms, when
     room is first looked for).
@@ -224,9 +226,38 @@ A move or relink changes each kept word in a copy of the record and writes the c
 | ready | linked against what is installed |
 | waiting for X | a library is missing or too old; linked when it arrives |
 | needs rebuild | an import is gone or a structure changed, or it is for another SDK ("Not for this firmware"); the other modules keep working |
-| stale | relinked at the next chance |
+| stale | relinked at the next start, once there is the room that Settings → Apps names for it |
 
 Install order is free, circular dependencies are refused, and the last install of a name wins.
+
+### Relinking without room for a copy
+
+A relink writes a second record and then retires the first. On SGOLD the area has 8 MB, so a large
+module such as Agave often has no room for that, even after compaction. It is then changed where it
+lies (`rewrite()`, `change_record()`). Its regions keep their addresses, so only the words that depend
+on its imports change, and the header: for one function that moved, two or three erase blocks.
+
+1. Every word that changes is worked out, as it will be, and written to
+   `/data/fw89var/settings/packages.words`.
+2. For each erase block with such words: its new contents, whatever else is in it included, go to
+   `packages.block` beside it. Then the block is erased, programmed and compared, and the file removed.
+3. The record's CRC is checked and the first file removed.
+
+- **A power cut at any write loses nothing.** The mount writes the block of `packages.block` again,
+  also when it reads right, before it looks for records. The module is then stale, opens for nobody and
+  isn't given out by `/app`. The relink job goes on with the blocks that still differ. Since the
+  file has the new words themselves, writing one twice does no harm.
+- **Its neighbours** in those blocks stay where they are. If one is in use, the relink waits for the next
+  start. Users of a library stay as they are: what they call keeps its address.
+- **The files must belong to the area.** They count only if they make the record whole (its CRCs) and,
+  for the block, if the headers of all records outside it are the same as when it was written. After an
+  apps file from a PC, an uninstall or an update of the module they don't, and are removed.
+- **Room on `/data`:** one erase block and 8 bytes a word, 150 KB for Agave. If it isn't there nothing is
+  written, and the module stays stale. Opening it names the space that is needed and the other ways:
+  uninstall a large app, or install it again, which replaces the old record. The files are never on the
+  card, which may be out at the next start.
+- **If the flash refuses a write** the store writes nothing more until the next start, which tries again.
+- A record in a flasher-only piece can't be changed and needs room for a copy.
 
 **Firmware-only names.** `sdk/exports-firmware.txt` lists core functions that only FW89's own
 packages may import (`fw89pkg.py elf --firmware`, manifest `firmware=1`). They are internal and
@@ -552,7 +583,7 @@ dead records, free gaps and flash block rounding of the PC installation files.
 
 | Test | What it covers |
 |---|---|
-| `test/host/tools/test_appstore.py` | the store under qemu-arm and ASan: install, waiting, relink, compaction, bundles, tombstones, unchanged modules, updates in place, conversion of old records, reading back; power cut at every write, no program into a block whose erase was cut; refuses any program the EL71's chip would refuse |
+| `test/host/tools/test_appstore.py` | the store under qemu-arm and ASan: install, waiting, relink, compaction, bundles, tombstones, unchanged modules, updates in place, relinks without room for a copy, conversion of old records, reading back; power cut at every write, of a file too, no program into a block whose erase was cut; refuses any program the EL71's chip would refuse |
 | `test/host/sdk/test_pkgzip.c` | the zip reader: one flipped bit in a stored or deflated member, from memory and from a file |
 | `test/host/tools/test_elfload.py`, `test_apps_image.py` | the linker with sound and damaged files; the PC's apps image |
 | `test/emu/packages_test.py`, `programs_test.py` | install from the terminal and Files, run, uninstall; programs from RAM |

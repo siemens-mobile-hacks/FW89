@@ -487,7 +487,7 @@ static int package_missing(struct fw89_app *a) {
 /* Puts the package's program /app/bin/<id>.elf in the place of A's stub until it closes
    (unload_closed). */
 static int load_package(struct fw89_app *a) {
-	char path[48], why[128];
+	char path[48], why[FW89_STORE_TEXT_SIZE];
 	struct stat st;
 	int err;
 	snprintf(path, sizeof(path), "/app/bin/%s.elf", a->def->id);

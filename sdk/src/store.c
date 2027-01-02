@@ -517,8 +517,9 @@ static void known_save(void) {
 	k->build = build_id();
 	lock();
 	const struct appstore_module *m;
-	while (g_ok && k->n < APPSTORE_MAX && (m = appstore_at(&g_s, k->n)) != NULL)
-		k->r[k->n++] = (struct known_record){m->addr, m->seq, m->body_crc};
+	for (unsigned i = 0; g_ok && i < APPSTORE_MAX && (m = appstore_at(&g_s, i)) != NULL; i++)
+		if (!m->unfinished)
+			k->r[k->n++] = (struct known_record){m->addr, m->seq, m->body_crc};
 	unsigned erases = g_known_erases;
 	unlock();
 	k->sum = known_sum(k);
@@ -542,6 +543,53 @@ static void *known_later(void *arg) {
 	sleep(KNOWN_AFTER);
 	known_save();
 	return NULL;
+}
+
+/* --- A relink's files (appstore_env.keep) -------------------------------------------------------
+ *
+ * On /data, never the card: a card that is out at the next start would leave a block erased. */
+static const char *const g_kept_files[APPSTORE_FILES] = {
+        FW89_VAR_SETTINGS "/packages.words", FW89_VAR_SETTINGS "/packages.block"};
+
+static int kept_write(void *ctx, int file, const void *data, size_t len) {
+	(void)ctx;
+	if (!len)
+		return unlink(g_kept_files[file]) && errno != ENOENT ? -errno : 0;
+	int ret = safefile_mkdirs(FW89_VAR_SETTINGS);
+	return ret ? ret : safefile_replace(g_kept_files[file], data, len);
+}
+
+/* A .tmp without its file, even a whole one: the store hadn't gone on from it. */
+static bool kept_valid(const char *tmp, void *ctx) {
+	(void)tmp, (void)ctx;
+	return false;
+}
+
+static int kept_read(void *ctx, int file, void **data, size_t *len) {
+	(void)ctx;
+	struct stat st;
+	int fd = safefile_open(g_kept_files[file], kept_valid, NULL);
+	if (fd < 0)
+		return fd;
+	int ret = fstat(fd, &st) ? -errno : 0;
+	*len = ret ? 0 : (size_t)st.st_size;
+	void *buf = *len ? malloc(*len) : NULL;
+	if (*len && !buf)
+		ret = -ENOMEM;
+	else if (!ret && read(fd, buf, *len) != (ssize_t)*len)
+		ret = -EIO;
+	close(fd);
+	if (ret)
+		free(buf);
+	else
+		*data = buf;
+	return ret;
+}
+
+/* The free space that stale M needs, with what the file system adds. */
+static uint32_t relink_room(const struct appstore_module *m) {
+	uint32_t n = appstore_relink_needs(store_of(m), m);
+	return n + n / 8;
 }
 
 static int flash_erase(void *ctx, uint32_t addr) {
@@ -1200,7 +1248,8 @@ static void relink_now(const bool *skip) {
 	atomic_store(&g_relink_bytes, bytes);
 	atomic_store(&g_relink_done, 0);
 	atomic_store(&g_pr.programmed, 0);
-	appstore_relink_except(&g_s, skip);
+	if (appstore_relink_except(&g_s, skip))
+		syslog(LOG_WARNING, "store: %s\n", g_s.error);
 	mount_said(t0);
 }
 
@@ -1226,6 +1275,8 @@ static struct appstore_env store_env(void) {
 	        .progress = progress,
 	        .step = lib_step,
 	        .relinking = relinking,
+	        .keep = kept_write,
+	        .kept = kept_read,
 	        .known = known,
 	        .erasing = known_erasing};
 }
@@ -1317,6 +1368,9 @@ static bool mounted(void) {
 		return false;
 	}
 	g_ok = true;
+	if (g_s.unfinished)
+		syslog(LOG_WARNING, "store: the relink at %08lx was cut short\n",
+		        (unsigned long)g_s.unfinished);
 	if (!g_defer_relink || !appstore_stale(&g_s, &stale_bytes)) {
 		appstore_relink(&g_s);
 		mount_said(t0);
@@ -1592,12 +1646,15 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 		return -ENOENT;
 	const struct appstore_module *m =
 	        any() && index >= 0 ? any_at((unsigned)index) : NULL;
+	static char room[32];
+	if (m && m->state == APPSTORE_STALE)
+		fw89_format_size(room, sizeof(room), relink_room(m));
 	if (m)
 		*out = (struct fw89_store_item){.name = m->name,
 		        .title = m->kind == FW89_STORE_FILES ? package_title(m->bundle) : module_title(m),
 		        .version = m->version,
 		        .bundle = m->bundle,
-		        .missing = m->missing,
+		        .missing = m->state == APPSTORE_STALE ? room : m->missing,
 		        .kind = m->kind,
 		        .state = m->state,
 		        .icon = module_icon(m),
@@ -1716,7 +1773,8 @@ static struct {
 	int kind, ret;
 	struct fw89_download_buffer ram;
 	char launcher[APPSTORE_NAME_MAX + 1]; /* installed by this job, never a file preview */
-	char arg[512], name[APPSTORE_NAME_MAX + 1], why[160]; /* arg: as long as Files' paths */
+	char arg[512], name[APPSTORE_NAME_MAX + 1]; /* arg: as long as Files' paths */
+	char why[FW89_STORE_TEXT_SIZE];
 } g_job;
 
 /* The last FW89_STORE_JOB_RUN's program or app, "" when it had only libraries. */
@@ -3641,7 +3699,7 @@ int store_open(const char *name, int kind, struct store_run *run, char *why, siz
 		        : m->state == APPSTORE_STALE ? "store.stale"
 		        : *m->missing                ? "store.rebuild"
 		                                     : "store.other_firmware",
-		        name, 0, m->missing);
+		        name, (long)(relink_room(m) / 1024 + 1), m->missing);
 		ret = -ENOEXEC;
 	} else if (take_late(m)) {
 		/* A thread it left still runs: the RAM stays, for a fresh start. */
@@ -3997,7 +4055,7 @@ static const char *run_label(const char *name) {
 
 static void run_poll(void *ctx) {
 	(void)ctx;
-	char name[48], why[160] = "";
+	char name[48], why[FW89_STORE_TEXT_SIZE] = "";
 	unsigned pct = 0;
 	const char *step = "";
 	if (fw89_store_job_get(name, sizeof(name), &pct, &step) == 1) {

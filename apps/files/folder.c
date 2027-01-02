@@ -661,7 +661,7 @@ void files_open_file(fw89_screen *s, const char *p) {
 	if ((files_is_program(name) || files_is_library(name) || !strncmp(p, "/app/bin/", 9)) &&
 	        fw89_program_get_kind(p) > 0) {
 		/* An FW89 program (D111): a console one runs in the terminal, an app on its own. */
-		char why[160] = "";
+		char why[FW89_STORE_TEXT_SIZE] = "";
 		int kind = fw89_program_get_kind(p);
 		if (kind == FW89_MODULE_CONSOLE) {
 			char arg[FOP_PATH_MAX + 8];
