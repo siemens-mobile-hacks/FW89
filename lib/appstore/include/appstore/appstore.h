@@ -11,7 +11,9 @@
  * the new one for a separate allocation. An in-place replacement marks the old record dead
  * before its first erase and can require a retry after a power cut. A move or relink
  * writes a fresh copy from the installed bytes and their relocation list (each relocation
- * with its original addend), and the old copy is then marked dead.
+ * with its original addend), and the old copy is then marked dead. Without room for a fresh copy a
+ * relink changes the record where it lies, with the help of two files (appstore_env.keep): a power
+ * cut leaves it stale, and the next relink goes on.
  *
  * The apps file a PC writes may cover only the lower part of the area (appstore_flash.flashed_to):
  * records above it then stay, with higher sequence numbers than the file's. So the file has a stamp
@@ -106,6 +108,7 @@ struct appstore_module {
 	int opened;  /* appstore_open count */
 	bool broken; /* a relink found an import gone or a structure changed: REBUILD */
 	uint8_t buried; /* inside the store: a tombstone's kind of module */
+	bool unfinished; /* a relink where it lies was cut short: STALE until the next one ends it */
 	bool core_moved; /* the core has a function it calls elsewhere, no longer, or with a structure
 	                  * it wasn't built for */
 	uint32_t relocs; /* bytes of its record that list the relocations */
@@ -128,6 +131,12 @@ enum appstore_step {
 struct appstore_work {
 	uint32_t erased, erases;
 	uint32_t programmed, bytes;
+};
+
+enum appstore_file {
+	APPSTORE_FILE_WORDS, /* the words of a record that change */
+	APPSTORE_FILE_BLOCK, /* the erase block being written */
+	APPSTORE_FILES
 };
 
 /* appstore_env.core_id of every image: a module is stale only when something it calls has moved,
@@ -188,6 +197,13 @@ struct appstore_env {
 	bool (*known)(void *ctx, uint32_t addr, uint32_t seq, uint32_t body_crc);
 	/* Before each erase: what KNOWN goes by is no longer true. May be NULL. */
 	void (*erasing)(void *ctx);
+	/* A relink without room for a second copy keeps what it is about to write in files (enum
+	 * appstore_file). KEEP writes one whole or not at all, on storage by the time it returns (LEN 0:
+	 * removes it): 0 or a negative errno. KEPT reads one into a malloc'd block *DATA of *LEN bytes:
+	 * 0, -ENOMEM, or another error when there is none. Both NULL: such a relink fails with
+	 * -ENOSPC. */
+	int (*keep)(void *ctx, int file, const void *data, size_t len);
+	int (*kept)(void *ctx, int file, void **data, size_t *len);
 	/* appstore_relink: before each module it links again, DONE of TOTAL (the stale ones at its
 	 * start), and DONE == TOTAL at its end. May be NULL. */
 	void (*relinking)(void *ctx, unsigned done, unsigned total);
@@ -222,6 +238,9 @@ struct appstore {
 	unsigned summed; /* records whose body the mount summed */
 	uint8_t whole[APPSTORE_MAX_BLOCKS / 8]; /* by block_index: its last erase completed */
 	struct appstore_work work; /* env.progress: the caller zeroes it before a call */
+	uint32_t unfinished;       /* the record that APPSTORE_FILE_WORDS is for, or 0 */
+	bool torn;                 /* APPSTORE_FILE_BLOCK couldn't be written or removed: no writes until
+	                            * the next mount, which does it again */
 	bool moved;                /* a module moved to make room: its users are stale */
 	uint32_t grabbed, grabbed_size; /* in memory: the block of the record being built */
 	const char (*replacing)[APPSTORE_NAME_MAX + 1]; /* appstore_replacing() */
@@ -287,9 +306,13 @@ bool appstore_replaceable(
  * others use, -ENOENT for no such package. */
 int appstore_uninstall_package(struct appstore *s, const char *bundle, char *why, size_t why_len);
 
-/* Relinks every stale module now (a fresh copy each). 0 or the first error. */
+/* Relinks every stale module now: a fresh copy each, or the record where it lies when there is no
+ * room for one. 0 or the first error. */
 int appstore_relink(struct appstore *s);
 int appstore_relink_except(struct appstore *s, const bool *skip);
+/* About how many bytes stale module M needs for that: in files, or in the area when its span is
+ * read-only or there are no files. */
+uint32_t appstore_relink_needs(const struct appstore *s, const struct appstore_module *m);
 /* Stale modules, which appstore_relink would link again, and their records' bytes in BYTES. */
 unsigned appstore_stale(const struct appstore *s, uint32_t *bytes);
 

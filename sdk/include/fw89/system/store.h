@@ -15,12 +15,14 @@
 #include <fw89/ui.h>
 
 #define FW89_STORE_FILES 4 /* a bundle's files; 1-3 are FW89_MODULE_* */
+/* Bytes for what the store says of a package, in any language. */
+#define FW89_STORE_TEXT_SIZE 400
 
 enum fw89_store_state {
 	FW89_STORE_READY,
 	FW89_STORE_WAITING, /* missing: the library it waits for */
 	FW89_STORE_REBUILD, /* missing: the import that is gone */
-	FW89_STORE_STALE,   /* to be relinked */
+	FW89_STORE_STALE,   /* not relinked yet; missing: the free space that takes, "150 KB" */
 };
 
 struct fw89_store_item {

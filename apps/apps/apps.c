@@ -416,7 +416,7 @@ static bool has_java(void) {
 }
 
 static void list_activate(fw89_screen *s, unsigned row) {
-	char path[FW89_JAVA_PATH_MAX + 1], why[160];
+	char path[FW89_JAVA_PATH_MAX + 1], why[FW89_STORE_TEXT_SIZE];
 	(void)s;
 	if (row >= g.n || java_removing())
 		return;

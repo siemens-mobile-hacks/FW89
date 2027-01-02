@@ -566,7 +566,7 @@ static void update_next(fw89_screen *s, const struct catalog_item *previous) {
 }
 
 static void run_app(const char *app, int kind) {
-	char path[64], why[160];
+	char path[64], why[FW89_STORE_TEXT_SIZE];
 	if (kind == FW89_MODULE_CONSOLE) {
 		snprintf(path, sizeof(path), "run:/app/bin/%s", app);
 		if (fw89_app_start("terminal", path) < 0)

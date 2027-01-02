@@ -304,7 +304,7 @@ static int gone(const struct fw89_target *t, const char *key) {
 }
 
 static int open_app(const struct fw89_target *t, const char *id) {
-	char path[64], why[160];
+	char path[64], why[FW89_STORE_TEXT_SIZE];
 	if (ui_image_app(id)) /* it says itself why it can't */
 		/* Apps may have been left on its other list, Settings → Apps. */
 		return ui_app_launch(id, strcmp(id, "apps") ? NULL : "programs", false);

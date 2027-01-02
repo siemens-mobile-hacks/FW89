@@ -213,8 +213,10 @@ class AppStore(unittest.TestCase):
 
     def store(self, image, *args, host=False, cut=None, core=1, relink=False, readonly=None,
               head=None, late=False, blank=True, fixed=False, app_abi=None, known=None,
-              area=None, flashed_to=None, sdk=None):
-        opts = (['--known', known] if known else []) + ['--core-id', str(core)] + (['--cut', str(cut)] if cut is not None else []) + (
+              area=None, flashed_to=None, sdk=None, files=None, room=None, fail=None):
+        opts = (['--files', files.relative_to(self.tmp)] if files else []) + (
+            ['--room', str(room)] if room is not None else []) + (
+            ['--fail', str(fail)] if fail is not None else []) + (['--known', known] if known else []) + ['--core-id', str(core)] + (['--cut', str(cut)] if cut is not None else []) + (
             ['--relink'] if relink else []) + (
             ['--readonly', str(readonly)] if readonly is not None else []) + (
             ['--head', hex(head)] if head is not None else []) + (
@@ -1897,6 +1899,189 @@ class AppStore(unittest.TestCase):
                                  {(n, 'ready') for n in others | {'big'}}, f'cut {cut}')
                 self.assertIn(('big', '1.1', 'ready'), now)
         self.assertGreater(lost, 0)
+
+    def relink_base(self, name, host=False):
+        """A package with a library too big for a second copy, its words that change in several erase
+        blocks, and the program that uses it; small packages in the blocks at its ends."""
+        img, files = self.image(name), self.tmp / f'{name}.files'
+        shutil.rmtree(files, ignore_errors=True)
+        files.mkdir()
+        small = [self.build(f'small{i}', 'pad.c', defines=[f'-DNAME="small{i}"', '-DPAD=9000'])
+                 for i in range(3)]
+        spread = self.build('spread', 'spread.c')
+        reader = self.build('reader', 'spread.c', defines=['-DCALLER'], opts=['--lib', spread])
+        self.ok(img, 'install', small[0], ',', 'install', spread, 'duo', ',', 'install', small[1],
+                ',', 'install', reader, 'duo', ',', 'install', small[2], host=host, fixed=True)
+        return img, files
+
+    def test_relink_without_room_for_a_copy(self):
+        img, files = self.relink_base('no-room')
+        new = dict(core=2, fixed=True)
+        before = self.ok(img, 'list', ',', 'run', 'reader', fixed=True)
+        self.assertIn('sum 123', before)
+        out = self.ok(img, 'relink', ',', 'list', **new)
+        self.assertIn('relink -28', out)
+        self.assertIn(('spread', '1.0', 'stale'), modules(out))
+        # Something in a block to be written runs: nothing is.
+        old = img.read_bytes()
+        out = self.ok(img, 'open', 'small0', ',', 'relink', files=files, **new)
+        self.assertIn('relink -16 small0 is in use', out)
+        self.assertEqual(img.read_bytes(), old)
+        self.assertEqual(list(files.iterdir()), [])
+        out = self.ok(img, 'relink', ',', 'list', ',', 'run', 'reader', files=files, **new)
+        self.assertIn('relink 0', out)
+        self.assertIn('sum 126', out)
+        self.assertEqual({s for _, _, s in modules(out)}, {'ready'})
+        self.assertEqual(self.places(out), self.places(before))
+        self.assertEqual(list(files.iterdir()), [])
+        out = self.ok(img, 'list', relink=True, files=files, **new)
+        self.assertEqual({s for _, _, s in modules(out)}, {'ready'})
+        self.assertIn('writes 0\n', out)
+        for i in range(3):
+            self.assertIn(f'small{i}', self.ok(img, 'run', f'small{i}', **new))
+        out = self.ok(img, 'run', 'reader', fixed=True, relink=True, files=files)
+        self.assertIn('sum 123', out)
+
+    def test_relink_in_place_without_room_for_its_files(self):
+        """Nothing is written then, and "needs" is enough."""
+        img, files = self.relink_base('no-file-room', host=True)
+        new = dict(host=True, core=2, fixed=True, files=files)
+        self.ok(img, 'relink', **(new | {'files': None}))  # the small ones
+        old = img.read_bytes()
+        needs = int(re.search(r'needs (\d+)', self.ok(img, 'needs', 'spread', **new))[1])
+        self.assertLess(needs, 0x10000 + 2048)
+        for room in 0, 1000, 0x10000:
+            out = self.ok(img, 'relink', ',', 'list', room=room, **new)
+            self.assertIn('relink -28 no room for the files', out)
+            self.assertIn(('spread', '1.0', 'stale'), modules(out))
+            self.assertEqual(img.read_bytes(), old)
+            self.assertEqual([f.name for f in files.iterdir() if f.suffix != '.tmp'], [])
+        out = self.ok(img, 'relink', ',', 'list', room=needs, **new)
+        self.assertEqual({s for _, _, s in modules(out)}, {'ready'})
+        # A module in flash that isn't written needs room for a copy.
+        img, files = self.relink_base('no-room-ro', host=True)
+        out = self.ok(img, 'relink', ',', 'list', ',', 'needs', 'spread', readonly=0,
+                      **(new | {'files': files}))
+        self.assertIn(('spread', '1.0', 'stale'), modules(out))
+        size = re.search(r'^module spread .* size (\d+)', out, re.M)[1]
+        self.assertIn(f'needs {size}', out)
+
+    def test_relink_in_place_cut_or_failed(self):
+        """After a power cut or an error at any write everything is still installed, nothing opens
+        half linked, and the next start finishes."""
+        base, files = self.relink_base('in-place-relink', host=True)
+        work, known = self.tmp / 'relink-work.img', self.tmp / 'relink.known'
+        new = dict(host=True, core=2, fixed=True, files=files)
+        shutil.copyfile(base, work)
+        out = self.ok(work, 'relink', ',', 'list', **new)
+        places, total = self.places(out), int(out.split('writes ')[-1])
+        at, size = places['spread'], int(re.search(r'^module spread .* size (\d+)', out, re.M)[1])
+        code = slice(at + 4096, at + size)
+        linked = work.read_bytes()[code]
+        names = {n for n, _, _ in modules(out)}
+        self.assertEqual({s for _, _, s in modules(out)}, {'ready'})
+        pending = 0
+        for how in 'early', 'late', 'fail':
+            for cut in range(total):
+                shutil.rmtree(files)
+                files.mkdir()
+                shutil.copyfile(base, work)
+                known.unlink(missing_ok=True)
+                self.ok(work, 'list', known=known, **new)
+                if how == 'fail':
+                    p = self.store(work, 'fail', cut, ',', 'relink', ',', 'list', known=known, **new)
+                    self.assertEqual(p.returncode, 0, f'fail {cut}: {p.stdout}{p.stderr}')
+                    self.assertLessEqual({n for n, _, _ in modules(p.stdout)}, names, f'fail {cut}')
+                else:
+                    p = self.store(work, 'relink', known=known, cut=cut, late=how == 'late', **new)
+                    self.assertEqual(p.returncode, 77, f'{how} {cut}: {p.stdout}{p.stderr}')
+                out = self.ok(work, 'list', ',', 'emit', 'duo', self.tmp / 'duo.pkg89', known=known,
+                              **new)
+                now = {n: s for n, _, s in modules(out)}
+                self.assertEqual(set(now), names, f'{how} {cut}: {out}')
+                if now['spread'] == 'ready':
+                    self.assertEqual(work.read_bytes()[code], linked, f'{how} {cut}')
+                half = (files / 'words').exists()
+                pending += half
+                self.assertEqual('emit -5' in out, half, f'{how} {cut}: {out}')
+                out = self.ok(work, 'list', relink=True, known=known, **new)
+                self.assertEqual({(n, s) for n, _, s in modules(out)}, {(n, 'ready') for n in names},
+                                 f'{how} {cut}: {out}')
+                self.assertEqual(self.places(out)['spread'], at)
+                self.assertEqual(work.read_bytes()[code], linked, f'{how} {cut}')
+                self.assertFalse((files / 'words').exists() or (files / 'block').exists())
+                self.assertIn('writes 0\n', self.ok(work, 'list', relink=True, **new))
+        self.assertGreater(pending, 20)
+
+    def test_block_of_a_cut_relink_refused(self):
+        """When the start can't write the block again, or remove its file, the other modules are still
+        listed and nothing is written until the next start, which does it."""
+        base, files = self.relink_base('relink-refused', host=True)
+        work, known = self.tmp / 'refused.img', {n for n in self.places(self.ok(base, 'list', host=True))}
+        new = dict(host=True, core=2, fixed=True, files=files)
+        cut = 0
+        while not (files / 'block').exists():
+            shutil.copyfile(base, work)
+            self.assertEqual(self.store(work, 'relink', cut=cut, **new).returncode, 77)
+            cut += 1
+        flash, left = work.read_bytes(), {f.name: f.read_bytes() for f in files.iterdir()}
+        refused = 0
+        for n in range(20):
+            work.write_bytes(flash)
+            for name, data in left.items():
+                (files / name).write_bytes(data)
+            out = self.ok(work, 'list', ',', 'relink', fail=n, **new)
+            # Later ones refuse a write of the relink that follows, in its next block.
+            if (files / 'block').exists() and (files / 'block').read_bytes() == left['block']:
+                refused += 1
+                self.assertIn('relink -5', out)
+                states = {m: s for m, _, s in modules(out)}
+                self.assertIn('small2', states, f'fail {n}')
+                self.assertIn(states.get('spread'), (None, 'stale'), f'fail {n}')
+            out = self.ok(work, 'list', relink=True, **new)
+            self.assertEqual({(m, s) for m, _, s in modules(out)}, {(m, 'ready') for m in known},
+                             f'fail {n}: {out}')
+            self.assertEqual([f for f in files.iterdir() if f.suffix != '.tmp'], [])
+        self.assertGreater(refused, 10)  # the erase, each page and the file's end
+
+    def test_area_changed_after_a_cut_relink(self):
+        """What a relink had left to do is dropped when a PC wrote the area since, and when the
+        module is uninstalled or installed again."""
+        base, files = self.relink_base('relink-changed', host=True)
+        work, other = self.tmp / 'changed.img', self.image('changed-other')
+        new = dict(host=True, core=2, fixed=True, files=files)
+        small = [self.build(f'other{i}', 'pad.c', defines=[f'-DNAME="other{i}"', '-DPAD=9000'])
+                 for i in range(3)]
+        self.ok(other, 'install', small[0], ',', 'install', self.mods['spread'], ',', 'install',
+                small[1], ',', 'install', self.mods['reader'], ',', 'install', small[2], host=True)
+        shutil.copyfile(base, work)
+        total = int(self.ok(work, 'relink', **new).split('writes ')[-1])
+        for cut in range(total):
+            shutil.rmtree(files)
+            files.mkdir()
+            shutil.copyfile(base, work)
+            self.assertEqual(self.store(work, 'relink', cut=cut, **new).returncode, 77)
+            left, flash = self.tmp / 'left.files', self.tmp / 'left.img'
+            shutil.rmtree(left, ignore_errors=True)
+            shutil.copytree(files, left)
+            shutil.copyfile(work, flash)
+            shutil.copyfile(other, work)
+            out = self.ok(work, 'list', ',', 'relink', ',', 'list', **new)
+            self.assertEqual({n for n, _, _ in modules(out)},
+                             {'other0', 'spread', 'other1', 'reader', 'other2'}, f'cut {cut}')
+            self.assertEqual({s for _, _, s in modules(out.split('relink 0')[1])}, {'ready'},
+                             f'cut {cut}: {out}')
+            for args, there in ((['uninstall-users', 'spread'], False),
+                                (['install', self.mods['spread'], 'duo'], True)):
+                shutil.rmtree(files)
+                shutil.copytree(left, files)
+                shutil.copyfile(flash, work)
+                self.ok(work, *args, **new)
+                out = self.ok(work, 'list', relink=True, **new)
+                self.assertEqual({s for _, _, s in modules(out)}, {'ready'}, f'cut {cut}: {out}')
+                self.assertEqual('spread' in self.places(out), there, f'cut {cut}: {out}')
+                self.assertEqual(self.places(out).keys() - {'spread', 'reader'},
+                                 {'small0', 'small1', 'small2'}, f'cut {cut}: {out}')
 
     def test_files_are_updated_in_place(self):
         img, a, b = self.image('files-in-place'), self.tmp / 'a.bin', self.tmp / 'b.bin'

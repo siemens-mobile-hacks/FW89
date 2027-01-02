@@ -125,6 +125,8 @@ int appstore_elf_open(const struct appstore *s, const struct appstore_module *m,
         struct appstore_elf *e) {
 	if (m->kind != APPSTORE_CONSOLE && m->kind != APPSTORE_UI && m->kind != APPSTORE_LIBRARY)
 		return -EINVAL;
+	if (m->unfinished)
+		return -EIO;
 	const struct hdr *h = hdr(s, m->addr);
 	memset(e, 0, sizeof(*e));
 	e->addr = m->addr;
@@ -715,6 +717,8 @@ int appstore_pkg_open(const struct appstore *s, const char *bundle, struct appst
 		}
 		if (p->nmod == APPSTORE_PKG_MODULES)
 			return -E2BIG;
+		if (r->unfinished)
+			return -EIO;
 		const struct hdr *h = hdr(s, r->addr);
 		p->bin[p->nmod] =
 		        (struct appstore_bin){r->addr, r->seq, 4 + h->used - HDR_OFF + 8 * h->nimports};
