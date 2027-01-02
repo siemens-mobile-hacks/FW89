@@ -539,7 +539,7 @@ PMIC traces.
 - **Regular density:** Noto fonts (OFL), subset with `lv_font_conv`. Latin, Greek,
   Cyrillic, Hebrew and Arabic (with LVGL's shaping and BiDi) at 4 bpp; CJK, kana and Hangul at
   2 bpp as a fallback for tags and file names.
-- **Compact density:** pixel fonts at their native size, 1 bpp (D35): Ark
+- **Compact density:** pixel fonts at their native size, 1 bpp, and pixel-art icons (D35): Ark
   Pixel, Fusion Pixel 12 for CJK, misc-fixed and Unifont for Hebrew and Arabic.
 - Rarely used scripts are left out. The CJK glyphs are a package of the installed images; RAM-boot
   payloads go without them.

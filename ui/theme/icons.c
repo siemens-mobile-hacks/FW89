@@ -7,7 +7,7 @@
  * a group are the chosen one and those it falls back on; their pictures are decoded when first
  * drawn and kept while an object shows them, and after that until others need the room. So are the
  * package's hero-size icons that the image lacks (LARGE_FILE, tools/ui/gen_large_icons.py). FW89's own
- * icons are fonts, the apps' pictures too (ui_app_icons.h, tools/ui/gen_icons.py).
+ * icons are fonts, the apps' pictures too (ui_app_icons.h, tools/ui/gen_app_icons.py).
  */
 #include <fw89/system/app.h>
 #include <errno.h>
@@ -49,7 +49,7 @@
 #define APP_KEY_LEN 96
 #define JAVA_APP    "j2me"
 #define APP_KEY     "app.org.7cmos."
-#define ART_PX_MIN  12 /* the smallest drawings, FW89's and the packs' */
+#define PACK_PX_MIN 12 /* the packs' smallest pictures */
 
 struct ui_image {
 	struct ui_image *next;
@@ -815,7 +815,9 @@ static struct ui_image *find(
 }
 
 int32_t ui_icon_art_px(enum ui_icon_size size) {
-	return LV_MAX(ui_icon_px(size), ART_PX_MIN);
+	int32_t px = ui_icon_px(size);
+	bool packs = G[FW89_ICONS_STATUS].c.n || G[FW89_ICONS_SYSTEM].c.n;
+	return size == UI_IS_STATUS && packs && px < PACK_PX_MIN ? PACK_PX_MIN : px;
 }
 
 void ui_icon_art_add(lv_obj_t *label, enum ui_icon_size size) {
@@ -1106,7 +1108,7 @@ static const uint16_t preview_icons[FW89_ICON_GROUPS][PREVIEW_MAX] = {
 static int32_t preview_px(enum fw89_icon_group group) {
 	return group == FW89_ICONS_APPS     ? UI_TILE
 	       : group == FW89_ICONS_SYSTEM ? ui_icon_px(UI_IS_LIST)
-	                                    : ui_icon_art_px(UI_IS_STATUS);
+	                                    : LV_MAX(ui_icon_px(UI_IS_STATUS), PACK_PX_MIN);
 }
 
 static unsigned preview_count(enum fw89_icon_group group) {

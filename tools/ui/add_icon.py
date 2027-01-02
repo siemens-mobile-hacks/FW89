@@ -5,7 +5,7 @@
   tools/ui/add_icon.py NAME...   appends the names to assets/icons/phosphor/ICONS, then as without
   tools/ui/add_icon.py           makes what an icon of the list lacks:
       its SVGs, bold and fill, from the Phosphor package that PROVENANCE names;
-      a draft of its drawing at every size of assets/icons/vinyl/system, to be looked at and edited;
+      a draft of its pixel drawing at every size of assets/icons/pixel, to be looked at and edited;
       sdk/include/fw89/icons.h and the mockup page.
 
 The names are Phosphor's (https://phosphoricons.com). An icon that isn't there needs
@@ -32,7 +32,7 @@ if not all(map(find_spec, ('fontTools', 'numpy', 'PIL'))) and sys.prefix == sys.
 
 import numpy as np  # noqa: E402
 
-import gen_icons  # noqa: E402
+import gen_pixel_icons  # noqa: E402
 from icon_names import LIST, PHOSPHOR, ROOT, WEIGHTS, icon_names  # noqa: E402
 from icon_packs import draw_line  # noqa: E402
 
@@ -77,22 +77,25 @@ def fetch(names):
 
 def draft(name, weight, px):
     alpha = draw_line(PHOSPHOR / weight / f'{name}-{weight}.svg', px)[..., 3]
-    return np.array(list('.123456789abcde#'))[(alpha * 15).round().astype(int)]
+    ink = alpha >= 0.5
+    return np.where(ink if ink.any() else alpha > 0.2, '#', '.')
 
 
 def drafts(names):
     """Appends a drawing to each size's file for the icons it lacks."""
     made = []
-    for path in gen_icons.sources('system'):
+    for path in gen_pixel_icons.sources():
         px = int(path.stem)
-        have = gen_icons.parse(path)
+        have = gen_pixel_icons.parse(path, px)
         text = path.read_text().rstrip('\n') + '\n'
         for name in names:
             lacks = [w for w in WEIGHTS if (name, w) not in have]
-            # One drawing for both weights, of the filled shape: the style is solid.
-            head = name if len(lacks) == 2 else f'{name} {lacks[0]}' if lacks else ''
-            if head:
-                text += f'\n== {head}\n' + '\n'.join(map(''.join, draft(name, 'fill', px))) + '\n'
+            rows = {w: '\n'.join(map(''.join, draft(name, w, px))) for w in lacks}
+            if len(lacks) == 2 and rows['bold'] == rows['fill']:
+                text += f'\n== {name}\n{rows["bold"]}\n'
+            else:
+                for w in lacks:
+                    text += f'\n== {name} {w}\n{rows[w]}\n'
             made += [(path, name)] if lacks else []
         path.write_text(text)
     return made
@@ -125,7 +128,7 @@ def main():
         print(f'{(PHOSPHOR / weight).relative_to(ROOT)}/{name}-{weight}.svg')
     for name in dict.fromkeys(n for _, n in made):
         files = ', '.join(sorted({p.name for p, n in made if n == name}, key=lambda n: int(n[:-4])))
-        print(f'{name}: drafts at the end of {files} in {(gen_icons.SRC / "system").relative_to(ROOT)}: '
+        print(f'{name}: drafts at the end of {files} in {gen_pixel_icons.SRC.relative_to(ROOT)}: '
               'look at them and edit what isn\'t clear')
 
 

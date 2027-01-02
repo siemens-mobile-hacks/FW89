@@ -8,7 +8,7 @@ sentence is about that phone alone.
 | What | Where |
 |---|---|
 | Design tokens (the LVGL theme is generated from them) | [tokens.json](tokens.json) |
-| Icons | [assets/icons/vinyl/](../../assets/icons/vinyl/) ([Icons](#icons)); [adding one](#adding-an-icon) |
+| Icons | regular: [assets/icons/phosphor/](../../assets/icons/phosphor/); compact: [assets/icons/pixel/](../../assets/icons/pixel/); [adding one](#adding-an-icon) |
 | Fonts | regular: [assets/fonts/](../../assets/fonts/) (Noto); compact: [assets/fonts/pixel/](../../assets/fonts/pixel/) |
 | Boot image | [assets/images/boot/](../../assets/images/boot/) |
 | The screens as they are | the goldens in `test/host/ui/goldens/<board>/` and `test/emu/<board>/goldens/` |
@@ -43,9 +43,9 @@ Open `mockups/index.html` in a browser. Both phones run the same state: the S75 
   interface text.
 
 **Rebuilding the page:** the fonts, icons, tokens and the boot image are embedded between
-`@generated` markers; the S75 view uses the firmware's pixel fonts and both views its icons,
-rebuilt from `assets/fonts/pixel` and `assets/icons/vinyl` on every run. After editing
-`tokens.json`, the icon list, the icons or fonts, or the boot image, run
+`@generated` markers; the S75 view uses the pixel fonts and pixel-art icons of the firmware,
+rebuilt from `assets/fonts/pixel` and `assets/icons/pixel` on every run. After editing
+`tokens.json`, the icon list, the pixel icons or fonts, or the boot image, run
 
 ```sh
 python3 tools/ui/mockup_assets.py                       # icons, tokens, boot image
@@ -65,8 +65,8 @@ tools/ui/add_icon.py heart          # any number of names, as https://phosphoric
 
 It appends the name to [ICONS](../../assets/icons/phosphor/ICONS), fetches the bold and the filled
 drawing from the pinned Phosphor package, writes `FW89_ICON_HEART` into `fw89/icons.h`, and appends a
-draft of the drawing at every size to `assets/icons/vinyl/system/*.txt`.
-**Redraw the drafts** to match the others: they are Phosphor's shapes, without the light of Vinyl. Commit all it changed, with the
+draft of the pixel drawing at every size to `assets/icons/pixel/*.txt`, for the phones of 132 pixels.
+**Look at the drafts** and edit the ones that aren't clear: `#` is ink. Commit all it changed, with the
 SDK's next minor version ([sdk/README.md](../../sdk/README.md#versions)), as `icons.h` is a header. A name
 added to `ICONS` by hand works too: run the command without names.
 
@@ -2162,28 +2162,52 @@ WebP, transparent background) in [assets/images/boot/](../../assets/images/boot/
 
 ## Icons
 
-FW89's icons are **Vinyl**, its own pixel art (MIT): an app is a symbol on a record, and the other icons
-are solid shapes with a lit upper left. Text grids in [assets/icons/vinyl/](../../assets/icons/vinyl/)
-hold them, one file per group and size, never scaled from each other:
+The two densities draw the same 89 icons (`assets/icons/phosphor/ICONS`, the names and numbers
+of `sdk/include/fw89/icons.h`) in two weights, bold and fill: the EL71 (`iconSource`
+`phosphor` in `tokens.json`) as Phosphor vectors converted to 4 bpp, the S75 (`iconSource`
+`pixel`) as FW89's own pixel art at 1 bpp.
 
-| Group | Sizes | What it has |
-|---|---|---|
-| `apps` | 12, 14, 16, 20, 24, 40 | the apps' own pictures, by the names icon packs use ([icon-packs.md](icon-packs.md#icons-and-sizes)) |
-| `system` | 12, 14, 16, 20, 32, 40 | every icon of [ICONS](../../assets/icons/phosphor/ICONS), the names and numbers of `fw89/icons.h` |
-| `status` | 12, 14 | the status bar's, where they differ from `system` |
+### Pixel-art icons on the S75 (MIT)
 
-- **A grid** is a line `== name`, then a row of characters per row of pixels: `.` for none, `#` for the full
-  colour of the text, `1` to `e` for an opacity of 1 to 14 fifteenths. The drawings use seven levels.
-- **Filled and not:** nearly every icon has one drawing for both. `circle` has two (`== circle bold`,
-  `== circle fill`): the empty ring of a choice that isn't taken, and the disc of an unread message or a
-  recording. A state that only the filling would show needs another colour or another icon.
-- **A place shows the largest drawing that fits,** in its middle: 24 or 40 pixels in the main menu, 40 in the 56
-  of an empty screen on 240 × 320. Status bar icons take 12 pixels on 132 × 176.
-- `tools/ui/gen_icons.py` turns the grids into 4 bpp icon fonts for both densities (`--check`, a host test,
-  reads them all), so an icon has the colour of its text and needs no memory.
-- The status bar's battery and signal are drawn in code, to the percent
-  ([Status bar](#status-bar)).
-- There is no SD-card icon: `sim-card`, a card with a cut corner, stands for the memory card.
+Drawn by FW89 pixel by pixel at each compact icon size (status 10, inline 12, list 14, menu 18,
+hero 32), never scaled. The source is
+[assets/icons/pixel/](../../assets/icons/pixel/)`<size>.txt`, one text grid per icon: a block
+`== name` (both weights) or `== name bold` and `== name fill`, then `<size>` rows of `#` (ink)
+and `.`. `tools/ui/gen_pixel_icons.py` turns them into the 1 bpp icon fonts (`--check`
+validates the grids; a host test runs it). LVGL tints the glyphs with the text colour, so an
+icon takes the colour of its text, as with Phosphor.
+
+Drawing rules, so that new icons match:
+- Strokes are 1 px at 10, 12 and 14 px, 2 px at 18 and 3 px at 32. A shape with an odd stroke
+  in an even box is drawn in the box less its last row and column, so it has a centre pixel.
+- Fill: the shape filled; line symbols (check, x, info, power, plus, asterisk, list) are
+  knocked out of a filled disc or rounded square, as in Phosphor's fill weight. Where the
+  knocked-out symbol would be lost at 10–12 px, fill keeps the outline (power).
+- Battery levels keep a 1 px gap between the frame and the level bar.
+
+## Icons on the EL71: Phosphor (MIT)
+
+[Phosphor Icons](https://github.com/phosphor-icons/core) 2.1.1, MIT. FW89 uses two weights:
+`bold` for line icons (lists, softkeys, empty states) and `fill` for status icons, transport
+controls, folder icons and focused tiles. The icons in use are vendored in
+`assets/icons/phosphor/` with their license and `PROVENANCE`.
+
+Phosphor ships plain SVGs in six weights of the same shapes, so lines and fills match. Outline sets
+with a 2 px stroke at 24 px (Tabler, Lucide) become grey and fuzzy hairlines at these sizes.
+Phosphor has no SD-card icon: the `sim-card` shape (a card with a cut corner) stands for the memory
+card.
+
+## The apps' pictures: Vinyl
+
+Every app of FW89 has a picture of its own on both densities: a symbol on a record, FW89's pixel art (MIT). It shows in
+the main menu, *Other*, the switcher, *Search* and *Apps*, in the colour of the text, unless an
+[icon pack](icon-packs.md) is chosen for the applications. A package without one shows the icon it names or brings.
+
+[assets/icons/vinyl/apps/](../../assets/icons/vinyl/apps/) has one text grid per app in a file for each size (12, 14, 16,
+20, 24 and 40), drawn one by one and never scaled: a line `== name`, the app's name in icon packs, then rows of `.`
+for none, `#` for the full colour and `1` to `e` for an opacity of 1 to 14 fifteenths. A place shows the largest drawing
+that fits, in its middle. `tools/ui/gen_app_icons.py` turns the files into 4 bpp fonts (`--check`, a host test, finds a
+missing or broken drawing).
 
 ## Installing TrueType fonts
 
