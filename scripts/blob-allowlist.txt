@@ -11,3 +11,6 @@ sdk/layout/*.txt
 
 # Pinned nano_j2me source and licenses (THIRD_PARTY.md), SHA-256 c29704b41530bab0399d0401f76f309c20b29b88725c3e6322c44eb793055c11
 packages/nano/upstream.tar.gz
+
+# The mockup page works from the file alone: its fonts and every icon are embedded (tools/ui/mockup_assets.py).
+doc/ui/mockups/index.html

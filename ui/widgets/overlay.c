@@ -250,7 +250,7 @@ static int legend_item(const struct ui_sheet *sh, char key) {
 static lv_obj_t *sheet_row(lv_obj_t *rows, const struct ui_sheet *sh, unsigned i) {
 	unsigned idx = sh->first + i;
 	struct fw89_row r = {
-	        .kind = FW89_ROW_SINGLE, .icon = FW89_ICON_NONE, .usage_per_mille = -1, .label = sh->items[idx]};
+	        .kind = FW89_ROW_SINGLE, .icon = sh->marks[idx].icon, .usage_per_mille = -1, .label = sh->items[idx]};
 	/* Only short, explicit key legends are split off. The item itself stays
 	 * intact when the sheet scrolls and reconstructs its rows. */
 	const char *legend = r.label ? strchr(r.label, '\t') : NULL;
@@ -262,6 +262,11 @@ static lv_obj_t *sheet_row(lv_obj_t *rows, const struct ui_sheet *sh, unsigned i
 		r.label = name;
 		r.number = legend;
 		r.label_scrolls = true;
+	}
+	const struct ui_sheet_mark *mark = &sh->marks[idx];
+	if (mark->switches) {
+		r.tail = UI_TAIL_SWITCH;
+		r.on = mark->on;
 	}
 	return ui_row_create_at(rows, &r, idx == sh->focus, true, 0, (int32_t)i * UI_ROW_SINGLE);
 }
@@ -618,21 +623,29 @@ static void open_overlay(fw89_screen *s, enum ui_overlay ov) {
 
 /* --- fw89/ui.h ------------------------------------------------------------------------------ */
 
-void fw89_sheet(fw89_screen *s, const char *title, const char *const *items, unsigned count,
-        unsigned focus, void (*chosen)(fw89_screen *s, int index)) {
+void ui_sheet_marked(fw89_screen *s, const char *title, const char *const *items,
+        const struct ui_sheet_mark *marks, unsigned count, unsigned focus,
+        void (*chosen)(fw89_screen *s, int index)) {
 	if (s->ov != UI_OV_NONE)
 		ui_screen_overlay_close(s);
 	if (count > UI_SHEET_MAX)
 		count = UI_SHEET_MAX;
 	ui_strset(&s->sheet.title, title);
-	for (unsigned i = 0; i < count; i++)
+	for (unsigned i = 0; i < count; i++) {
 		ui_strset(&s->sheet.items[i], items[i]);
+		s->sheet.marks[i] = marks ? marks[i] : (struct ui_sheet_mark){.icon = FW89_ICON_NONE};
+	}
 	s->sheet.count = count;
 	s->sheet.focus = focus < count ? focus : 0;
 	s->sheet.chosen = chosen;
 	s->sheet.by_id = false;
 	s->sheet.closed = NULL;
 	open_overlay(s, UI_OV_SHEET);
+}
+
+void fw89_sheet(fw89_screen *s, const char *title, const char *const *items, unsigned count,
+        unsigned focus, void (*chosen)(fw89_screen *s, int index)) {
+	ui_sheet_marked(s, title, items, NULL, count, focus, chosen);
 }
 
 void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {

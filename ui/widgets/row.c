@@ -305,6 +305,21 @@ static bool narrow_address(const struct fw89_row *r, const char *s) {
 	return true;
 }
 
+/* "On → Off": the state now, and the one after the row is chosen. */
+static void switch_state(lv_obj_t *parent, bool on, bool f) {
+	lv_obj_t *group = ui_row(parent, UI_SPACE_XS / 2);
+	lv_obj_set_style_pad_right(group, UI_SCREEN_W < 240 ? UI_SPACE_XS : UI_SPACE_S, 0);
+	lv_obj_t *now = ui_label(
+	        group, UI_T_CAPTION_STRONG, UI_C_TEXT, ui_tr(on ? "ui.state_on" : "ui.state_off"));
+	tint_to(now, f, on ? UI_C_SEMANTIC_SUCCESS : UI_C_LIST_FOREGROUND, UI_C_LIST_SELECTION_FOREGROUND,
+	        LV_OPA_COVER, false);
+	lv_obj_t *arrow = ui_icon(group, FW89_ICON_ARROW_RIGHT, UI_IS_STATUS, UI_C_TEXT2);
+	tint(arrow, f, UI_C_LIST_SECONDARY_FOREGROUND, LV_OPA_COVER, false);
+	lv_obj_t *next =
+	        ui_label(group, UI_T_CAPTION, UI_C_TEXT2, ui_tr(on ? "ui.state_off" : "ui.state_on"));
+	tint(next, f, UI_C_LIST_SECONDARY_FOREGROUND, UI_OPA_SECONDARY, false);
+}
+
 static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bool sheet) {
 	bool dim = r->dimmed;
 	bool kv = r->second_line_large;
@@ -366,11 +381,15 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 		row_image(row, r);
 	} else if (r->icon != FW89_ICON_NONE) {
 		lv_obj_t *box = r->icon_as_wide_as_image ? image_box(row, r) : row;
-		lv_obj_t *ic = (r->app_id ? ui_icon_own : ui_icon)(
-		        box, r->icon, dense ? UI_IS_INLINE : UI_IS_LIST, UI_C_TEXT2);
+		bool lit = r->tail == UI_TAIL_SWITCH && r->on;
+		lv_obj_t *ic = (r->app_id ? ui_icon_own : ui_icon)(box, r->icon | (lit ? FW89_ICON_FILL : 0),
+		        dense ? UI_IS_INLINE : UI_IS_LIST, UI_C_TEXT2);
 		if (box != row)
 			lv_obj_center(ic);
-		tint(ic, f, r->accent_icon ? UI_C_ACCENT_SECONDARY : UI_C_LIST_ICON,
+		tint(ic, f,
+		        lit              ? UI_C_SEMANTIC_SUCCESS
+		        : r->accent_icon ? UI_C_ACCENT_SECONDARY
+		                         : UI_C_LIST_ICON,
 		        LV_OPA_COVER, dim);
 	}
 
@@ -448,8 +467,11 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 			usage_bar(tx, r->usage_per_mille, f);
 	}
 
-	if (legend || (r->key_hints && r->key_hint_count)) {
+	bool switches = r->tail == UI_TAIL_SWITCH;
+	if (switches || legend || (r->key_hints && r->key_hint_count)) {
 		lv_obj_t *group = ui_row(row, 1);
+		if (switches)
+			switch_state(group, r->on, f);
 		int space = UI_SCREEN_W / 2;
 		const char *key = legend ? legend + 1 : NULL;
 		for (unsigned i = 0; key ? *key != 0 : i < r->key_hint_count; i++) {

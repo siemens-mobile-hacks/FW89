@@ -1740,15 +1740,40 @@ static void power_menu(fw89_screen *s) {
 	char profile[64];
 	snprintf(profile, sizeof(profile), "%s: %s", ui_tr("sound.profile"),
 	        fw89_sound_profile_name(fw89_sound_profile_current()));
-	const char *all[POWER_ROWS] = {ui_tr("ui.switch_off"), ui_tr("ui.restart"),
-	        ui_tr(gsm_is_off() ? "ui.gsm_on" : "ui.gsm_off"), profile,
-	        ui_tr(display_torch_on() ? "ui.torch_off" : "ui.torch_on"), ui_tr("ui.restore_home")};
+	/* Between the icon and the key: the profile's name alone where the whole label is too wide. */
+	int32_t room = UI_MAX_W - 2 * UI_PAD - ui_icon_px(UI_IS_LIST) - 2 * UI_SPACE_M -
+	               (UI_TYPE_CAPTION_SIZE * 3 + 1) / 2;
+	lv_point_t size;
+	lv_text_get_size(&size, profile, ui_font(UI_T_BODY), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+	if (size.x > room)
+		snprintf(profile, sizeof(profile), "%s", fw89_sound_profile_name(fw89_sound_profile_current()));
+	bool gsm = !gsm_is_off();
+	uint16_t quiet = ui_profile_icon();
+	const struct {
+		const char *label;
+		struct ui_sheet_mark mark;
+	} all[POWER_ROWS] = {
+	        [POWER_OFF] = {ui_tr("ui.switch_off"), {FW89_ICON_POWER, false, false}},
+	        [POWER_RESTART] = {ui_tr("ui.restart"), {FW89_ICON_ARROWS_CLOCKWISE, false, false}},
+	        [POWER_GSM] = {"GSM",
+	                {gsm ? FW89_ICON_CELL_TOWER : FW89_ICON_AIRPLANE, true, gsm}},
+	        [POWER_PROFILE] = {profile, {quiet != FW89_ICON_NONE ? quiet : FW89_ICON_BELL, false, false}},
+	        /* The state beside it leaves the whole word no room on the narrow phones. */
+	        [POWER_TORCH] = {ui_tr(UI_SCREEN_W < 240 ? "ui.light" : "ui.flashlight"),
+	                {FW89_ICON_FLASHLIGHT, true, display_torch_on()}},
+	        [POWER_RESTORE] = {ui_tr("ui.restore_home"), {FW89_ICON_SQUARES_FOUR, false, false}}};
+	char labels[POWER_ROWS][96];
 	const char *items[POWER_ROWS];
+	struct ui_sheet_mark marks[POWER_ROWS];
 	unsigned n = 0;
-	for (int row = 0; row < POWER_ROWS; row++)
-		if (power_has(row))
-			items[n++] = all[row];
-	fw89_sheet(s, ui_tr("ui.power_menu"), items, n, 0, power_chosen);
+	for (int row = 0; row < POWER_ROWS; row++) {
+		if (!power_has(row))
+			continue;
+		snprintf(labels[n], sizeof(labels[n]), "%s\t%u", all[row].label, n + 1);
+		items[n] = labels[n];
+		marks[n++] = all[row].mark;
+	}
+	ui_sheet_marked(s, ui_tr("ui.power_menu"), items, marks, n, 0, power_chosen);
 }
 
 /* The screen after the keypad locks, unless a key is pressed first. */
