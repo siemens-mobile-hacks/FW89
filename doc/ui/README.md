@@ -124,6 +124,7 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
 - **The wired headset's button** plays and pauses, also while the keypad is locked; held it is the next
   track. In a call either answers or ends it, and answers a second one that waits. **Send** opens the
   calls on the idle screen and answers an incoming call ([Calls](#calls)).
+- **A key held while its press opens another screen** does nothing there until it is pressed again.
 - **Keypad lock:** hold `#` on the idle screen, or the automatic lock, or closing the slider; see
   [Keypad lock](#keypad-lock).
 - **Lists:** wrap around at both ends; scroll by whole rows; a 2–3 px scroll bar on the right and a
@@ -199,7 +200,8 @@ runs.
 
 **Unlocking,** as the stock ([hw/keypad.md](../hw/keypad.md) facts 21, 22, 24):
 
-- Holding `#`. The card says "Hold # to unlock"; its bar fills while `#` is down.
+- Holding `#`. The card says "Hold # to unlock"; its bar fills while `#` is down, and is empty again when it
+  is let go too early.
 - Opening the slider, whatever locked the keypad. It lights the screen. Half-way it only lights it.
 - With the slider closed, over the `#` key, the card says "Press END or open the slider" for 4 s. A short
   END asks "Press OK to unlock" for 3 s, with *OK* on the left softkey, which unlocks. The centre key and
@@ -387,7 +389,7 @@ phone, also in the 3×3 menu.
   change their targets; Cancel leaves everything as it was. On an empty place the key only selects
   it, and Centre opens the picker. `*` is always Other: nothing can be put there. The same list of
   places is in Settings → Keyboard → [Main menu](#idle-screen-and-main-menu-keys), with *Change*, *Remove* and *Reset
-  menu*.
+  menu*. Both ask before *Change* or *Remove* takes away a folder, whose shortcuts go with it.
 - **Folder shortcuts** follow the keypad in both user folders and Other. Keys `1` to `9`
   open the first nine items. Press `*` for the tenth, `0` for the eleventh or `#` for the
   twelfth. An unused key does nothing. Select Add shortcut with the arrows and Centre.
@@ -466,10 +468,11 @@ phone's time zone; a BMP records nothing.
 **Other → Search** or **Options → Search** lists applications and Settings pages together.
 Type the digits of a word as in Contacts. Clear removes one digit. Centre opens the result.
 
-**Options → New folder** assigns a named folder to the selected place. Open it and choose
-**Add shortcut** to use the existing target picker. The left softkey removes the selected
-shortcut. A folder holds up to twelve shortcuts in [keypad order](#main-menu) and moves
-with its tile. Folders cannot contain other folders. Removing the tile leaves the original apps installed.
+**Options → New folder** assigns a named folder to the selected place; an app that was there is in
+Other again, and a toast says so. On a folder the row is **Rename folder**. Open it and choose
+**Add shortcut** to use the existing target picker. **Options** has *Remove shortcut* and *Rename
+folder*. The switcher shows the folder's name. A folder holds up to twelve shortcuts, each of them once,
+in [keypad order](#main-menu) and moves with its tile. Folders cannot contain other folders. Removing the tile leaves the original apps installed.
 
 ### Targets
 
@@ -1560,7 +1563,9 @@ From left to right:
   Without the number in it the battery is 17 × 10 or 13 × 8 px and its fill solid, a step per pixel of its
   inside (13 or 9), and an icon pack that has battery icons shows its own, which know five levels (10, 25, 50,
   80 %). Either way the fill is empty only at 0 % and full only from 95 %. In a bar too full for everything the
-  bolt goes first, then AM or PM, so that the clock isn't cut. On a phone whose battery can't be read
+  bolt goes first, then AM or PM, then the icons that tell least (card, playback, USB, alarm, sound profile,
+  voicemail), so that the clock isn't cut. A network name of which only a few letters would be left isn't
+  shown. On a phone whose battery can't be read
   (`FW89_BATTERY_UNKNOWN`) there is neither battery nor number, unless it charges, and About says *Unknown*.
 
 **The CPU widget** (off by default; `FW89_SYS_CPU_WIDGET`, kept in the UI's "system"

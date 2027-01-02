@@ -94,6 +94,12 @@ bool fw89_menu_get(unsigned place, struct fw89_target *out);
 /* t NULL: empty. 0 or a negative errno: nothing changed then. */
 int fw89_menu_set(unsigned place, const struct fw89_target *t);
 int fw89_menu_swap(unsigned a, unsigned b);
+/* Asks before the folder at PLACE goes, with its shortcuts. False, and nothing is asked, when there is
+   none. */
+bool fw89_menu_folder_ask(fw89_screen *s, unsigned place, bool replace,
+        void (*answered)(fw89_screen *s, bool yes));
+/* WAS left the menu: says so if it is in Other now. */
+void fw89_menu_left(const struct fw89_target *was);
 /* Back to the defaults: the menu's places, the softkeys, all of them. */
 int fw89_menu_reset(void);
 int fw89_softkeys_reset(void);

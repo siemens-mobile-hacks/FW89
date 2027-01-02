@@ -182,7 +182,7 @@ static void build_home(fw89_screen *screen) {
         fw89_screen_set_status_bar_clock_visible(screen, false);
         fw89_panel_add_text(screen, root, 0, FW89_TEXT_CLOCK, FW89_COLOR_TEXT, buffer);
     }
-    fw89_element grid = fw89_panel_add_box(screen, root, FW89_ELEMENT_ROW, FW89_GAP_S);
+    fw89_element grid = fw89_panel_add_box(screen, root, FW89_ELEMENT_ROW | FW89_ELEMENT_FILL, FW89_GAP_S);
     for (unsigned i = 0; i < FAVORITES; ++i) {
         struct fw89_launchable_info info;
         fw89_element cell = fw89_panel_add_box(screen, grid,

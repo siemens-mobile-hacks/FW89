@@ -479,7 +479,8 @@ foreach(board el71 s75)
 	add_test(NAME ui.marquee.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/marquee.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
 	add_test(NAME ui.home_package.${board} COMMAND ${name} --data --walk "${FW89_ROOT}/test/ui/home-package.walk"
-		--out "${CMAKE_CURRENT_BINARY_DIR}/home-package-${board}")
+		--out "${CMAKE_CURRENT_BINARY_DIR}/home-package-${board}" --prefix home-package-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.modules.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/modules.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
 	add_test(NAME ui.shell.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/shell.walk"
@@ -496,6 +497,9 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.idle.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/idle.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix idle-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.idle_keys.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/idle-keys.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix idle-keys-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.battery.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/battery.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix battery-)
@@ -811,7 +815,7 @@ foreach(board el71 s75)
 		list(APPEND looks square)
 	endif()
 	foreach(look ${looks})
-		foreach(test switcher keys keys-rules keys-e71 keys-s68 keys-s66 keys-c65 keys-sl65)
+		foreach(test switcher menu-folder keys keys-rules keys-e71 keys-s68 keys-s66 keys-c65 keys-sl65)
 			string(REPLACE "-" "_" id ${test})
 			set(walk ${test})
 			set(env "${menu_env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/${test}-${look}")
@@ -832,7 +836,7 @@ foreach(board el71 s75)
 				--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${look}")
 			set_tests_properties(${name_of} PROPERTIES ENVIRONMENT "${env}")
 			foreach(lang en ru)
-				if(test MATCHES "^(switcher|keys|keys-e71)$")
+				if(test MATCHES "^(switcher|menu-folder|keys|keys-e71)$")
 					string(REPLACE "ui." "ui.texts_${lang}_" texts ${name_of})
 					add_test(NAME ${texts} COMMAND ${uname} --texts ${lang}
 						--walk "${FW89_ROOT}/test/ui/${walk}.walk"

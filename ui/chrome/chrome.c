@@ -463,6 +463,7 @@ void ui_statusbar_update(lv_obj_t *bar) {
 	char buf[16];
 	int32_t used = 0, name_w = 0, px = ui_icon_px(UI_IS_STATUS);
 	lv_obj_t *left = NULL, *time_label = NULL;
+	lv_obj_t *spare[6] = {NULL}; /* what a bar too full for the clock does without, in this order */
 
 	lv_obj_clean(bar);
 	if (UI_SHELL_ONLY) {
@@ -505,12 +506,12 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		used += px;
 	}
 	if (ui_status.usb)
-		ui_icon(bar, FW89_ICON_USB | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
+		spare[2] = ui_icon(bar, FW89_ICON_USB | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 	if (ui_status.playing >= 0)
-		ui_icon(bar, (ui_status.playing ? FW89_ICON_PLAY : FW89_ICON_PAUSE) | FW89_ICON_FILL,
+		spare[1] = ui_icon(bar, (ui_status.playing ? FW89_ICON_PLAY : FW89_ICON_PAUSE) | FW89_ICON_FILL,
 		        UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 	if (ui_status.voicemail)
-		ui_icon(bar, FW89_ICON_VOICEMAIL | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
+		spare[5] = ui_icon(bar, FW89_ICON_VOICEMAIL | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 	uint16_t profile = ui_profile_icon();
 	bool alarm = ui_alarm_set();
 	bool message = ui_status.message || ui_status.message_full;
@@ -518,14 +519,14 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		ui_icon(bar, FW89_ICON_ENVELOPE_SIMPLE | FW89_ICON_FILL, UI_IS_STATUS,
 		        ui_status.message_full ? UI_C_STATUSBAR_CRITICAL : UI_C_STATUSBAR_FOREGROUND);
 	if (alarm)
-		ui_icon(bar, FW89_ICON_ALARM | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
+		spare[3] = ui_icon(bar, FW89_ICON_ALARM | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 	if (profile != FW89_ICON_NONE)
-		ui_icon(bar, profile | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
+		spare[4] = ui_icon(bar, profile | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 	if (ui_status.locked)
 		ui_icon(bar, FW89_ICON_LOCK_SIMPLE | FW89_ICON_FILL, UI_IS_STATUS,
 		        UI_C_STATUSBAR_FOREGROUND);
 	if (ui_status.card)
-		ui_icon(bar, FW89_ICON_SIM_CARD | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
+		spare[0] = ui_icon(bar, FW89_ICON_SIM_CARD | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 	used += ui_icon_art_px(UI_IS_STATUS) *
 	        ((ui_status.playing >= 0) + ui_status.locked + ui_status.card + ui_status.usb +
 	         ui_status.voicemail + message + alarm + (profile != FW89_ICON_NONE));
@@ -550,11 +551,25 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		with_bolt = with_bolt && room >= battery_width(numbered, true);
 		if (clock && !ui_status.h24 && room < battery_width(numbered, with_bolt)) {
 			ui_clock_text(buf, sizeof(buf));
-			used -= text_w(UI_T_CAPTION_STRONG, buf);
+			int32_t cut = text_w(UI_T_CAPTION_STRONG, buf);
 			buf[strcspn(buf, " ")] = '\0';
-			used += text_w(UI_T_CAPTION_STRONG, buf);
+			cut -= text_w(UI_T_CAPTION_STRONG, buf);
+			used -= cut;
+			room += cut;
 			lv_label_set_text(time_label, buf);
 		}
+		for (unsigned i = 0; i < sizeof(spare) / sizeof(spare[0]) &&
+		                     room < battery_width(numbered, with_bolt); i++) {
+			if (!spare[i])
+				continue;
+			lv_obj_delete(spare[i]);
+			used -= ui_icon_art_px(UI_IS_STATUS);
+			room += ui_icon_art_px(UI_IS_STATUS) + UI_SPACE_XS;
+		}
+		/* A few letters of a name say nothing. */
+		if (name_w && room - battery_width(numbered, with_bolt) <
+		                      LV_MIN(name_w / 2, text_w(UI_T_CAPTION, "000000")))
+			lv_label_set_text(left, "");
 		battery(bar, numbered, with_bolt);
 		used += battery_width(numbered, with_bolt);
 	}

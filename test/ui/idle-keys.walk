@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT
+# Keys held on the idle screen and on its lock. Host only (ctest ui.idle_keys.<board>).
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+expect home
+# Down opens Now playing, which gets nothing more of that press, and all of the next one.
+key down:1500
+expect music/probe
+key up:500
+saw repeat up
+key down:500
+saw repeat down
+key end
+expect home
+# The lock card's bar fills while # is down, and is empty again when it is let go too early.
+key hash:long
+expect home+toast
+wait 3000
+cfg noanim=0
+down hash
+wait 400
+shot bar-fills
+up hash
+wait 800
+expect home+lock
+shot bar-empty
+key hash:long
+expect home+toast

@@ -440,6 +440,7 @@ struct fw89_screen {
 	bool building; /* inside def->build: SDK calls record, nothing is drawn */
 	uint32_t built_frames; /* ui_port_frame()'s count when show_front() built it */
 	/* Overlay */
+	unsigned press; /* ui_appmgr_presses() at its last key press */
 	enum ui_overlay ov;
 	struct ui_sheet sheet;
 	struct ui_dialog_state dialog;
