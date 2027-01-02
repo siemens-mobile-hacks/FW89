@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <fw89/system/app.h>
 #include <fw89/fw89.h>
 #include "archivejob.h"
 
