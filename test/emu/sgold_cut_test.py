@@ -93,6 +93,8 @@ def start(name, flash, body=None):
         require(not re.search(FAULT + '|sgold: CFI ', log), 'fault in the log')
         if body:
             body(con)
+        else:
+            emu.phone_sleep(name, 5)  # the start's own writes end, so stopping isn't another cut
     finally:
         run(*EMU, 'stop', name)
     flash.write_bytes((con.log.parent / 'flash.bin').read_bytes())
