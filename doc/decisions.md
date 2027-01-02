@@ -2278,7 +2278,7 @@ A firmware update can move a function that installed packages call, and their re
 linked again. The safe way, a second copy, needs as much free space as the module has, which a full area
 of 8 MB never has for a browser of 2 MB. Saving the whole module on the disk needs the same space there.
 So only the erase blocks that change are written, and each lies on the disk while it is erased, with the
-list of all changed words beside it. That takes about 150 KB, wears the flash least and, unlike an update
+list of all changed words beside it. That takes little more than one block, wears the flash least and, unlike an update
 in place, leaves nothing uninstalled after a power cut. A copy stays the first choice, since it needs no
 disk. See [apps-store.md](apps-store.md#relinking-without-room-for-a-copy).
 

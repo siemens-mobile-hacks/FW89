@@ -28,11 +28,13 @@ struct part {
 static const struct part part[2] = {{.value = &core_value}, {.value = &core_value}};
 static volatile struct part variable = {.pad = {1}, .value = &core_value};
 static volatile unsigned parts = 2;
+/* They point into the module, so a relink in place leaves them alone. */
+static const char *const volatile own[600] = {[0 ... 599] = part[1].pad};
 
 int spread_sum(void) {
 	int sum = *variable.value;
 	for (unsigned i = 0; i < parts; i++)
 		sum = core_add(sum, *part[i].value);
-	return sum;
+	return sum + *own[parts];
 }
 #endif

@@ -252,10 +252,11 @@ on its imports change, and the header: for one function that moved, two or three
 - **The files must belong to the area.** They count only if they make the record whole (its CRCs) and,
   for the block, if the headers of all records outside it are the same as when it was written. After an
   apps file from a PC, an uninstall or an update of the module they don't, and are removed.
-- **Room on `/data`:** one erase block and 8 bytes a word, 150 KB for Agave. If it isn't there nothing is
-  written, and the module stays stale. Opening it names the space that is needed and the other ways:
-  uninstall a large app, or install it again, which replaces the old record. The files are never on the
-  card, which may be out at the next start.
+- **Room on `/data`:** one erase block and 8 bytes a word. If it isn't there nothing is written, and the
+  module stays stale. Opening it names the space that is needed and the other ways: uninstall a large
+  app, or install it again, which replaces the old record. That number (`appstore_relink_needs()` and an
+  eighth) counts every word that calls out of the module, so it is enough whatever moved. The files are
+  never on the card, which may be out at the next start.
 - **If the flash refuses a write** the store writes nothing more until the next start, which tries again.
 - A record in a flasher-only piece can't be changed and needs room for a copy.
 

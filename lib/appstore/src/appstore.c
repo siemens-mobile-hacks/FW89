@@ -1831,8 +1831,11 @@ uint32_t appstore_relink_needs(const struct appstore *s, const struct appstore_m
 		return m->size;
 	const struct hdr *h = hdr_of(s, m);
 	uint32_t words = h->nimports + (META_OFF - HDR_OFF + PROVIDERS * (uint32_t)sizeof(struct sprovider)) / 4;
-	for (unsigned r = 0; r < ELFLOAD_REGIONS; r++)
-		words += h->nrel[r];
+	const uint8_t *p = at(s, m->addr + h->relocs_off), *end = p + h->relocs_len;
+	struct rstream st;
+	while (relocs_stream(&p, end, &st) > 0)
+		if (RKEY_IS_IMPORT(st.key))
+			words += st.count;
 	return s->f.span[span_of(s, m->addr)].block + words * (uint32_t)sizeof(struct change);
 }
 
