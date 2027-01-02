@@ -10,7 +10,7 @@ type style of doc/ui/tokens.json, the faces it takes glyphs from in order. The c
 enabled ranges of tools/fonts/fonts.toml: ranges with cjk = true go into the CJK fallback font
 that the style names, the others into the style's own font; the clock (display) holds
 clock_symbols. Writes into DIR what build_fonts.py writes for the regular density: ui_font_<style>.c,
-ui_font_cjk_<n>.c, ui_fonts.h (which also declares the icon fonts of tools/ui/gen_pixel_icons.py)
+ui_font_cjk_<n>.c, ui_fonts.h (which also declares the icon fonts of tools/ui/gen_icons.py)
 and fonts.txt. No anti-aliasing: 1 bit per pixel, no kerning, no scaling. --list prints the C
 files of both tools, for CMake. --ram-boot leaves fonts.toml's flash_only ranges out, as
 build_fonts.py does.
@@ -116,7 +116,6 @@ def main():
         names = [f'ui_font_cjk_{k}' for k in cfg.get('cjk', {})]
         names += [f'ui_font_{c_ident(s)}' for s in STYLES]
         names.append('ui_font_terminal')
-        names += [f'ui_font_icon_{k}' for k in ICON_SIZES]
         print(';'.join(f'{n}.c' for n in names))
         return
     if not a.out:

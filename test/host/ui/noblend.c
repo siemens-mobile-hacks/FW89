@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * No anti-aliased text or icon pixels on a pixel density (D35): every glyph of every
- * compact text style (with its CJK fallback) and of every icon font is drawn by LVGL in the
+ * No anti-aliased text pixels on a pixel density (D35): every glyph of every compact text
+ * style (with its CJK fallback) is drawn by LVGL in the
  * theme's text colours on the theme's backgrounds, screen by screen, and each screen may hold only
  * those two colours. Also checks that each font, and the fallback a glyph comes from, is 1 bpp.
  *
@@ -49,14 +49,9 @@ static const struct {
 	{"title", UI_FONT_TITLE, UI_TYPE_TITLE_SIZE},
 	{"headline", UI_FONT_HEADLINE, UI_TYPE_HEADLINE_SIZE},
 	{"display", UI_FONT_DISPLAY, UI_TYPE_DISPLAY_SIZE},
-	{"icon status", UI_FONT_ICON_STATUS, UI_ICON_STATUS},
-	{"icon inline", UI_FONT_ICON_INLINE, UI_ICON_INLINE},
-	{"icon list", UI_FONT_ICON_LIST, UI_ICON_LIST},
-	{"icon menu", UI_FONT_ICON_MENU, UI_ICON_MENU},
-	{"icon hero", UI_FONT_ICON_HERO, UI_ICON_HERO},
 };
 
-/* Text colour on background: the pairs the UI draws text and icons in. */
+/* Text colour on background: the pairs the UI draws text in. */
 static const struct {
 	enum ui_color fg, bg;
 } pairs[] = {

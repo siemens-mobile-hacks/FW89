@@ -7,11 +7,10 @@ live inside it between "@generated <name> begin/end" markers. This tool rewrites
 
   icons   SVG symbols from assets/icons/phosphor/{bold,fill}/, ids "b-<name>" and "f-<name>",
           the vector path in a group hidden by the custom property --pv: none
-  pixel-icons  the pixel-art icons of assets/icons/pixel/<size>.txt (D35) as `const PIXEL_ICONS`:
-          per size, the 1-bit grids of every icon in ICONS order, bold then fill, packed MSB first
-          and base64-encoded. The page adds them to the symbols at load, one nested <svg> per
-          size, shown when --p<size>: inline reaches it (set for a density whose iconSource is
-          "pixel")
+  pixel-icons  FW89's icons (assets/icons/vinyl/system) as `const PIXEL_ICONS`: their names with the
+          weights that look so, and for each icon size of the tokens the 4-bit grids in the same
+          order, packed high bits first and base64-encoded. The page adds them to the symbols at
+          load, one nested <svg> per size, shown when --p<size>: inline reaches it
   tokens  doc/ui/tokens.json as `const TOKENS = {...};`
   images  assets/images/boot/boot-source.webp (the boot screen) as a CSS data: URI
   fonts   only with --noto/--noto-jp: Noto Sans (Latin, Greek, Cyrillic) and Noto Sans JP
@@ -67,18 +66,32 @@ def block(text, name, body, css):
 	return pat.sub(lambda _: f"{begin}\n{body}\n{end}", text, count=1)
 
 
-def pixel_icons():
-	"""const PIXEL_ICONS: {names, data: {size: base64 bits}}."""
-	import gen_pixel_icons
-	names, data = icon_names(), {}
-	for f in gen_pixel_icons.sources():
-		n = int(f.stem)
-		grids = gen_pixel_icons.load(n)[1]
-		bits = [b for name in names for w in WEIGHTS for row in grids[(name, w)] for b in row]
-		bits += [0] * (-len(bits) % 8)
-		raw = bytes(int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits), 8))
+def pixel_icons(tokens):
+	"""const PIXEL_ICONS: {names: [[name, weights]], data: {size: base64 nibbles}}."""
+	import gen_icons
+	names, data = [], {}
+	sizes = {n for d in tokens["density"].values() for n in d["icon"].values()}
+	for n in sorted(sizes):
+		grids = gen_icons.pictures("list", n)
+		now, ink = [], []
+		for name in icon_names():
+			same = grids[name, "bold"] == grids[name, "fill"]
+			for weights in (["bold", "fill"],) if same else (["bold"], ["fill"]):
+				now.append([name, "".join(WEIGHTS[w] for w in weights)])
+				ink += placed(grids[name, weights[0]], n)
+		if names and now != names:
+			sys.exit(f"pixel-icons: at {n} pixels other icons have two drawings")
+		names = now
+		raw = bytes(a << 4 | b for a, b in zip(ink[::2], ink[1::2]))
 		data[str(n)] = base64.b64encode(raw).decode("ascii")
 	return "const PIXEL_ICONS = " + json.dumps({"names": names, "data": data}) + ";"
+
+
+def placed(rows, n):
+	"""The drawing in the middle of n x n pixels; the outermost of a larger one is cut off."""
+	edge = (n - len(rows)) // 2
+	return [rows[y - edge][x - edge] if 0 <= y - edge < len(rows) and 0 <= x - edge < len(rows) else 0
+	        for y in range(n) for x in range(n)]
 
 
 def sprite():
@@ -254,7 +267,7 @@ def main():
 	if args.noto:
 		page = block(page, "fonts", fonts(page, args.noto, args.noto_jp, tokens), css=True)
 	page = block(page, "pixel", pixel_fonts(page, tokens), css=True)
-	page = block(page, "pixel-icons", pixel_icons(), css=True)
+	page = block(page, "pixel-icons", pixel_icons(tokens), css=True)
 	PAGE.write_text(page, encoding="utf-8")
 	print(f"wrote {PAGE.relative_to(ROOT)} ({len(page.encode())} bytes)")
 

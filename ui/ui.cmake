@@ -8,14 +8,13 @@
 #                       Hangul: tools/fonts/fonts.toml):
 #       t9en.inc, t9ru.inc  assets/t9/build.py packs the predictive dictionaries (D139)
 #       ui_tokens.h     tools/ui/gen_theme.py, from doc/ui/tokens.json and doc/ui/themes
-#       ui_fonts.h, ui_font_*.c  the fonts and icon fonts, by the density's fontSource in
+#       ui_fonts.h, ui_font_*.c  the fonts, by the density's fontSource in
 #                       doc/ui/tokens.json (--list names the files at configure time):
-#         noto (regular, EL71): tools/ui/gen_icons.py makes icons.ttf from
-#                       assets/icons/phosphor, tools/fonts/build_fonts.py converts it and the
-#                       Noto subsets of assets/fonts
+#         noto (regular, EL71): tools/fonts/build_fonts.py converts the Noto subsets of
+#                       assets/fonts
 #         pixel (compact, S75, D35): tools/fonts/build_pixel_fonts.py converts the bitmap fonts
-#                       of tools/fonts/pixel.toml (assets/fonts/pixel), tools/ui/gen_pixel_icons.py
-#                       the pixel-art icons of assets/icons/pixel, both at 1 bpp
+#                       of tools/fonts/pixel.toml (assets/fonts/pixel), at 1 bpp
+#       ui_font_icon_*.c, ui_app_icons.h  tools/ui/gen_icons.py: the icons of assets/icons/vinyl
 #       large_icons.txt tools/ui/large_icons.py: the icons that ui/ and apps/ draw at the hero
 #                       size, the only ones in ui_font_icon_hero.c
 #       ui_strings.[ch] tools/i18n/gen_strings.py, from assets/strings
@@ -164,13 +163,8 @@ function(fw89_ui_generate dir board)
 	if(font_source STREQUAL "pixel")
 		execute_process(COMMAND "${py}" "${root}/tools/fonts/build_pixel_fonts.py" --list
 			OUTPUT_VARIABLE font_files OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-		set(icon_files ${font_files})
-		list(FILTER icon_files INCLUDE REGEX "^ui_font_icon_")
-		list(FILTER font_files EXCLUDE REGEX "^ui_font_icon_")
-		list(TRANSFORM icon_files PREPEND "${dir}/")
 		list(TRANSFORM font_files PREPEND "${dir}/")
 		file(GLOB bdfs CONFIGURE_DEPENDS "${root}/assets/fonts/pixel/*.bdf")
-		file(GLOB grids CONFIGURE_DEPENDS "${root}/assets/icons/pixel/*.txt")
 		fw89_ui_cjk_outputs(cjk_extra)
 		add_custom_command(OUTPUT ${font_files} "${dir}/ui_fonts.h" ${cjk_extra}
 			COMMAND "${py}" "${root}/tools/fonts/build_pixel_fonts.py" --out "${dir}" ${ram_boot}
@@ -182,37 +176,34 @@ function(fw89_ui_generate dir board)
 				"${root}/tools/fonts/fonts.toml" "${root}/tools/fonts/pixel.toml"
 				"${root}/doc/ui/tokens.json"
 			COMMENT "UI pixel fonts (${density})" VERBATIM)
-		add_custom_command(OUTPUT ${icon_files}
-			COMMAND "${py}" "${root}/tools/ui/gen_pixel_icons.py" --out "${dir}"
-				--large "${dir}/large_icons.txt"
-			DEPENDS ${grids} "${dir}/large_icons.txt" "${root}/tools/ui/gen_pixel_icons.py" "${root}/tools/fonts/bdf.py"
-				"${root}/tools/fonts/lvgl_bitmap_font.py" "${root}/assets/icons/phosphor/ICONS"
-				"${root}/doc/ui/tokens.json"
-			COMMENT "UI pixel icons (${density})" VERBATIM)
-		list(APPEND font_files ${icon_files})
 	else()
-		file(GLOB svgs CONFIGURE_DEPENDS "${root}/assets/icons/phosphor/*/*.svg")
 		file(GLOB ttfs CONFIGURE_DEPENDS "${root}/assets/fonts/*.ttf")
-		add_custom_command(OUTPUT "${dir}/icons.ttf"
-			COMMAND "${py}" "${root}/tools/ui/gen_icons.py" --out "${dir}"
-			DEPENDS "${root}/tools/ui/gen_icons.py" "${root}/tools/ui/icon_names.py"
-				"${root}/assets/icons/phosphor/ICONS" ${svgs}
-			COMMENT "UI icon font" VERBATIM)
 		execute_process(COMMAND "${py}" "${root}/tools/fonts/build_fonts.py" --density ${density} --list
 			OUTPUT_VARIABLE font_files OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
 		list(TRANSFORM font_files PREPEND "${dir}/")
 		fw89_ui_cjk_outputs(cjk_extra)
 		add_custom_command(OUTPUT ${font_files} "${dir}/ui_fonts.h" ${cjk_extra}
 			COMMAND "${py}" "${root}/tools/fonts/build_fonts.py" --density ${density}
-				--icons "${dir}/icons.ttf" --large "${dir}/large_icons.txt" --out "${dir}"
-				${ram_boot} ${cjk_base}
+				--out "${dir}" ${ram_boot} ${cjk_base}
 			${cjk_proxy}
-			DEPENDS "${dir}/icons.ttf" "${dir}/large_icons.txt" ${ttfs} "${root}/tools/fonts/build_fonts.py"
+			DEPENDS ${ttfs} "${root}/tools/fonts/build_fonts.py"
 				"${root}/tools/fonts/cjk_proxy.py"
 				"${root}/tools/fonts/fontcfg.py" "${root}/tools/fonts/fonts.toml"
 				"${root}/tools/fonts/sources.toml" "${root}/doc/ui/tokens.json"
 			COMMENT "UI fonts (${density})" VERBATIM)
 	endif()
+	file(GLOB_RECURSE grids CONFIGURE_DEPENDS "${root}/assets/icons/vinyl/*.txt")
+	execute_process(COMMAND "${py}" "${root}/tools/ui/gen_icons.py" --density ${density} --list
+		OUTPUT_VARIABLE icon_files OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+	list(TRANSFORM icon_files PREPEND "${dir}/")
+	add_custom_command(OUTPUT ${icon_files} "${dir}/ui_app_icons.h"
+		COMMAND "${py}" "${root}/tools/ui/gen_icons.py" --density ${density}
+			--large "${dir}/large_icons.txt" --out "${dir}"
+		DEPENDS ${grids} "${dir}/large_icons.txt" "${root}/tools/ui/gen_icons.py"
+			"${root}/tools/ui/icon_names.py" "${root}/tools/ui/large_icons.py"
+			"${root}/tools/fonts/bdf.py" "${root}/tools/fonts/lvgl_bitmap_font.py"
+			"${root}/assets/icons/phosphor/ICONS" "${root}/doc/ui/tokens.json"
+		COMMENT "UI icon fonts (${density})" VERBATIM)
 	# The S66's RAM image has no GSM and no room for the texts of screens it lacks.
 	# Only SGOLD phones have a Start piece (doc/sgold-start.md).
 	set(no_strings --without start)
@@ -249,7 +240,8 @@ function(fw89_ui_generate dir board)
 			list(APPEND t9_tables "${dir}/t9${lang}.inc")
 		endforeach()
 	endif()
-	set(FW89_UI_ASSETS ${t9_tables} ${font_files} "${dir}/ui_strings.c" "${dir}/ui_images.c" PARENT_SCOPE)
+	set(FW89_UI_ASSETS ${t9_tables} ${font_files} ${icon_files} "${dir}/ui_app_icons.h"
+		"${dir}/ui_strings.c" "${dir}/ui_images.c" PARENT_SCOPE)
 endfunction()
 
 function(fw89_t9_generate dir lang)
@@ -271,18 +263,13 @@ endfunction()
 function(fw89_ui_large_icons file dir board)
 	set(root "${FW89_UI_ROOT}")
 	fw89_board_density(density ${board})
-	set(icons)
-	if(density STREQUAL "regular")
-		set(icons "${dir}/icons.ttf")
-		set(icons_arg --icons "${icons}")
-	endif()
-	file(GLOB grids CONFIGURE_DEPENDS "${root}/assets/icons/pixel/*.txt")
+	file(GLOB grids CONFIGURE_DEPENDS "${root}/assets/icons/vinyl/system/*.txt")
 	add_custom_command(OUTPUT "${file}"
 		COMMAND "${FW89_UI_PYTHON}" "${root}/tools/ui/gen_large_icons.py" --density ${density}
-			--large "${dir}/large_icons.txt" ${icons_arg} --out "${file}"
-		DEPENDS "${dir}/large_icons.txt" ${icons} ${grids} "${root}/tools/ui/gen_large_icons.py"
+			--large "${dir}/large_icons.txt" --out "${file}"
+		DEPENDS "${dir}/large_icons.txt" ${grids} "${root}/tools/ui/gen_large_icons.py"
 			"${root}/tools/ui/large_icons.py" "${root}/tools/ui/icon_names.py"
-			"${root}/tools/ui/gen_pixel_icons.py" "${root}/tools/fonts/build_fonts.py"
+			"${root}/tools/ui/gen_icons.py"
 			"${root}/assets/icons/phosphor/ICONS" "${root}/doc/ui/tokens.json"
 		COMMENT "Hero icons for the icons package (${density})" VERBATIM)
 endfunction()

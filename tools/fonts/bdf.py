@@ -44,8 +44,8 @@ def trim(g):
         rows = rows[1:]
     if not rows:
         return Glyph(g.adv, 0, 0, [])
-    left = min(r.index(1) for r in rows if any(r))
-    right = max(len(r) - r[::-1].index(1) for r in rows if any(r))
+    left = min(next(i for i, v in enumerate(r) if v) for r in rows if any(r))
+    right = max(len(r) - next(i for i, v in enumerate(r[::-1]) if v) for r in rows if any(r))
     return Glyph(g.adv, g.x + left, g.y, [r[left:right] for r in rows])
 
 
