@@ -57,7 +57,7 @@ RAM_SCREENS = {
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
     'home': 'd2bc7567973609e6492bffb21c11f3c3794f81fdaea7380a41f266cdf68b75a2',
     'menu': '4115cbaeb93e862f75cf7d3e70d8885aafca0171e85e85f03e3ddfd4532bb00a',
-    'settings': '1f9d8222f1b92c3f37ab97991f8efa99af32daabc229aca29dc0e57304cd7901',
+    'settings': 'ddb8a571defd34a84c4c159865279eb508d2d14f9871c3d560762ac69057a753',
 }
 # The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 7 Apps, 8 Music, 0 Files, # Settings.
 KEYS = {'terminal': 'kp_multiply up up up kp_enter', 'apps': '7', 'music': '8', 'files': '0',
