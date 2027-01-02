@@ -128,3 +128,14 @@ expect calendar/agenda
 shot agenda
 key center
 expect contacts/contact
+key soft_right
+expect calendar/agenda
+key down
+key center
+expect calendar/event
+key up                       # Delete, the last
+key center
+expect calendar/event+dialog
+shot delete
+key soft_left
+expect calendar/agenda

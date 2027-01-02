@@ -2462,7 +2462,7 @@ bool fw89_device_has_slider(void) {
 }
 
 const char *fw89_build_version(void) {
-	return UI_FW_VERSION + strlen("FW89 ");
+	return fw89_build_commit();
 }
 
 const char *fw89_build_commit(void) {

@@ -1205,7 +1205,7 @@ the main menu are set in Settings, Keyboard (D171). [ui/README.md](ui/README.md#
 
 ### D50. Settings and About are apps. Notices stay outside the installed image
 
-About shows the device, build, storage and battery. To save installed space, `tools/licenses`
+About shows the device, build and storage. To save installed space, `tools/licenses`
 writes separate text files for the firmware and its packages in `build/<image>/notices/`.
 It checks `THIRD_PARTY.md` and fails the build when a
 vendored component has no licence file ([../tools/licenses/README.md](../tools/licenses/README.md)).

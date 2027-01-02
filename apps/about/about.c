@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * About (doc/ui/README.md, "Settings"): FW89's version, the phone, the build, free space,
- * and the battery. Settings opens it and supplies the strings.
+ * About (doc/ui/README.md, "Settings"): FW89's build, the phone and free space. Settings supplies
+ * the strings.
  */
 #include <fw89/system/app.h>
 #include <fw89/system/bus.h>
@@ -12,8 +12,6 @@
 #include <string.h>
 
 #include <fw89/fw89.h>
-
-#include "battery.h"
 
 static const char *subst(char *buf, size_t len, const char *key, const char *v) {
 	const char *t = fw89_tr(key), *at = strstr(t, "{v}");
@@ -62,7 +60,6 @@ enum {
 	A_NUMBER,
 	A_PHONE,
 	A_CARD,
-	A_BATTERY,
 	A_COUNT
 };
 
@@ -74,17 +71,10 @@ static const char *const labels[A_COUNT] = {
         [A_NUMBER] = "settings.phone_number",
         [A_PHONE] = "settings.phone_memory",
         [A_CARD] = "settings.card",
-        [A_BATTERY] = "settings.battery",
 };
 
-/* Without a card slot, the rows after the card's move up. */
-static unsigned item(unsigned row) {
-	return row >= A_CARD && !fw89_device_has_card_slot() ? row + 1 : row;
-}
-
-static void about_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
+static void about_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
-	unsigned i = item(row);
 	static char sub[A_COUNT][40];
 	char *b = sub[i];
 	size_t n = sizeof(sub[i]);
@@ -101,7 +91,7 @@ static void about_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 			r->second_line_large = false;
 			r->icon = FW89_ICON_EQUALIZER | FW89_ICON_FILL;
 			r->label = "FW89";
-			snprintf(b, n, "%s", fw89_build_version());
+			snprintf(b, n, "%s", fw89_build_commit());
 			break;
 		case A_DEVICE:
 			snprintf(b, n, "%s · %s", fw89_device_model(), fw89_device_chip());
@@ -120,7 +110,7 @@ static void about_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 			break;
 		case A_BUILT:
 			/* "2026-12-06" as the phone writes dates: "06.12.2026". */
-			snprintf(b, n, "%.2s.%.2s.%.4s · %s", built + 8, built + 5, built, fw89_build_commit());
+			snprintf(b, n, "%.2s.%.2s.%.4s", built + 8, built + 5, built);
 			break;
 		case A_NUMBER:
 			fw89_status_get(&st);
@@ -132,18 +122,6 @@ static void about_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 		case A_CARD:
 			free_text(b, n, FW89_FOLDER_CARD);
 			break;
-		case A_BATTERY:
-			r->tail = FW89_ROW_TAIL_ARROW;
-			fw89_status_get(&st);
-			if (st.battery_mv)
-				snprintf(b, n, "%u%s%02u %s · %u %%", st.battery_mv / 1000,
-				        fw89_tr("settings.decimal"), st.battery_mv % 1000 / 10,
-				        fw89_tr("settings.volts"), st.battery);
-			else if (st.battery == FW89_BATTERY_UNKNOWN)
-				snprintf(b, n, "%s", fw89_tr("settings.unknown"));
-			else
-				snprintf(b, n, "%u %%", st.battery);
-			break;
 	}
 }
 
@@ -153,13 +131,7 @@ static void about_build(fw89_screen *s) {
 	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
-static void about_activate(fw89_screen *s, unsigned row) {
-	if (item(row) == A_BATTERY)
-		battery_open(fw89_screen_app(s));
-}
-
-static const struct fw89_screen_definition about_def = {
-        .id = "about", .build = about_build, .row_chosen = about_activate};
+static const struct fw89_screen_definition about_def = {.id = "about", .build = about_build};
 
 static void card_changed(const struct fw89_event *ev, void *ctx) {
 	(void)ev;
@@ -175,19 +147,11 @@ static int about_create(fw89_app *app) {
 	return 0;
 }
 
-static void about_open(fw89_app *app, const char *arg) {
-	if (!strcmp(arg, "battery"))
-		battery_open(app);
-	else if (!strcmp(arg, "statistics"))
-		battery_statistics_open(app);
-}
-
 const struct fw89_app_definition fw89_app_about = {
         .id = "about",
         .name = "settings.about",
         .status_line = "settings.about_status",
         .icon = FW89_ICON_INFO,
         .create = about_create,
-        .open = about_open,
         .hidden_in_menu = true,
 };

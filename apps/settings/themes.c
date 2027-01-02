@@ -267,7 +267,9 @@ static bool folder_chosen(fw89_screen *s, const char *path, void *ctx) {
 		show_error(ret);
 		return false;
 	}
-	fw89_toast_show(fw89_path_file_name(file), FW89_ICON_CHECK_CIRCLE);
+	char where[512], text[560];
+	fw89_folder_display(where, sizeof(where), file);
+	fw89_toast_show(st_subst(text, sizeof(text), "theme.exported", where), FW89_ICON_CHECK_CIRCLE);
 	return true;
 }
 

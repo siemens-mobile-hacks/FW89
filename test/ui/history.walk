@@ -4,15 +4,17 @@ status card=1 play=none locked=0
 cpu 25 52
 powerd battery 88 none
 key center
-key star
-key 1
-expect about/about
+expect menu
+key hash
+expect settings/settings
 key up
 key up
+key up
+key up                       # Battery, before Language, Phone and Reset settings
 key center
-expect about/battery-history
+expect settings/battery-history
 key center
-expect about/power-statistics
+expect settings/power-statistics
 shot collecting
 key soft_right
 # Five-minute samples. Changing activity between drops should produce mixed usage.
@@ -38,7 +40,7 @@ powerd battery 48 none
 key right
 shot hour
 key soft_left
-expect about/power-statistics
+expect settings/power-statistics
 shot details
 key up
 shot drain
@@ -73,4 +75,4 @@ key soft_left
 shot russian
 key soft_right
 key soft_right
-expect about/about
+expect settings/settings

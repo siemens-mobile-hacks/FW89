@@ -67,6 +67,7 @@ static void details_build(fw89_screen *s) {
 	st_line(text, sizeof(text), "theme.installed", d->installed);
 	st_line(text, sizeof(text), "theme.licence", i->licence);
 	st_line(text, sizeof(text), "icons.pictures", count);
+	st_line(text, sizeof(text), "icons.needs", i->fallback);
 	st_line(text, sizeof(text), "theme.id", i->id);
 	fw89_screen_set_title(s, fw89_tr(d->path[0] ? "icons.install_title" : "theme.info"));
 	fw89_textview(s, text);
@@ -185,7 +186,9 @@ static bool folder_chosen(fw89_screen *s, const char *path, void *ctx) {
 		show_error(ret);
 		return false;
 	}
-	fw89_toast_show(fw89_path_file_name(file), FW89_ICON_CHECK_CIRCLE);
+	char where[512], text[560];
+	fw89_folder_display(where, sizeof(where), file);
+	fw89_toast_show(st_subst(text, sizeof(text), "theme.exported", where), FW89_ICON_CHECK_CIRCLE);
 	return true;
 }
 

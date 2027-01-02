@@ -487,8 +487,7 @@ static void appearance_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		return;
 	}
 	if (i == A_STATUS) {
-		r->kind = FW89_ROW_SINGLE;
-		r->icon = FW89_ICON_BATTERY_FULL;
+		r->kind = FW89_ROW_SINGLE; /* no icon: the Russian name has no room for it */
 		r->label = fw89_tr("settings.status_bar");
 		r->tail = FW89_ROW_TAIL_ARROW;
 		return;
@@ -826,8 +825,11 @@ static void dictionary_activate(fw89_screen *s, unsigned i) {
 	char word[FW89_T9_BYTES];
 	if (i > 1 && !fw89_t9_dictionary_get_word(i - 2, word, sizeof(word)))
 		return;
-	struct fw89_dialog d = {.title = fw89_tr(i == 1 ? "t9.clear_all" : "t9.delete"),
+	struct fw89_dialog d = {.icon = FW89_ICON_TRASH,
+	        .tone = FW89_DIALOG_DANGER,
+	        .title = fw89_tr(i == 1 ? "t9.clear_all" : "t9.delete"),
 	        .subject = i == 1 ? NULL : word,
+	        .text = i == 1 ? fw89_tr("t9.clear_text") : NULL,
 	        .accept_label = fw89_tr("ui.ok"),
 	        .dismiss_label = fw89_tr("ui.cancel"),
 	        .answered = delete_word};
@@ -1274,6 +1276,7 @@ enum {
 	R_KEYBOARD,
 	R_PROCESSOR,
 	R_DATETIME,
+	R_BATTERY,
 	R_LANGUAGE,
 #ifndef FW89_NO_PHONE
 	R_PHONE,
@@ -1296,6 +1299,7 @@ static const struct {
         [R_KEYBOARD] = {FW89_ICON_KEYBOARD, "settings.keyboard", &keyboard_def},
         [R_PROCESSOR] = {FW89_ICON_LIGHTNING, "settings.processor", &processor_def},
         [R_DATETIME] = {FW89_ICON_CLOCK, "settings.date_time", NULL},
+        [R_BATTERY] = {FW89_ICON_BATTERY_FULL, "settings.battery", NULL},
         [R_LANGUAGE] = {FW89_ICON_GLOBE, "settings.language", &language_def},
 #ifndef FW89_NO_PHONE
         [R_PHONE] = {FW89_ICON_SIM_CARD, "phone.name", NULL},
@@ -1306,7 +1310,7 @@ static const struct {
 /* The cable image has fixed backlight and lock settings. */
 #if CABLE_IMAGE
 static const uint8_t s66_rows[] = {
-        R_APPEARANCE, R_STORAGE, R_KEYBOARD, R_PROCESSOR, R_DATETIME, R_LANGUAGE};
+        R_APPEARANCE, R_STORAGE, R_KEYBOARD, R_PROCESSOR, R_DATETIME, R_BATTERY, R_LANGUAGE};
 #define ROOT_COUNT (sizeof(s66_rows) / sizeof(s66_rows[0]))
 static unsigned root_item(unsigned row) {
 	return s66_rows[row];
@@ -1356,7 +1360,8 @@ static void keyboard_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		case K_SPEED:
 			r->kind = FW89_ROW_SINGLE;
 			r->icon = FW89_ICON_DEVICE_MOBILE;
-			r->app_id = "speeddial"; /* an icon pack's picture */
+			if (fw89_icon_pack_selected(FW89_ICONS_APPS)[0])
+				r->app_id = "speeddial"; /* the pack's picture */
 			r->label = fw89_tr("speeddial.name");
 			break;
 		case K_IDLE:
@@ -1406,6 +1411,20 @@ static const struct fw89_screen_definition keyboard_def = {
    when entering Settings, including on return from the package manager. */
 static int packages = -1; /* not counted yet */
 
+/* "3,80 V · 52 %" */
+static const char *battery_text(char *buf, size_t len) {
+	struct fw89_status st;
+	fw89_status_get(&st);
+	if (st.battery_mv)
+		snprintf(buf, len, "%u%s%02u %s · %u %%", st.battery_mv / 1000, fw89_tr("settings.decimal"),
+		        st.battery_mv % 1000 / 10, fw89_tr("settings.volts"), st.battery);
+	else if (st.battery == FW89_BATTERY_UNKNOWN)
+		snprintf(buf, len, "%s", fw89_tr("settings.unknown"));
+	else
+		snprintf(buf, len, "%u %%", st.battery);
+	return buf;
+}
+
 /* The second line of the few rows that have one, or NULL. */
 static const char *list_sub(unsigned i) {
 	static char sub[R_COUNT][48];
@@ -1417,6 +1436,8 @@ static const char *list_sub(unsigned i) {
 			return b;
 		case R_PROCESSOR:
 			return mhz_text(b, n, "settings.mhz", st_get(FW89_SYSTEM_SETTING_CPU_MAX_MHZ));
+		case R_BATTERY:
+			return battery_text(b, n);
 		case R_BLUETOOTH:
 			bt_summary(b, n);
 			return b;
@@ -1486,6 +1507,8 @@ static void list_activate(fw89_screen *s, unsigned row) {
 	} else if (row == R_PHONE) {
 		phone_push(app);
 #endif
+	} else if (row == R_BATTERY) {
+		battery_push(app);
 	} else if (row == R_BLUETOOTH) {
 		bt_push(app);
 	} else if (row == R_RESET) {
@@ -1564,6 +1587,14 @@ static void push_backlight(fw89_app *app) {
 static void push_appearance(fw89_app *app) {
 	fw89_screen_push(app, &appearance_def, NULL);
 }
+static void push_wallpaper(fw89_app *app) {
+	fw89_screen *s = fw89_screen_push(app, &appearance_def, NULL);
+	if (s)
+		fw89_list_set_focused_row(s, A_WALLPAPER);
+}
+static void push_launcher(fw89_app *app) {
+	fw89_screen_push(app, &launcher_def, NULL);
+}
 static void push_status_bar(fw89_app *app) {
 	fw89_screen_push(app, &status_bar_def, NULL);
 }
@@ -1627,6 +1658,8 @@ static const struct {
         {"appearance/theme", themes_push},
         {"appearance/icons", icon_packs_push},
         {"appearance/fonts", fonts_push},
+        {"appearance/wallpaper", push_wallpaper},
+        {"appearance/launcher", push_launcher},
         {"appearance/icons/apps", push_app_icons},
         {"appearance/icons/system", push_system_icons},
         {"appearance/icons/status", push_status_icons},
@@ -1642,6 +1675,8 @@ static const struct {
         {"storage", push_storage},
         {"storage/screenshots", shots_pick},
         {"processor", push_processor},
+        {"battery", battery_push},
+        {"battery/statistics", battery_statistics_push},
 #ifndef FW89_NO_PHONE
         {"phone", phone_push},
         {"phone/network", network_push},

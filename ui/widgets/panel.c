@@ -477,7 +477,10 @@ void ui_panel_build(fw89_screen *s) {
 				if (e->text)
 					e->obj = ui_app_icon(parent, e->text, ui_icon_px(icon_sizes[e->size]),
 					        ui_sdk_color(e->color));
-				if (!e->obj)
+				if (!e->obj && e->text)
+					e->obj = ui_icon_own(parent, e->icon, (enum ui_icon_size)icon_sizes[e->size],
+					        ui_sdk_color(e->color));
+				else if (!e->obj)
 					e->obj = ui_icon(parent, e->icon, (enum ui_icon_size)icon_sizes[e->size],
 					        ui_sdk_color(e->color));
 				break;

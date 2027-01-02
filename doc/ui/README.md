@@ -1207,7 +1207,7 @@ The keys give the stock's results; [stock-t9.md](stock-t9.md) has every key (D13
   spaces or new lines between them, on the phone alone and even if the message is never sent. They are
   saved when the editor leaves the display and when the phone switches off. The words of a contact's name
   are learned when it is saved with a new one, not at an import (`fw89_t9_learn_name`). Turning
-  learning off keeps earlier entries. My dictionary lets you add and delete words or clear all words
+  learning off keeps earlier entries. My dictionary lets you add and delete words, or delete all words
   and pairs. Reset settings keeps the dictionary.
 
 **For a password** (`fw89_secret_push`) the multi-tap editor shows asterisks, except for
@@ -1298,7 +1298,7 @@ as sources.
 
 | Id | Screen | Keys |
 |---|---|---|
-| `folder-pick` | The caller's title; the path line (*Choose a drive*, or the folder as *Phone/A/B*). Drives: an optional reset row (*Default*, with what it means below it), Phone with its free space, Memory card while one is in. A folder: *Up one level*, *New folder* (if the caller offers it), its sub-folders by name (hidden ones left out). It opens in the folder in use; one that is missing opens at what is left of it | Centre opens a drive or folder. Right opens a folder within a drive. Left goes up. Left softkey (in a folder): *Select*, this folder. Right softkey: Cancel. *New folder* opens the multi-tap editor (FAT names; the phone's name limit); the new folder opens, ready to be chosen. A card put in or taken out shows at once, and the picker leaves the folder of a card that went for the drives. A folder removed meanwhile: back to the nearest one left when the list is next made |
+| `folder-pick` | The caller's title; the path line (*Choose a drive*, or the folder as *Phone/A/B*). Drives: an optional reset row (*Default*, with what it means below it), Phone with its free space, Memory card while one is in. A folder: *Up one level*, *New folder* (if the caller offers it), its sub-folders by name (hidden ones left out). It opens in the folder in use; one that is missing opens at what is left of it | Centre opens a drive or folder. Right opens a folder within a drive. Left goes up. Left softkey (in a folder): *Save here*, the folder that is open, whatever row is focused, or the caller's own label. Right softkey: Cancel. *New folder* opens the multi-tap editor (FAT names; the phone's name limit); the new folder opens, ready to be chosen. A card put in or taken out shows at once, and the picker leaves the folder of a card that went for the drives. A folder removed meanwhile: back to the nearest one left when the list is next made |
 
 `fw89_file_pick` is the same screen for choosing a file: the files come after the
 folders, with the icon of their kind, and Centre or Right on one chooses it. There is no *Select*,
@@ -1481,7 +1481,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 
 | Id | Screen | Keys |
 |---|---|---|
-| `settings-list` | Bluetooth (where supported), Appearance, Display, Sound, Apps, Storage, Keyboard, Processor, Date and time, Language, SIM and network (not in the SGOLD RAM image), Reset settings | Centre or 1–9 for the first nine visible rows |
+| `settings-list` | Bluetooth (where supported), Appearance, Display, Sound, Apps, Storage, Keyboard, Processor, Date and time, Battery (voltage and level), Language, SIM and network (not in the SGOLD RAM image), Reset settings | Centre or 1–9 for the first nine visible rows |
 | `keyboard` | [Keypad lock](#keypad-lock), [Speed dial](#speed-dial), [Idle screen and Main menu](#idle-screen-and-main-menu-keys), [Keys](#keys) | Centre or a digit opens a page |
 | `bluetooth` | The radio's switch, Add device (the search), My device and the known devices. While a link is up: the device and the service, *Disconnect*, the IP addresses and, on a network link, the SSH server ([../bluetooth.md](../bluetooth.md#pair-and-select-a-service)) | Bluetooth is first on supported phones. Centre on the switch turns the radio on or off; on *Cancel*, *Disconnect* or a failed link it cancels, disconnects or retries. In the search, the left softkey stops it or searches again |
 | `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, after *Mode* the headset's *Audio codec*, which shows the codec, sample rate and bitrate while connected; the SSH server's access; the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
@@ -1494,7 +1494,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `status-bar` | CPU Freq and %, Free RAM and Battery % ([status bar](#status-bar)) | Centre toggles a reading or opens Battery % |
 | `settings/switcher` | Task Switcher in Appearance sets the [switcher's look](#running-apps-and-the-switcher) | Centre selects Cards or List |
 | `fonts` | System font, Bold font, Clock font, Install TTF, Restore defaults and Remove font | Centre opens the selected action |
-| `font-preview` | A sample of the selected file at UI and clock sizes | Install starts conversion. Cancel leaves the previous selection intact |
+| `font-preview` | A sample of the selected file at UI and clock sizes. A font without Latin and Cyrillic letters is refused instead | Install starts conversion. Cancel leaves the previous selection intact |
 | `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
 | `theme-install`, `theme-info` | A scheme's name, author, version, licence, variants, parent and warnings | left softkey installs or replaces |
 | `theme-keep` | *Keep this theme?*, shown in the new colours with the seconds left of 15 | left softkey or centre keeps; Cancel, END or the time brings the old scheme back |
@@ -1510,8 +1510,8 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Format card on phones with a slot: a question, then *Formatting the card* with the percentage, which goes on behind Hide, and a toast or the reason it failed ([storage.md](../storage.md#formatting-a-card)); Drive sizes on installed images: the sizes of the application area and the drive, ←→ changes them, Next, then # moves the border and keeps the files (D155), with the same progress as Erase drives and *Moving 3 of 12 blocks*; a size the files or the applications don't fit brings the choice back with the reason; Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Format card, Erase drives or Finish format |
 | `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones also list 26 MHz "Saves the most", with 52 MHz as "Best effort"; their RAM boot has 104 MHz as its default. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
 | `reset` | Settings' dialog: every setting back to its default, the sound profiles, the launcher and the screenshot folder too; files, music, alarms, the time and its zone stay. A toast confirms | left softkey resets |
-| `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on the phone's drive and, with a slot, the card, Battery › (voltage and level). An app of its own (`apps/about`), opened from Other | scroll |
-| `battery-history` | Battery level over the last 1, 6 or 24 hours. Green marks external power. Each point represents five minutes and the rightmost point shows the latest reading. The graph and usage counters survive a reboot. | Left/Right change the time range, centre or Details opens statistics |
+| `about` | Logo and the build's commit; device (the phone and its chip), IMEI, hardware ID, the build's date, the SIM's phone number or what is in place of it, free space on the phone's drive and, with a slot, the card. An app of its own (`apps/about`), opened from Other | scroll |
+| `battery-history` | Battery in Settings (`apps/settings/battery.c`): the level over the last 1, 6 or 24 hours. Green marks external power. Each point represents five minutes and the rightmost point shows the latest reading. The graph and usage counters survive a reboot. | Left/Right (←→ beside the range) change the time range, centre or Details opens statistics |
 | `power-statistics` | Estimated time left, CPU idle (deep sleep included) and active time, and estimated shares of observed battery drain by activity. Then the deep sleep since the start: its share of the time and how long, what forbids it now (USB, a data cable), a line if it went wrong and is off until the next start, and what kept the idle phone awake, with the time each took ([sleep.md](../sleep.md)) | Up/Down scroll, Refresh updates the values |
 
 ### Running apps
@@ -1588,7 +1588,7 @@ From left to right:
   inside (13 or 9), and an icon pack that has battery icons shows its own, which know five levels (10, 25, 50,
   80 %). Either way the fill is empty only at 0 % and full only from 95 %. In a bar too full for everything the
   bolt goes first, then AM or PM, so that the clock isn't cut. On a phone whose battery can't be read
-  (`FW89_BATTERY_UNKNOWN`) there is neither battery nor number, unless it charges, and About says *Unknown*.
+  (`FW89_BATTERY_UNKNOWN`) there is neither battery nor number, unless it charges, and Battery in Settings says *Unknown*.
 
 **The CPU widget** (off by default; `FW89_SYS_CPU_WIDGET`, kept in the UI's "system"
 namespace) shows what the CPU did over the last second, in the caption font and the secondary
@@ -2174,7 +2174,8 @@ Removing an active font switches its roles to the built-in faces.
 The phone accepts up to eight distinct filenames and Unicode TrueType outlines up to
 4 MiB per input file. FreeType draws the default face without bytecode hinting. A regular
 face gets synthetic weight for bold text. Conversion covers printable ASCII, Latin-1
-supplement, Latin Extended-A, Cyrillic U+0400–04FF and clock symbols. Missing or oversized
+supplement, Latin Extended-A, Cyrillic U+0400–04FF and clock symbols; a font with none of them
+can't be installed. Missing or oversized
 glyphs use the original fallback chain. Logs, fixed-width cells and the SDK's
 `fw89_text_glyph` keep the built-in faces. Custom fonts preserve line heights. Wider faces
 may wrap or truncate earlier.

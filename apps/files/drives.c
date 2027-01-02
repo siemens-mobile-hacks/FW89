@@ -131,7 +131,8 @@ static bool drives_key(fw89_screen *s, const struct fw89_key *k) {
 		}
 	if (k->role != FW89_KEY_ROLE_SOFT_RIGHT || k->type != FW89_KEY_PRESS || !f->clip || !f->clip->n)
 		return false;
-	struct fw89_dialog dlg = {.title = fw89_tr("files.clipboard"),
+	struct fw89_dialog dlg = {.icon = FW89_ICON_COPY,
+	        .title = fw89_tr("files.clipboard"),
 	        .text = fw89_tr("files.clip_exit"),
 	        .accept_label = fw89_tr("ui.ok"),
 	        .dismiss_label = fw89_tr("ui.cancel"),

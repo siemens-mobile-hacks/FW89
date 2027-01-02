@@ -1121,7 +1121,8 @@ static void bt_activate(fw89_screen *s, unsigned row) {
 		struct fw89_bt_device *device = &bt->devices[row - 1];
 		bt->selected = row;
 		memcpy(bt->peer, device->address, sizeof(bt->peer));
-		struct fw89_dialog d = {.title = fw89_tr("settings.bt_pair_question"),
+		struct fw89_dialog d = {.icon = FW89_ICON_BLUETOOTH,
+		        .title = fw89_tr("settings.bt_pair_question"),
 		        .subject = device->name[0] ? device->name : NULL, .text = bt->peer,
 		        .accept_label = fw89_tr("settings.bt_pair"), .dismiss_label = fw89_tr("ui.cancel"), .answered = retry_link};
 		bt->retry = FW89_BT_PAIR_ONLY;

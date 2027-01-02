@@ -696,7 +696,8 @@ static void archive_command(fw89_screen *s, int i) {
 		snprintf(path, sizeof(path), "%s%s", d->prefix, entry->name);
 		if (entry->bytes >= 0)
 			fw89_format_file_size(entry->bytes, size, sizeof(size));
-		struct fw89_dialog dialog = {.title = translation("files.info"),
+		struct fw89_dialog dialog = {.icon = FW89_ICON_INFO,
+		        .title = translation("files.info"),
 		        .subject = entry->name,
 		        .subject_info = size,
 		        .text = path,

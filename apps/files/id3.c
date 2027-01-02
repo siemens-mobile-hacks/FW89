@@ -513,7 +513,8 @@ static void ask(void *ctx) {
 		fw89_sheet(f->front, title, items, 2, 0, sync_choice);
 		return;
 	}
-	struct fw89_dialog d = {.title = fw89_tr("files.tag_save"),
+	struct fw89_dialog d = {.icon = FW89_ICON_TAG,
+	        .title = fw89_tr("files.tag_save"),
 	        .subject = fw89_path_file_name(t->path),
 	        .subject_info = fw89_tr(keys[t->field]),
 	        .text = t->change,

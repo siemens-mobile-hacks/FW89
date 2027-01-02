@@ -23,6 +23,7 @@
       "apps/settings/themes.c",
       "apps/settings/icon_packs.c",
       "apps/settings/fonts.c",
+      "apps/settings/battery.c",
       "apps/settings/bluetooth.c"
     ]
   }

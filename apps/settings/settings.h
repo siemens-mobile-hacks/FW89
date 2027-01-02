@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* The Settings app's parts: settings.c, datetime.c, themes.c, icon_packs.c, phone.c, network.c and
- * bluetooth.c. */
+/* The Settings app's parts: settings.c, datetime.c, themes.c, icon_packs.c, battery.c, phone.c,
+ * network.c and bluetooth.c. */
 #pragma once
 
 #include <fw89/system/event.h>
@@ -77,6 +77,10 @@ const char *access_summary(void);
 
 /* Adds a line to buf, "NAME: text" with the string key's name; nothing for an empty text. */
 void st_line(char *buf, size_t len, const char *key, const char *text);
+
+/* The battery's history and the power statistics (battery.c). */
+void battery_push(fw89_app *app);
+void battery_statistics_push(fw89_app *app);
 
 void fonts_push(fw89_app *app);
 void fonts_import(fw89_app *app, const char *path);

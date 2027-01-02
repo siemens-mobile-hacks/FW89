@@ -53,6 +53,16 @@ expect menu
 key soft_right
 key hash
 expect settings/settings
+# The battery.
+powerd battery 88 none
+elapse 300000
+powerd battery 80 none
+elapse 300000
+ui settings open page:battery
+expect settings/battery-history
+shot battery
+key soft_right
+expect settings/settings
 cfg lang=ru theme=light
 shot settings-ru
 key end

@@ -14,6 +14,7 @@ enum fw89_font_role {
 	FW89_FONT_ROLES
 };
 struct fw89_font_job;
+/* -ENODATA: the font has none of the letters that FW89 converts. */
 int fw89_font_open(const char *path, struct fw89_font_job **out);
 int fw89_font_step(struct fw89_font_job *job); /* 0..1000 or negative errno */
 void fw89_font_close(struct fw89_font_job *job);
