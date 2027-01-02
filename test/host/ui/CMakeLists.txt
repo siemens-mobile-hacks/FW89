@@ -309,11 +309,11 @@ foreach(board el71 s75)
 	foreach(screen ${full_screens})
 		foreach(lang en ru)
 			foreach(walk settings-full vibration-sgold)
-				string(REPLACE "-" "_" name ${walk})
-				add_test(NAME ui.texts_${lang}_${name}.${screen} COMMAND ${sname} --texts ${lang}
+				string(REPLACE "-" "_" walk_id ${walk})
+				add_test(NAME ui.texts_${lang}_${walk_id}.${screen} COMMAND ${sname} --texts ${lang}
 					--walk "${FW89_ROOT}/test/ui/${walk}.walk" --data
 					--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-${walk}-${screen}")
-				set_tests_properties(ui.texts_${lang}_${name}.${screen} PROPERTIES ENVIRONMENT
+				set_tests_properties(ui.texts_${lang}_${walk_id}.${screen} PROPERTIES ENVIRONMENT
 					"$<$<STREQUAL:${screen},square>:FW89_TEST_SQUARE=1>;$<$<STREQUAL:${walk},settings-full>:FW89_TEST_SETTINGS_FULL=1>;ASAN_OPTIONS=detect_leaks=0")
 			endforeach()
 		endforeach()
