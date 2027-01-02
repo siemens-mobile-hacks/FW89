@@ -5030,6 +5030,7 @@
 .text far call lv_event_set_ext_draw_size 0x201260 8
 .text far call lv_font_get_glyph_width 0x2014f0 8
 .text far call lv_free 0x201418 8
+.text far call lv_label_create 0x201528 8
 .text far call lv_label_get_text 0x201278 8
 .text far call lv_label_set_long_mode 0x2014f8 8
 .text far call lv_label_set_text 0x2014e0 8
@@ -5058,8 +5059,11 @@
 .text far call lv_obj_set_size 0x2012e8 8
 .text far call lv_obj_set_style_line_color 0x2014d8 8
 .text far call lv_obj_set_style_line_width 0x2014d0 8
+.text far call lv_obj_set_style_pad_top 0x201540 8
 .text far call lv_obj_set_style_radius 0x2012f8 8
 .text far call lv_obj_set_style_text_align 0x201500 8
+.text far call lv_obj_set_style_text_color 0x201538 8
+.text far call lv_obj_set_style_text_font 0x201530 8
 .text far call lv_obj_set_width 0x2011f8 8
 .text far call lv_obj_update_layout 0x201300 8
 .text far call lv_tick_get 0x201320 8
@@ -19568,12 +19572,14 @@
 .text libfw89_ui.a icon_pack.c.obj .text.ui_pack_open 0x2c1860 1380
 .text libfw89_ui.a icon_pack.c.obj .text.ui_pack_pixels 0x2c1e28 300
 .text libfw89_ui.a icon_pack.c.obj .text.zip_find 0x2c12c4 128
+.text libfw89_ui.a icons.c.obj .rodata.app_icon_names 0x26a62c 196
 .text libfw89_ui.a icons.c.obj .rodata.app_keys.str1 0x34cbfc 56
 .text libfw89_ui.a icons.c.obj .rodata.file_path.str1 0x34c7dc 44
 .text libfw89_ui.a icons.c.obj .rodata.icon_names 0x25e680 456
 .text libfw89_ui.a icons.c.obj .rodata.icon_picture.str1 0x34d418 24
 .text libfw89_ui.a icons.c.obj .rodata.load_chain.str1 0x34cd60 28
 .text libfw89_ui.a icons.c.obj .rodata.names 0x37a650 8
+.text libfw89_ui.a icons.c.obj .rodata.own_app_icon.str1 0x4f9f34 20
 .text libfw89_ui.a icons.c.obj .rodata.pin 0x37a658 28
 .text libfw89_ui.a icons.c.obj .rodata.preview_apps 0x37a6a8 68
 .text libfw89_ui.a icons.c.obj .rodata.preview_icons 0x37a674 52
@@ -19581,7 +19587,7 @@
 .text libfw89_ui.a icons.c.obj .rodata.refresh.part.str1 0x34cf84 60
 .text libfw89_ui.a icons.c.obj .rodata.rom_path.str1 0x34c7a4 32
 .text libfw89_ui.a icons.c.obj .rodata.same 0x37a61c 52
-.text libfw89_ui.a icons.c.obj .rodata.str1 0x37a09c 1408
+.text libfw89_ui.a icons.c.obj .rodata.str1 0x4f6f84 1672
 .text libfw89_ui.a icons.c.obj .rodata.ui_app_icon.str1 0x34e0f8 16
 .text libfw89_ui.a icons.c.obj .rodata.ui_icon_large_set.str1 0x34e078 12
 .text libfw89_ui.a icons.c.obj .rodata.ui_icons_follow.str1 0x34d91c 36
@@ -19619,6 +19625,7 @@
 .text libfw89_ui.a icons.c.obj .text.new_image 0x34c874 88
 .text libfw89_ui.a icons.c.obj .text.next_frame 0x34d300 80
 .text libfw89_ui.a icons.c.obj .text.open_pack 0x34cc54 108
+.text libfw89_ui.a icons.c.obj .text.own_app_icon 0x4f9e18 284
 .text libfw89_ui.a icons.c.obj .text.package_changed 0x34caa8 36
 .text libfw89_ui.a icons.c.obj .text.picture 0x34d164 84
 .text libfw89_ui.a icons.c.obj .text.preview_cancel 0x34d1d8 56
@@ -21018,32 +21025,52 @@
 .text libfw89_ui_assets.a ui_font_headline.c.obj .rodata.unicode_list_2 0x266b84 48
 .text libfw89_ui_assets.a ui_font_headline.c.obj .rodata.unicode_list_6 0x266b5c 40
 .text libfw89_ui_assets.a ui_font_headline.c.obj .rodata.unicode_list_9 0x266b48 20
-.text libfw89_ui_assets.a ui_font_icon_hero.c.obj .rodata.cmaps 0x2713bc 24
+.text libfw89_ui_assets.a ui_font_icon_app_12.c.obj .rodata.cmaps 0x26a6f0 24
+.text libfw89_ui_assets.a ui_font_icon_app_12.c.obj .rodata.font_dsc 0x4f9fd4 28
+.text libfw89_ui_assets.a ui_font_icon_app_12.c.obj .rodata.glyph_bitmap 0x26d7f4 3336
+.text libfw89_ui_assets.a ui_font_icon_app_12.c.obj .rodata.glyph_dsc 0x26a708 800
+.text libfw89_ui_assets.a ui_font_icon_app_12.c.obj .rodata.ui_font_icon_app_12 0x4f9fa4 48
+.text libfw89_ui_assets.a ui_font_icon_app_14.c.obj .rodata.cmaps 0x26aa74 24
+.text libfw89_ui_assets.a ui_font_icon_app_14.c.obj .rodata.font_dsc 0x26aa58 28
+.text libfw89_ui_assets.a ui_font_icon_app_14.c.obj .rodata.glyph_bitmap 0x26f9bc 4652
+.text libfw89_ui_assets.a ui_font_icon_app_14.c.obj .rodata.glyph_dsc 0x26aa8c 800
+.text libfw89_ui_assets.a ui_font_icon_app_14.c.obj .rodata.ui_font_icon_app_14 0x26aa28 48
+.text libfw89_ui_assets.a ui_font_icon_app_24.c.obj .rodata.cmaps 0x26adf8 24
+.text libfw89_ui_assets.a ui_font_icon_app_24.c.obj .rodata.font_dsc 0x26addc 28
+.text libfw89_ui_assets.a ui_font_icon_app_24.c.obj .rodata.glyph_bitmap 0x3b9d64 13700
+.text libfw89_ui_assets.a ui_font_icon_app_24.c.obj .rodata.glyph_dsc 0x26bd20 800
+.text libfw89_ui_assets.a ui_font_icon_app_24.c.obj .rodata.ui_font_icon_app_24 0x26adac 48
+.text libfw89_ui_assets.a ui_font_icon_hero.c.obj .rodata.cmaps 0x4f9dec 44
 .text libfw89_ui_assets.a ui_font_icon_hero.c.obj .rodata.font_dsc 0x2713a0 28
-.text libfw89_ui_assets.a ui_font_icon_hero.c.obj .rodata.glyph_bitmap 0x271618 3248
+.text libfw89_ui_assets.a ui_font_icon_hero.c.obj .rodata.glyph_bitmap 0x4f4b20 9316
 .text libfw89_ui_assets.a ui_font_icon_hero.c.obj .rodata.glyph_dsc 0x271414 516
 .text libfw89_ui_assets.a ui_font_icon_hero.c.obj .rodata.ui_font_icon_hero 0x271370 48
 .text libfw89_ui_assets.a ui_font_icon_hero.c.obj .rodata.unicode_list_0 0x2713d4 64
-.text libfw89_ui_assets.a ui_font_icon_inline.c.obj .rodata.cmaps 0x26aeb0 44
+.text libfw89_ui_assets.a ui_font_icon_hero.c.obj .rodata.unicode_list_1 0x4f9f68 60
+.text libfw89_ui_assets.a ui_font_icon_inline.c.obj .rodata.cmaps 0x4f89a8 84
 .text libfw89_ui_assets.a ui_font_icon_inline.c.obj .rodata.font_dsc 0x26ae94 28
-.text libfw89_ui_assets.a ui_font_icon_inline.c.obj .rodata.glyph_bitmap 0x26bd20 3096
+.text libfw89_ui_assets.a ui_font_icon_inline.c.obj .rodata.glyph_bitmap 0x4f89fc 4936
 .text libfw89_ui_assets.a ui_font_icon_inline.c.obj .rodata.glyph_dsc 0x26aedc 3652
 .text libfw89_ui_assets.a ui_font_icon_inline.c.obj .rodata.ui_font_icon_inline 0x26ae64 48
-.text libfw89_ui_assets.a ui_font_icon_list.c.obj .rodata.cmaps 0x26c984 44
+.text libfw89_ui_assets.a ui_font_icon_inline.c.obj .rodata.unicode_list_1 0x4f9f50 8
+.text libfw89_ui_assets.a ui_font_icon_list.c.obj .rodata.cmaps 0x4f9d44 84
 .text libfw89_ui_assets.a ui_font_icon_list.c.obj .rodata.font_dsc 0x26c968 28
-.text libfw89_ui_assets.a ui_font_icon_list.c.obj .rodata.glyph_bitmap 0x26d7f4 4160
+.text libfw89_ui_assets.a ui_font_icon_list.c.obj .rodata.glyph_bitmap 0x4e8240 7116
 .text libfw89_ui_assets.a ui_font_icon_list.c.obj .rodata.glyph_dsc 0x26c9b0 3652
 .text libfw89_ui_assets.a ui_font_icon_list.c.obj .rodata.ui_font_icon_list 0x26c938 48
-.text libfw89_ui_assets.a ui_font_icon_menu.c.obj .rodata.cmaps 0x26e880 44
+.text libfw89_ui_assets.a ui_font_icon_list.c.obj .rodata.unicode_list_1 0x4f9f58 8
+.text libfw89_ui_assets.a ui_font_icon_menu.c.obj .rodata.cmaps 0x4f9d98 84
 .text libfw89_ui_assets.a ui_font_icon_menu.c.obj .rodata.font_dsc 0x26e864 28
-.text libfw89_ui_assets.a ui_font_icon_menu.c.obj .rodata.glyph_bitmap 0x4e8240 7444
+.text libfw89_ui_assets.a ui_font_icon_menu.c.obj .rodata.glyph_bitmap 0x4f2558 9672
 .text libfw89_ui_assets.a ui_font_icon_menu.c.obj .rodata.glyph_dsc 0x26e8ac 3652
 .text libfw89_ui_assets.a ui_font_icon_menu.c.obj .rodata.ui_font_icon_menu 0x26e834 48
-.text libfw89_ui_assets.a ui_font_icon_status.c.obj .rodata.cmaps 0x2697bc 44
+.text libfw89_ui_assets.a ui_font_icon_menu.c.obj .rodata.unicode_list_1 0x4f9f60 8
+.text libfw89_ui_assets.a ui_font_icon_status.c.obj .rodata.cmaps 0x4f760c 84
 .text libfw89_ui_assets.a ui_font_icon_status.c.obj .rodata.font_dsc 0x2697a0 28
-.text libfw89_ui_assets.a ui_font_icon_status.c.obj .rodata.glyph_bitmap 0x26a62c 2104
+.text libfw89_ui_assets.a ui_font_icon_status.c.obj .rodata.glyph_bitmap 0x4f7660 4936
 .text libfw89_ui_assets.a ui_font_icon_status.c.obj .rodata.glyph_dsc 0x2697e8 3652
 .text libfw89_ui_assets.a ui_font_icon_status.c.obj .rodata.ui_font_icon_status 0x269770 48
+.text libfw89_ui_assets.a ui_font_icon_status.c.obj .rodata.unicode_list_1 0x4f9f48 8
 .text libfw89_ui_assets.a ui_font_terminal.c.obj .rodata.cmaps 0x268f64 208
 .text libfw89_ui_assets.a ui_font_terminal.c.obj .rodata.font_dsc 0x268f48 28
 .text libfw89_ui_assets.a ui_font_terminal.c.obj .rodata.glyph_bitmap 0x2690a0 1744
@@ -31127,136 +31154,164 @@ pool .text libfw89_ui.a folder_pick.c.obj .rodata.str1 f27d41af5fdc72c6c5fc27cc5
 pool .text libfw89_ui.a icon_pack.c.obj .rodata.str1 5fe53de39ded5545ce8d56921b0adfab 0x1f 16
 pool .text libfw89_ui.a icon_pack.c.obj .rodata.str1 9945cc19482fcb644a05040a0e5cce35 0x12 13
 pool .text libfw89_ui.a icon_pack.c.obj .rodata.str1 c4da5b6d36460a3e4d3eb5f21ced5886 0x0 18
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 074ce16b3672f49a60dd4ffac77d7c03 0x221 12
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 09d8d328f1b62b40f6ff728dd5af3c33 0x2c3 12
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 01baa3ff6b79a4bcc42ff685d7cec2e5 0x160 11
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 03dc5315f567cad283087cf3d25973d9 0x10b 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 074ce16b3672f49a60dd4ffac77d7c03 0x32b 12
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 09d8d328f1b62b40f6ff728dd5af3c33 0x3cd 12
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 09fa4e14bf3bea4d17bfcda20181f9ba 0xe1 6
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 0b85ce3a9232b70d74c50c72c9b66491 0x147 12
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 0d939702bc9ad2016799212e7067fd44 0x419 5
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 0dbf50a17e21909b8018eac253d5be32 0x1d9 6
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 101230135b9a6c7c2cf8bb31a182935e 0x3b1 13
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 14d7dec5943fca54648a661f1d2d6914 0x1b8 13
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 16c623e7dad74b525dbec68a8f454391 0x3da 22
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 173b1682c24b7b6af7745848e7b640e4 0x1e4 14
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 18101a411543eace187122974f3e7ba6 0x285 5
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 1827189a1ea625e3ce3b85f7818cc012 0x392 12
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 1ab978da2a66c025279a937fab1d285b 0x4df 22
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 1cf0ed9e56a5c38abe010d1722c45479 0x3c6 9
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 1d151d1f6b78f2089c4c7b1ed2fee972 0x528 10
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 1e376c32fa9194416c17d914b816a610 0x39e 13
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 2277cd7414fa519f7bd0a83e796a7cc9 0x410 9
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 231f4c088e10c947ca7ab74e3b92d657 0x2cf 6
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 262005152f751849520e4a16decd0878 0x500 11
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 274e12bb9aceedd7b6cb103ddcc7e388 0x2e3 5
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 27729ee4dbda62750a8a908654ddc2fc 0x545 11
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 0b85ce3a9232b70d74c50c72c9b66491 0x251 12
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 0d939702bc9ad2016799212e7067fd44 0x523 5
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 0dbf50a17e21909b8018eac253d5be32 0x2e3 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 101230135b9a6c7c2cf8bb31a182935e 0x4bb 13
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 14d7dec5943fca54648a661f1d2d6914 0x2c2 13
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 16c623e7dad74b525dbec68a8f454391 0x4e4 22
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 173b1682c24b7b6af7745848e7b640e4 0x2ee 14
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 18101a411543eace187122974f3e7ba6 0x38f 5
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 1827189a1ea625e3ce3b85f7818cc012 0x49c 12
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 1ab978da2a66c025279a937fab1d285b 0x5da 22
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 1cf0ed9e56a5c38abe010d1722c45479 0x4d0 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 1d151d1f6b78f2089c4c7b1ed2fee972 0x61d 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 1e376c32fa9194416c17d914b816a610 0x4a8 13
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 1fbf3b54bd617710b70085f98797413b 0xf0 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 2277cd7414fa519f7bd0a83e796a7cc9 0x51a 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 2315d2209a172f03a447d181dec24fb1 0x18b 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 231f4c088e10c947ca7ab74e3b92d657 0x3d9 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 262005152f751849520e4a16decd0878 0x5f5 11
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 274e12bb9aceedd7b6cb103ddcc7e388 0x3ed 5
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 27729ee4dbda62750a8a908654ddc2fc 0x63a 11
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 283326532026b56a05587ec85719fd2d 0xbc 6
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 28cac775c65debbc0b479ad1c1b7cd0b 0xc2 9
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 2a152ab2258f10587f489ec8649a35eb 0x388 4
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 2adf40a437b89b24c7c35c3a5e8bd06a 0x1df 5
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 2e4491d7c994b0142e378993d99266b1 0x20c 11
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 30028ce035efa4d73a6b95279705dea3 0x344 13
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 312e7831bccf9b6ce653a69e8c73d1b6 0x38c 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 2a152ab2258f10587f489ec8649a35eb 0x492 4
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 2a6474730d538482c1be19280f7e95f1 0x102 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 2adf40a437b89b24c7c35c3a5e8bd06a 0x2e9 5
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 2e4491d7c994b0142e378993d99266b1 0x316 11
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 30028ce035efa4d73a6b95279705dea3 0x44e 13
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 312e7831bccf9b6ce653a69e8c73d1b6 0x496 6
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 3200aa2f1b48a71efa7f3fe99dff85b6 0xd1 7
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 3303b9b7d1b53b0f8059bf22afd9b0d0 0x22d 14
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 33678010ce4c40e93b98a02f44744512 0x27b 10
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 3a34420a750627c28acdcdc45bd3e5e0 0x10e 17
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 3f5b495f11d36587e903c3f33dd8eca8 0x1c5 7
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 3303b9b7d1b53b0f8059bf22afd9b0d0 0x337 14
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 33678010ce4c40e93b98a02f44744512 0x385 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 35ee8e5c5e29ca899f911c843c1f471d 0x1d5 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 38c413f0fa03b3a8695ad00a87238113 0x19b 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 39084a0870ee9511da1639053a778e78 0x17b 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 3a34420a750627c28acdcdc45bd3e5e0 0x218 17
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 3f5b495f11d36587e903c3f33dd8eca8 0x2cf 7
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 421a7f02eb1393234ad658e69dc9921c 0xcb 6
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 4397606249c01bfb68c97b6e787a5346 0x187 11
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 43a8b7a6cf84f10f6d3af67fb79816c9 0x407 9
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 44e3c2e386f66a59787d47b21d0e98aa 0x1f2 10
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 454f0a0e327acc9620cf3e1893a69119 0x153 15
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 4397606249c01bfb68c97b6e787a5346 0x291 11
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 43a8b7a6cf84f10f6d3af67fb79816c9 0x511 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 44e3c2e386f66a59787d47b21d0e98aa 0x2fc 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 454f0a0e327acc9620cf3e1893a69119 0x25d 15
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 465c34d8524797ab2156420344073965 0x38 9
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 4ab30fb87c71901f77fdddd8d01d3dc7 0x296 17
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 4deb3832c828148f3c5f34ebd33b1e54 0x513 16
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 4fdf5756f266c4f45fd6a11e9a38819c 0x201 11
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 520f36993da336c9ea9f6f35b7580191 0x439 4
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 555c0340b30651ca945602d0eec23aec 0x217 10
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 55fdf8defed506c99f51ac752fdd3292 0x45b 17
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 5833b22d6b90bd2430693694f88ae5e4 0x3cf 2
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 49d2359c380d2f785f8512161f6ed55d 0x12b 8
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 4ab30fb87c71901f77fdddd8d01d3dc7 0x3a0 17
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 4deb3832c828148f3c5f34ebd33b1e54 0x608 16
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 4fdf5756f266c4f45fd6a11e9a38819c 0x30b 11
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 520f36993da336c9ea9f6f35b7580191 0x543 4
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 54912e115a1a937a8aae9b5f03566897 0x120 5
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 555c0340b30651ca945602d0eec23aec 0x321 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 55fdf8defed506c99f51ac752fdd3292 0x565 17
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 5833b22d6b90bd2430693694f88ae5e4 0x4d9 2
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 5892e67b7ba75739cfb606a11314b596 0x5a 19
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 58a1e850a6194bd3fb3891e6db34d9c9 0x302 13
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 58cfaa242c72aa945f2d36bf411314ff 0x36a 13
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 5a488a348eb074d65ca67537b279fbb0 0x4fb 5
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 5c61747428a34f9cfe4f9a544920b0c0 0x550 11
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 5cb7e19545cdaf98525055f3d83b0906 0x2d5 14
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 5f2775dc9863bf431dd11015f4805954 0x1b2 6
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 63c2f77f290c73d3a3976dcc866aed22 0x50b 8
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 58a1e850a6194bd3fb3891e6db34d9c9 0x40c 13
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 58cfaa242c72aa945f2d36bf411314ff 0x474 13
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 5a488a348eb074d65ca67537b279fbb0 0x5f0 5
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 5c010ed8a2693bca423915b520fe9ac6 0x147 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 5c61747428a34f9cfe4f9a544920b0c0 0x16b 11
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 5cb7e19545cdaf98525055f3d83b0906 0x3df 14
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 5e7937ca8cfa78f79161f44e853f2575 0x1cb 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 5f2775dc9863bf431dd11015f4805954 0x2bc 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 5ff407efddfa21be61c4c9f9cb0138a0 0x125 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 63c2f77f290c73d3a3976dcc866aed22 0x600 8
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 67849be4e775686069d4d4fcb3c51011 0x75 27
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 6ab99ca30962a2eb5dca509371d0e90a 0x43d 6
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 6c5320dd0f3b7d5916af2847387fbd72 0x162 16
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 6e09d630ea425452f77d86309682b506 0x30f 7
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 6e1f7834e92a31c24fa9847bc8d1f758 0x23b 19
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 708cfa8cf803a6312fa10057bb34eb89 0x2fc 6
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 73bb59695997629ba2549e792e08f914 0x2e8 9
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 747d0a78d170598b1a32ef696b8f6139 0x3f0 23
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 6ab99ca30962a2eb5dca509371d0e90a 0x547 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 6c5320dd0f3b7d5916af2847387fbd72 0x26c 16
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 6e09d630ea425452f77d86309682b506 0x419 7
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 6e109ec46eda44f65571d692ab45fa07 0xf6 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 6e1f7834e92a31c24fa9847bc8d1f758 0x345 19
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 708cfa8cf803a6312fa10057bb34eb89 0x406 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 73bb59695997629ba2549e792e08f914 0x3f2 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 747d0a78d170598b1a32ef696b8f6139 0x4fa 23
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 77520ad8ccd301035a52584da1882720 0x21 23
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 79c66da0a08fd1c610d4097a3ec1caab 0x25d 5
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 79c66da0a08fd1c610d4097a3ec1caab 0x367 5
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 7ac9afbc5ba76036c7e905229a2a54ce 0xd8 9
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 7cce84c91c513063c26358568413b754 0x428 7
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 7cce84c91c513063c26358568413b754 0x532 7
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 7da41de96df199d99a99e79d903c57d8 0x41 18
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 7e224237844ba6072f8021134e1762df 0x24e 9
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 83a2ba5cbdf04103d967300c184a4571 0x316 12
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 84146ed530acd006449a1c9e3aaf326c 0x532 10
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 8431eddecb385cc336f1167f979262ba 0x329 8
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 857d255dbab0a663574525451500a0d8 0x4d5 10
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 85acd4efb319b0783e579289a8b0045e 0x3be 8
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 885e39a1372cb5833aefe2acadd9e4ba 0x13a 13
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 7e224237844ba6072f8021134e1762df 0x358 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 813475fc10ffd22ff9e2ca09fb7aa56b 0x1ae 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 83a2ba5cbdf04103d967300c184a4571 0x420 12
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 84146ed530acd006449a1c9e3aaf326c 0x627 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 8431eddecb385cc336f1167f979262ba 0x433 8
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 857d255dbab0a663574525451500a0d8 0x5d0 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 85acd4efb319b0783e579289a8b0045e 0x4c8 8
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 885e39a1372cb5833aefe2acadd9e4ba 0x244 13
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 8a96944f5424a0bf87e26a227dd59f1c 0x0 5
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 8c8e13561bc63421331d0f9c5e7ebd3b 0x384 4
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 8f9fccb5bb717fac314da305056f359e 0x2f6 6
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 90bad49ce2b3e58f7ce9364ee3fa3e98 0x53c 9
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 924887e7776ad0b8c317da2f7cce28a0 0x35e 12
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 8c8e13561bc63421331d0f9c5e7ebd3b 0x48e 4
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 8f9fccb5bb717fac314da305056f359e 0x400 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 90b5ed54f09350cc0a4da11c3a1f6f7f 0x1ef 11
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 90bad49ce2b3e58f7ce9364ee3fa3e98 0x631 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 9241810c6b874f043805845e58fadfa7 0x133 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 924887e7776ad0b8c317da2f7cce28a0 0x468 12
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 9310fe5259fbfd5afe6782b1a2b2b9ce 0x19 8
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 98ac3d21cae2085049b14b8c5cd4c43f 0x181 6
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 98bddf5c572580c9865b10d4e627fc1a 0x443 16
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 9c14843d601a09e0ae7a787b538fdb93 0x2a7 17
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 9d9c83fb840a2d317aa66afc00c92712 0x2b8 11
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 9eac3b0a3885ab5308b2ae757b43e6c3 0x262 11
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 a098b70c45c55e62e6f19d14033cb249 0x19d 12
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 a18a9bbf79d5f85a51dcd61dc58b3723 0x4ae 7
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 a28ddb574ad0ff95fc1677f034acb9f3 0x272 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 98ac3d21cae2085049b14b8c5cd4c43f 0x28b 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 98bddf5c572580c9865b10d4e627fc1a 0x54d 16
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 9c14843d601a09e0ae7a787b538fdb93 0x3b1 17
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 9d0a73888ce54b49167fef52dc081d60 0x151 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 9d9c83fb840a2d317aa66afc00c92712 0x3c2 11
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 9dfb1f0aca308cab7e5cb1e331a9b2b4 0x191 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 9eac3b0a3885ab5308b2ae757b43e6c3 0x36c 11
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 a098b70c45c55e62e6f19d14033cb249 0x2a7 12
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 a18a9bbf79d5f85a51dcd61dc58b3723 0x5a9 7
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 a28ddb574ad0ff95fc1677f034acb9f3 0x37c 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 a34c91f7335e3e6c929ce37002ff9bb6 0x176 5
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 a3fce092fd74baa8211d8829b0364e70 0x1e8 7
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 a4f38388dabc17f63db21211fb50094c 0xe7 9
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 a6e2cc77396ceccca0d6431ff621786c 0x41e 10
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 a78bea07599b52ba343e5a8b278be94c 0x28a 12
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 abcf36b0f13d63f8fa0da09b69fc4a84 0x46c 17
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 ad5e4f9994cceb4aec901ea39506881f 0x1a9 9
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 b2d47b5e88eca1001acf19c40a98e87c 0x4c7 14
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 b43073fe83b9f74e12422c8b1fe8a7f3 0x523 5
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 b60b2f39bce1184ba5589c2325816ecf 0x26d 5
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 b8a22b9424b35342137162b18d8a3c55 0x322 7
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 b8eca9c269031b20094b659f986e0649 0x12d 13
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 b9012f30fccd7218afe8b1dec1d4b696 0x1cc 13
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 b9151c5138cf54e123ac03ddc8327a50 0x42f 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 a6e2cc77396ceccca0d6431ff621786c 0x528 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 a78bea07599b52ba343e5a8b278be94c 0x394 12
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 a8ae4a2bd2e123823a55e79e579c044b 0x15b 5
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 a983c65f89b5579a28a6db6eca8b1acb 0x1a5 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 abcf36b0f13d63f8fa0da09b69fc4a84 0x576 17
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 ad5e4f9994cceb4aec901ea39506881f 0x2b3 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 b2d47b5e88eca1001acf19c40a98e87c 0x5c2 14
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 b43073fe83b9f74e12422c8b1fe8a7f3 0x618 5
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 b54a25bdfadeb08b4d550b3e5b2260ba 0x184 7
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 b60b2f39bce1184ba5589c2325816ecf 0x377 5
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 b8a22b9424b35342137162b18d8a3c55 0x42c 7
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 b8eca9c269031b20094b659f986e0649 0x237 13
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 b9012f30fccd7218afe8b1dec1d4b696 0x2d6 13
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 b9151c5138cf54e123ac03ddc8327a50 0x539 10
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 be37df0118dfc07a16c2a26bb3b9bc67 0x90 10
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 bf24fa8a91a5bf02fd0f485a793eb8ee 0x11f 14
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 c4e5b1ce2036d097585137046df7ec51 0x331 9
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 c5212fce2ad4fd856467c13a341fba17 0x257 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 bf24fa8a91a5bf02fd0f485a793eb8ee 0x229 14
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 c1d1aabfe78d93a1c39c015f71110d66 0x1e2 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 c4e5b1ce2036d097585137046df7ec51 0x43b 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 c5212fce2ad4fd856467c13a341fba17 0x361 6
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 c7f0a3ecc79cd45cfe2b834353091b12 0x53 7
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 c8a3bbbb4adc5ce24334a231df9ed05f 0x5 20
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 ca810acab54bc09ee1f80dbb9d65257d 0x47d 4
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 ca810acab54bc09ee1f80dbb9d65257d 0x1de 4
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 cd427a647531f918484ff53e0e0b0e86 0xb1 11
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 d1978dd000c4c9de0e2546e6ec33a6a7 0x192 11
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 d59c8a311f646a47653d1994aec26f92 0x33a 10
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 d8b3982ea7053f778435bdd41f074701 0x481 11
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 dd4dcdb7956374794dd939c1d5b16cbb 0x1fc 5
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 d1978dd000c4c9de0e2546e6ec33a6a7 0x29c 11
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 d59c8a311f646a47653d1994aec26f92 0x444 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 d8b3982ea7053f778435bdd41f074701 0x115 11
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 dbcf5658d2c00c81f3e7cee117606316 0x13d 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 dd4dcdb7956374794dd939c1d5b16cbb 0x306 5
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 dd9ef2b797d7b248c117195b62d7d41c 0x6d 8
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 de43e8f11ca2c8e8c339f98c2a573b59 0x2f1 5
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 de7033546e2da721f23e7f46a8dab517 0x4b5 18
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 dfb46658b1a39d7afe0654926749f34b 0x4a8 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 de43e8f11ca2c8e8c339f98c2a573b59 0x3fb 5
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 de7033546e2da721f23e7f46a8dab517 0x5b0 18
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 dfb46658b1a39d7afe0654926749f34b 0x5a3 6
 pool .text libfw89_ui.a icons.c.obj .rodata.str1 e3e8d581ee6f53ab62b080fb10add5c0 0x9a 23
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 e5941e10916607516e6014d5f39cefd0 0x48c 7
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 e77a5592a5f0e627f82b370ea4cd076a 0x3ab 6
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 ea40a208b71419f4c081134e4d1b3807 0x4f5 6
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 ea9013cd1904a432c3fce325bd84ed1b 0x351 13
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 eb9a70c4fec3669634f64d952f371b05 0x3d1 9
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 edbe0eea00dae28e1a5851f7096b5f9d 0xf0 12
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 eef54734b4f49d1877f27c78ad71e80c 0x49e 10
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 f096ccb92af6d3b24b1cb91226128223 0x172 15
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 f36465d7c0ed857ba39a69529bef091a 0x105 9
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 f5261d3ac8d9977443941e96ac0ea35a 0x453 8
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 f667cf835109720a52e221ea92dd68eb 0x493 11
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 fa9cd7c57475f2cad90b8c96f0e45c8a 0x377 13
-pool .text libfw89_ui.a icons.c.obj .rodata.str1 fdbaf608e0b3d9241e5a51fdd31639e2 0xfc 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 e5941e10916607516e6014d5f39cefd0 0x587 7
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 e77a5592a5f0e627f82b370ea4cd076a 0x4b5 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 ea40a208b71419f4c081134e4d1b3807 0xfc 6
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 ea9013cd1904a432c3fce325bd84ed1b 0x45b 13
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 eb9a70c4fec3669634f64d952f371b05 0x4db 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 edbe0eea00dae28e1a5851f7096b5f9d 0x1fa 12
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 eef54734b4f49d1877f27c78ad71e80c 0x599 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 ef36a8678a1c6849fc298898804373d8 0x1c1 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 f096ccb92af6d3b24b1cb91226128223 0x27c 15
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 f36465d7c0ed857ba39a69529bef091a 0x20f 9
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 f5261d3ac8d9977443941e96ac0ea35a 0x55d 8
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 f667cf835109720a52e221ea92dd68eb 0x58e 11
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 f73a2ca2001f8fca5caad314c2abb0cf 0x1b7 10
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 fa9cd7c57475f2cad90b8c96f0e45c8a 0x481 13
+pool .text libfw89_ui.a icons.c.obj .rodata.str1 fdbaf608e0b3d9241e5a51fdd31639e2 0x206 9
 pool .text libfw89_ui.a idle.c.obj .rodata.str1 205a4d1997302bbf57d6c967938ef6e2 0x32 8
 pool .text libfw89_ui.a idle.c.obj .rodata.str1 36758ca5408faf8cfc60a65e3b38559e 0x29 9
 pool .text libfw89_ui.a idle.c.obj .rodata.str1 6d3cad14178d537156b1ab47ff2e066e 0x1e 11
